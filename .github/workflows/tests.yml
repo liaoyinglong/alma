@@ -266,14 +266,39 @@ jobs:
           printf '%s\n' "$SDK_BIN" "$SDK_ROOT/platform-tools" "$SDK_ROOT/emulator" >> "$GITHUB_PATH"
           printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$SDK_ROOT" "$SDK_ROOT" >> "$GITHUB_ENV"
           "$SDK_MANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
-          echo no | "$SDK_BIN/avdmanager" create avd --force -n alma_lite_ci -k "system-images;android-35;google_apis;x86_64"
-          "$SDK_ROOT/emulator/emulator" -avd alma_lite_ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 -cores 2 >"$RUNNER_TEMP/alma-emulator.log" 2>&1 &
-          timeout 180 adb wait-for-device
-          for i in $(seq 1 150); do
-            [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ] && break
+          # The tool and emulator must agree about the AVD .ini directory.
+          # The previous runner had SDK packages but emulator exited with
+          # Unknown AVD name. Give both old/new command line tools one home.
+          # https://developer.android.com/tools/variables
+          AVD_HOME="$RUNNER_TEMP/alma-android-home"
+          export ANDROID_USER_HOME="$AVD_HOME/.android"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+          export ANDROID_SDK_HOME="$AVD_HOME"
+          mkdir -p "$ANDROID_AVD_HOME"
+          HOME="$AVD_HOME" "$SDK_BIN/avdmanager" create avd --force -n alma_lite_ci -k "system-images;android-35;google_apis;x86_64" -p "$ANDROID_AVD_HOME/alma_lite_ci.avd" <<< no
+          test -s "$ANDROID_AVD_HOME/alma_lite_ci.ini"
+          test -s "$ANDROID_AVD_HOME/alma_lite_ci.avd/config.ini"
+          HOME="$AVD_HOME" "$SDK_ROOT/emulator/emulator" -list-avds | grep -Fx alma_lite_ci
+          HOME="$AVD_HOME" "$SDK_ROOT/emulator/emulator" -accel-check
+          HOME="$AVD_HOME" "$SDK_ROOT/emulator/emulator" -avd alma_lite_ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -memory 3072 -cores 2 >"$RUNNER_TEMP/alma-emulator.log" 2>&1 &
+          EMULATOR_PID=$!
+          # Never spend minutes waiting on adb if the process already exited.
+          for i in $(seq 1 180); do
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+              cat "$RUNNER_TEMP/alma-emulator.log"
+              exit 1
+            fi
+            if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
+              break
+            fi
             sleep 2
           done
-          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          if [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" != "1" ]; then
+            adb devices -l
+            cat "$RUNNER_TEMP/alma-emulator.log"
+            exit 1
+          fi
           adb shell input keyevent 82
           adb shell cmd connectivity airplane-mode enable
           adb shell svc wifi disable
@@ -291,6 +316,7 @@ jobs:
       - name: Collect native screenshots
         if: always()
         run: |
+          if [ -f "$RUNNER_TEMP/alma-emulator.log" ]; then tail -n 100 "$RUNNER_TEMP/alma-emulator.log"; fi
           mkdir -p "$RUNNER_TEMP/lite-android-shots"
           for f in composer settings; do
             out="$RUNNER_TEMP/lite-android-shots/$f.png"
