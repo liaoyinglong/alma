@@ -192,35 +192,58 @@ function ChatRow(props: { entry: Entry; last: boolean; generating: boolean; acti
     );
 }
 function ChatTimeline(props: { state: ViewState; rows: Entry[]; actions: Actions }) {
+    const [away, setAway] = createSignal(false);
+    let scroll!: HTMLElement;
+    const measure = () => setAway(scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight > 70);
+    createEffect(
+        () => [props.rows.length, props.state.generating, props.state.changesOpen],
+        () => {
+            const frame = requestAnimationFrame(measure);
+            return () => cancelAnimationFrame(frame);
+        }
+    );
     return (
-        <main id="scroll">
-            <button id="older" hidden={!props.state.older} onClick={() => props.actions.older()}>
-                Load earlier messages
+        <div class="timeline-shell">
+            <main id="scroll" ref={scroll} onScroll={measure}>
+                <button id="older" hidden={!props.state.older} onClick={() => props.actions.older()}>
+                    Load earlier messages
+                </button>
+                <div id="messages">
+                    <Show
+                        when={props.rows.length > 0}
+                        fallback={<div class="empty">{props.state.active ? 'No messages yet.' : 'Select an existing Alma conversation.'}</div>}
+                    >
+                        <For each={props.rows}>
+                            {entry => <ChatRow entry={entry} last={props.rows.at(-1) === entry} generating={props.state.generating} actions={props.actions} />}
+                        </For>
+                    </Show>
+                </div>
+                <div id="changes" hidden={!props.state.changesOpen}>
+                    <strong>Recorded tool changes</strong>
+                    <Show when={props.state.changes.length > 0} fallback={<p>No recorded changes</p>}>
+                        <For each={props.state.changes}>
+                            {c => (
+                                <button onClick={() => props.actions.file(JSON.stringify(c), 'toolDiff')}>
+                                    {c.excerpt ? 'Edit excerpt · ' : 'Write · '}
+                                    {c.path}
+                                </button>
+                            )}
+                        </For>
+                    </Show>
+                </div>
+            </main>
+            <button
+                id="jumpLatest"
+                class="jump-latest"
+                hidden={!away()}
+                onClick={() => {
+                    scroll.scrollTop = scroll.scrollHeight;
+                    measure();
+                }}
+            >
+                ↓ Latest
             </button>
-            <div id="messages">
-                <Show
-                    when={props.rows.length > 0}
-                    fallback={<div class="empty">{props.state.active ? 'No messages yet.' : 'Select an existing Alma conversation.'}</div>}
-                >
-                    <For each={props.rows}>
-                        {entry => <ChatRow entry={entry} last={props.rows.at(-1) === entry} generating={props.state.generating} actions={props.actions} />}
-                    </For>
-                </Show>
-            </div>
-            <div id="changes" hidden={!props.state.changesOpen}>
-                <strong>Recorded tool changes</strong>
-                <Show when={props.state.changes.length > 0} fallback={<p>No recorded changes</p>}>
-                    <For each={props.state.changes}>
-                        {c => (
-                            <button onClick={() => props.actions.file(JSON.stringify(c), 'toolDiff')}>
-                                {c.excerpt ? 'Edit excerpt · ' : 'Write · '}
-                                {c.path}
-                            </button>
-                        )}
-                    </For>
-                </Show>
-            </div>
-        </main>
+        </div>
     );
 }
 function ApprovalCard(props: { request: Approval; actions: Actions }) {

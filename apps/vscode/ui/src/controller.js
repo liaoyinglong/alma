@@ -230,6 +230,7 @@ export function startChat(mountView) {
         if (frame.type === 'message_added' || frame.type === 'message_updated') {
             const row = d.message?.parts ? d : d.message?.message ? d.message : d;
             ackPending(row);
+            if (frame.type === 'message_added' && store.rows.has(row.id)) return;
             if (store.upsert(row)) scheduleRender();
         } else if (frame.type === 'message_deleted') {
             store.delete(d.messageId || d.id);
@@ -459,7 +460,12 @@ export function startChat(mountView) {
             else if (target === 'recorded') $('changes').querySelector('button')?.click();
             else if (target === 'send') $('send').click();
             else if (target === 'allow') $('handoffs').querySelector('button')?.click();
-            else if (target === 'composition') {
+            else if (target === 'latest') $('jumpLatest').click();
+            else if (target === 'question') {
+                const card = $('handoffs').querySelector('.card');
+                card?.querySelector('input[type=radio]')?.click();
+                card?.querySelector('button')?.click();
+            } else if (target === 'composition') {
                 const input = $('draft');
                 input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
                 input.value = draftAppend(input.value, '中文输入测试');
@@ -467,7 +473,7 @@ export function startChat(mountView) {
                 input.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter', cancelable: true }));
                 input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
             } else if (target === 'quote') {
-                const text = $('messages').querySelectorAll('.assistant .markdown p')[1];
+                const text = [...$('messages').querySelectorAll('.assistant .markdown p')].find(n => n.textContent === 'Use the existing shared type.');
                 if (text) {
                     const r = document.createRange();
                     r.selectNodeContents(text);

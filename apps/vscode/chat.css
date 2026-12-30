@@ -433,3 +433,46 @@ footer {
 .approval-buttons {
     flex-wrap: wrap;
 }
+
+/* Preserve the message viewport even with a long draft and several images. */
+.timeline-shell {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    flex-direction: column;
+}
+.jump-latest {
+    position: absolute;
+    right: 12px;
+    bottom: 8px;
+    border-radius: 14px;
+    padding: 3px 10px;
+    box-shadow: 0 2px 8px #0003;
+    z-index: 2;
+}
+.composer #attachments {
+    display: flex;
+    gap: 5px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
+}
+.composer #attachments:empty {
+    display: none;
+}
+.composer .chip {
+    flex: none;
+    max-width: 135px;
+    margin: 0;
+    font-size: 11px;
+}
+.composer .chip img {
+    width: 28px;
+    height: 28px;
+    object-fit: cover;
+    border-radius: 3px;
+}
+.composer textarea {
+    max-height: 24vh;
+}
