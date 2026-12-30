@@ -1390,7 +1390,9 @@ func New(cfg Config) *Server {
 	// B60; B96: Android emulators, Node's boot map through the bridge (G200: Go's own once the live view is Go's)
 	simulators.Register(r, s.androidBoot)
 	// B61
-	(&whisper.Service{DataDir: s.cfg.DataDir, Idle: func() bool { return s.idleFor("WHISPER") }, Fetch: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}).Register(r)
+	if !liteprofile.Enabled() {
+		(&whisper.Service{DataDir: s.cfg.DataDir, Idle: func() bool { return s.idleFor("WHISPER") }, Fetch: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}).Register(r)
+	}
 	s.Refs = &refs.Service{DB: s.DB, Bridge: s.Bridge, DataDir: s.cfg.DataDir, CronDir: func() string {
 		if s.Cron == nil { // Node's CronService: its jobs.json, its routes
 			return ""
@@ -1443,8 +1445,12 @@ func New(cfg Config) *Server {
 	s.Archive.Register(r)
 	s.UsageMig = &usage.Migrator{DB: s.DB, ThreadSync: s.Bridge.ThreadSync} // B55
 	s.UsageMig.Register(r)
-	speechtext.Register(r)                                                                                                                             // B56
-	(&dictation.Service{DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}}).Register(r) // G191
+	if !liteprofile.Enabled() {
+		speechtext.Register(r) // B56
+	}
+	if !liteprofile.Enabled() {
+		(&dictation.Service{DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}}).Register(r) // G191
+	}
 	(&promptopt.Service{
 		DB:  s.DB,
 		Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}},
@@ -1463,7 +1469,9 @@ func New(cfg Config) *Server {
 		},
 	}).Register(r)
 	(&livetranslate.Service{DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}}).Register(r) // G192
-	(&cloudstt.Service{DB: s.DB, Resolve: s.systemProxy}).Register(r)                                                                                      // G193
+	if !liteprofile.Enabled() {
+		(&cloudstt.Service{DB: s.DB, Resolve: s.systemProxy}).Register(r) // G193
+	}
 	// B89: Read Aloud's files and the local-TTS setup in Go; the speech
 	// runtime's ops in Node.
 	ttsSvc := &tts.Service{Settings: s.Settings.Stored, Node: s.Bridge.Speech,
@@ -1471,7 +1479,9 @@ func New(cfg Config) *Server {
 		HTTP: func() *http.Client { return providers.GlobalClient(s.DB) }, NodeEvents: s.ttsNodeEvents, // G183
 		Cloud:      s.cloudSpeaker().Speak,              // G196: cloud read-aloud in Go
 		CloudReady: s.cloudSpeaker().Ready, Local: true} // G344: on-device read-aloud in Go
-	ttsSvc.Register(r)
+	if !liteprofile.Enabled() {
+		ttsSvc.Register(r)
+	}
 	wss := &workspaces.Service{DB: s.DB, Bridge: s.Bridge, DataDir: s.cfg.DataDir, AdmitWS: s.admitWS, Proxy: s.Proxy,
 		Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}}
 	wss.Resolve = s.Refs.Resolve // G23: the card names its resume pointers
@@ -1844,7 +1854,9 @@ func New(cfg Config) *Server {
 	cloudsync.Register(r, s.DB)
 	att := &attachments.Service{DataDir: s.cfg.DataDir, PublicPort: s.cfg.PublicPort}
 	att.Register(r)
-	att.RegisterVoice(r) // B99
+	if !liteprofile.Enabled() {
+		att.RegisterVoice(r) // B99
+	}
 	planmode.Register(r)
 	(&plan.Service{DB: s.DB, Bridge: s.Bridge}).Register(r)
 	crReads := &crystalReads{Client: s.Bridge, DB: s.DB, Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}}, GoEmbedReady: s.localEmbed.Ready}
@@ -1942,7 +1954,9 @@ func New(cfg Config) *Server {
 	(&chatsend.Service{DB: s.DB, Send: s.Bridge.ChatSend, NodeUp: func() bool { return s.Child.Addr() != "" }, Weixin: s.chatSendWeixin, Feishu: s.chatSendFeishu, Discord: s.chatSendDiscord, Telegram: s.chatSendTelegram, Dingtalk: s.Dingtalk.ChatSend, Plugin: s.pluginChatPush}).Register(r) // B93
 	// G23: an idle lazy Node holds no send_voice callback (it runs no turn), so
 	// its op would answer {}; kill switch ALMA_NODE_GEN_LAZY_VOICESEND=1.
-	(&voicesend.Service{DB: s.DB, Pending: s.pendingSendVoice, NodeUp: func() bool { return s.Child.Addr() != "" || s.idleFor("VOICESEND") }}).Register(r) // B97
+	if !liteprofile.Enabled() {
+		(&voicesend.Service{DB: s.DB, Pending: s.pendingSendVoice, NodeUp: func() bool { return s.Child.Addr() != "" || s.idleFor("VOICESEND") }}).Register(r) // B97
+	}
 	// B95: the /api/feishu/* (lark-cli) and /api/weixin/* (QR login) routes;
 	// Node keeps the live bots (feishu-bridge.ts, weixin-bridge.ts).
 	nodeUp := func() bool { return s.Child.Addr() != "" }
@@ -3242,7 +3256,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	originguard.Seal(w.Header(), r)
 	// Do not wake the Node fallback, start a socket, or serve a cached
 	// full-profile response for an unavailable local product.
-	if liteprofile.CollaborationPath(r.URL.Path) {
+	if liteprofile.CollaborationPath(r.URL.Path) || liteprofile.VoicePath(r.URL.Path) {
 		http.NotFound(w, r)
 		return
 	}

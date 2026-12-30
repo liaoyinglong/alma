@@ -328,6 +328,9 @@ var paletteDefaults = map[string]any{
 }
 
 func (a *App) settingAt(path string) any {
+	if !liteSectionAvailable("whisper") && (path == "whisper.enabled" || path == "tts.autoReadReplies" || path == "tts.readNotifications") {
+		return false
+	}
 	var cur any = a.settingsTree
 	rest, more := path, true
 	if a.settingsTree == nil && a.launchUI != nil && strings.HasPrefix(path, "ui.") {
@@ -664,6 +667,9 @@ func (a *App) paletteGroupsBuild(retro bool) []palGroup {
 	if a.settingsTree != nil {
 		for i := range paletteToggles {
 			it := &paletteToggles[i]
+			if it.path == "whisper.enabled" && !liteSectionAvailable("whisper") {
+				continue
+			}
 			if sc := palHit(it.id, it.tr, it.kw, search); sc >= 0 {
 				toggles = append(toggles, palRow{value: it.id, kind: palToggle, tog: it})
 				setSc = append(setSc, sc)

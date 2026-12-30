@@ -3790,7 +3790,7 @@ private fun AgentComposer(
     val micFocus = androidx.compose.ui.platform.LocalFocusManager.current
     val micCancelPx = with(androidx.compose.ui.platform.LocalDensity.current) { me.yetone.alma.chat.HoldToTalk.CANCEL_DISTANCE_DP.dp.toPx() }
     // An empty composer offers the microphone where Send would be.
-    val showsMic = micHeld || (dictationIdle && !sending && attachments.isEmpty() && text.isBlank())
+    val showsMic = me.yetone.alma.LiteProfile.voiceAvailable && (micHeld || (dictationIdle && !sending && attachments.isEmpty() && text.isBlank()))
 
     val canSend = !offline && !sending && attachments.all { it.path != null } &&
         (text.trim().isNotEmpty() || attachments.isNotEmpty())

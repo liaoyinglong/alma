@@ -236,7 +236,7 @@ import {
     TEMPORARY_MEMORY_CLEANUP_PROMPT,
     type ParsedMemory,
 } from './memory-service';
-import { liteEnabled, liteBundledSkillAllowed, liteCollaborationPath, liteCollaborationGate } from './lite-profile';
+import { liteEnabled, liteBundledSkillAllowed, liteCollaborationPath, liteProductGate } from './lite-profile';
 import { LAYER3_MERGE_SYSTEM_PROMPT, memorySleepService } from './memory-sleep-service';
 import { localEmbeddingService } from './local-embedding-service';
 import type { MemoryMetadata, MemoryDurability, MCPServerConfigData } from './database-schema';
@@ -6105,7 +6105,7 @@ export class APIServer {
             }
             next();
         });
-        this.app.use(liteCollaborationGate);
+        this.app.use(liteProductGate);
         // A phone's send retried after its tunnel dropped runs once (Go's
         // front server does the same when it is in front).
         this.app.use(createIdempotencyMiddleware());

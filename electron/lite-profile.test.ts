@@ -1,7 +1,7 @@
 import express from 'express';
 import { once } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { liteEnabled, liteBundledSkillAllowed, liteCollaborationPath, liteCollaborationGate } from './lite-profile';
+import { liteEnabled, liteBundledSkillAllowed, liteCollaborationPath, liteProductGate, liteVoicePath } from './lite-profile';
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -32,7 +32,7 @@ describe('Lite runtime profile', () => {
 
     it('rejects a saved team route before fallback but passes ordinary requests through Express', async () => {
         const app = express();
-        app.use(liteCollaborationGate);
+        app.use(liteProductGate);
         app.use((_req, res) => res.sendStatus(204));
         const server = app.listen(0, '127.0.0.1');
         try {
@@ -44,8 +44,16 @@ describe('Lite runtime profile', () => {
             expect((await fetch(url + '/api/team/host/enable?old=1', { method: 'POST' })).status).toBe(404);
             expect((await fetch(url + '/api/people/Ada/avatar')).status).toBe(404);
             expect((await fetch(url + '/api/mobile-relay/status')).status).toBe(204);
+            for (const path of ['/api/tts/generate','/api/voice-notes','/api/speech/transcribe','/api/whisper/models','/api/dictation/polish','/api/threads/id/send-voice','/api/chat/id/send-voice']) {
+                expect(liteVoicePath(path)).toBe(true);
+                expect((await fetch(url + path, {method: 'POST'})).status).toBe(404);
+            }
+            for (const path of ['/api/mcp-servers','/api/mcp-client/status','/api/attachments/audio.wav','/api/threads/id/send-document']) {
+                expect((await fetch(url + path)).status).toBe(204);
+            }
             vi.stubEnv('ALMA_LITE', '0');
             expect((await fetch(url + '/api/team/status')).status).toBe(204);
+            expect((await fetch(url + '/api/tts/generate')).status).toBe(204);
         } finally {
             await new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve()));
         }

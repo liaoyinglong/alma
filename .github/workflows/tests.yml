@@ -198,3 +198,9 @@ jobs:
       - name: Row-key and ledger tests
         working-directory: android-native
         run: ./gradlew --no-daemon :app:testDebugUnitTest --tests 'me.yetone.alma.chat.RowKeysTest' --tests 'me.yetone.alma.chat.LiveOrderTest' --tests 'me.yetone.alma.chat.ThreadFetchRaceTest'
+
+      - name: Lite Android profile and historical voice note rendering
+        working-directory: android-native
+        env:
+          ALMA_LITE: '1'
+        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests 'me.yetone.alma.LiteProfileTest' --tests 'me.yetone.alma.chat.VoiceNoteTest'

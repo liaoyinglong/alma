@@ -174,6 +174,9 @@ func (a *App) spFail(gen int, err string) {
 // spStart is startRecording: permission, initializeWhisper, then the
 // recorder.
 func (a *App) spStart(key string) {
+	if !liteSectionAvailable("whisper") {
+		return
+	}
 	st := &a.sp
 	if st.pending || st.phase != spIdle || a.client == nil {
 		return

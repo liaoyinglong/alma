@@ -22,7 +22,7 @@ type msgSpinKey struct{}
 // sentence synthesizes, text-primary while it plays, the tooltip Read
 // aloud or Stop reading.
 func (a *App) msgReadAloud(c *ui.Context, p *theme.Palette, btn ghostIcon, m *api.Message) {
-	if !n3aHasText(m) {
+	if !liteSectionAvailable("whisper") || !n3aHasText(m) {
 		return // w4: canReadAloud needs text (canCopy)
 	}
 	st := a.ttsPlayer()
