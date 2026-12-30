@@ -127,11 +127,18 @@ func TestLiteCollaborationUnifiedChats(t *testing.T) {
 		tt.SetRendering(false)
 	}
 	a.handleEvent(ev("thread_generating", map[string]any{"id": "unassigned", "isGenerating": true}))
+	// The live Running shortcut also has a Chats project label at its
+	// right edge. Render the event first, then click the actual project
+	// header (last matching sidebar row, below the status group).
+	for i := 0; i < 30; i++ {
+		tt.Advance(16 * time.Millisecond)
+		tt.Frame()
+	}
 	rows := sidebarRows()
-	if len(rows) != 1 {
+	if len(rows) == 0 {
 		t.Fatal("Chats group not found for fold")
 	}
-	row := rows[0]
+	row := rows[len(rows)-1]
 	tt.ClickAt(row.X+row.W/2, row.Y+row.H/2)
 	for i := 0; i < 30; i++ {
 		tt.Advance(16 * time.Millisecond)
