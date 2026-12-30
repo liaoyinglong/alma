@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 )
 
 // Exercise the public entry point: a disabled Go route normally falls through
@@ -110,5 +111,29 @@ func TestLiteCollaborationDormantChannelSettings(t *testing.T) {
 				t.Errorf("dormant channel demanded Node: %q", got)
 			}
 		})
+	}
+}
+
+func TestLiteCollaborationVoiceHTTP(t *testing.T) {
+	t.Setenv("ALMA_LITE", "1")
+	s := New(Config{DataDir: t.TempDir(), Routes: "all"})
+	s.early.Store(true)
+	for _, path := range []string{"/api/tts/speech/prewarm", "/api/whisper/models", "/api/speech/transcribe", "/api/dictation/polish", "/api/voice-notes", "/api/voice/send", "/api/threads/example/send-voice", "/api/chat/example/send-voice"} {
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, httptest.NewRequest("POST", "http://127.0.0.1"+path, nil))
+		if w.Code != 404 {
+			t.Errorf("%s: %d", path, w.Code)
+		}
+	}
+	for _, mode := range []string{"0", "1"} {
+		t.Setenv("ALMA_LITE", mode)
+		for _, path := range []string{"/api/mcp-servers", "/api/mcp-client/status", "/api/mobile-relay/status", "/api/attachments/my-audio.wav", "/api/threads/id/send-document"} {
+			if liteprofile.VoicePath(path) {
+				t.Errorf("retained path %s blocked", path)
+			}
+		}
+		if liteprofile.VoicePath("/api/tts/generate") != (mode == "1") {
+			t.Errorf("voice gate mode %s", mode)
+		}
 	}
 }

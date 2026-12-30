@@ -43,6 +43,8 @@ android {
         versionCode = 783
         versionName = "11.28"
 
+        // Same build profile default as desktop and Go. No new preference or app identity.
+        buildConfigField("boolean", "LITE_PROFILE", (System.getenv("ALMA_LITE") != "0").toString())
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

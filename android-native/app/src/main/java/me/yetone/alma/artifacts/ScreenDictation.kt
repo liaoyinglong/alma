@@ -174,6 +174,7 @@ class Dictation {
      *  button that calls this (see `rememberDictationStarter`); without it
      *  this fails with the Settings hint. Must run on the main thread. */
     fun start(record: Boolean = false) {
+        if (!me.yetone.alma.LiteProfile.voiceAvailable) return
         if (isActive) return
         stopSample()
         transcript = ""
@@ -831,6 +832,7 @@ internal fun LevelMeter(level: Double, active: Boolean, tint: Color, modifier: M
  *  way in both. `chrome` is the composer's own round button look. */
 @Composable
 fun DictateButton(start: () -> Unit, chrome: Modifier, symbolColor: Color) {
+    if (!me.yetone.alma.LiteProfile.voiceAvailable) return
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     Box(
         chrome

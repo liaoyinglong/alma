@@ -34,10 +34,18 @@ export function liteCollaborationPath(path: string): boolean {
 }
 
 /** Install before idempotency so a reply cached in full mode cannot leak through. */
-export const liteCollaborationGate: RequestHandler = (req, res, next) => {
-    if (liteCollaborationPath(req.path)) {
+export const liteProductGate: RequestHandler = (req, res, next) => {
+    if (liteCollaborationPath(req.path) || liteVoicePath(req.path)) {
         res.sendStatus(404);
         return;
     }
     next();
 };
+
+/** Interactive voice feature routes, not stored audio or generic attachments. */
+export function liteVoicePath(path: string): boolean {
+    return liteEnabled() && (
+        /^\/api\/(?:tts|whisper|speech|dictation|voice|voice-notes)(?:\/|$)/i.test(path) ||
+        /^\/api\/(?:chat|threads)\/[^/]+\/send-voice\/?$/i.test(path)
+    );
+}

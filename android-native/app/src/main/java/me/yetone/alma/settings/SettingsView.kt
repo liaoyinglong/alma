@@ -115,7 +115,7 @@ fun SettingsView(app: AppModel, onDismiss: () -> Unit) {
     LaunchedEffect(Unit) {
         when (DevFlags.env("ALMA_DEV_SCREEN")) {
             "appicon" -> path.push(SettingsPage.APP_ICON)
-            "voiceinput" -> path.push(SettingsPage.VOICE)
+            "voiceinput" -> if (me.yetone.alma.LiteProfile.voiceAvailable) path.push(SettingsPage.VOICE) else Unit
             "termfont" -> path.push(SettingsPage.FONT)
             "scheme" -> path.push(SettingsPage.SCHEME)
             "connlog" -> path.push(SettingsPage.LOG)
@@ -158,7 +158,7 @@ fun SettingsView(app: AppModel, onDismiss: () -> Unit) {
                         SettingsPage.FONT -> TerminalFontPicker()
                         SettingsPage.SCHEME -> TerminalSchemePicker()
                         SettingsPage.LOG -> ConnectionLogView(app)
-                        SettingsPage.VOICE -> VoiceInputSettings()
+                        SettingsPage.VOICE -> if (me.yetone.alma.LiteProfile.voiceAvailable) VoiceInputSettings() else Unit
                         SettingsPage.PHRASES -> QuickPhrasesEditor()
                         SettingsPage.SKILLS -> SkillsSettings(app)
                         SettingsPage.FEATURES -> FeaturesSettings(app)
@@ -477,7 +477,7 @@ private fun SettingsRoot(
                 }
             }
 
-            IosSection(header = "Voice", footer = "On, her reply to each message you send is read out. Her speaker reads any reply.") {
+            if (me.yetone.alma.LiteProfile.voiceAvailable) IosSection(header = "Voice", footer = "On, her reply to each message you send is read out. Her speaker reads any reply.") {
                 Labeled("Engine", DictationEngine.current.title, disclosure = true) { push(SettingsPage.VOICE) }
                 IosRow(contentPadding = SettingsGrid.controlRowPadding) {
                     T("Read Alma's replies aloud", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)

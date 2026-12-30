@@ -272,7 +272,7 @@ object VoiceOut {
     const val AUTO_READ_KEY = "voiceOut.autoRead"
     private val autoReadState by lazy { sharedStateOf(Defaults.bool(AUTO_READ_KEY)) }
     var autoRead: Boolean
-        get() = autoReadState.value
+        get() = me.yetone.alma.LiteProfile.voiceAvailable && autoReadState.value
         set(value) {
             autoReadState.value = value
             Defaults.set(AUTO_READ_KEY, value)
@@ -330,6 +330,7 @@ object VoiceOut {
     }
 
     fun speak(id: String, text: String, source: VoiceSource?): Boolean {
+        if (!me.yetone.alma.LiteProfile.voiceAvailable) return false
         stop()
         // One voice at a time: reading aloud stops a voice message playing.
         VoicePlayback.stop()
@@ -644,6 +645,7 @@ private class SystemVoiceSink : VoiceSink {
 /** Beside her last bubble: read this reply, or stop. */
 @Composable
 fun SpeakButton(id: String, text: String, modifier: Modifier = Modifier) {
+    if (!me.yetone.alma.LiteProfile.voiceAvailable) return
     val app = me.yetone.alma.app.LocalApp.current
     val phase = VoiceOut.phase(id)
     Box(

@@ -65,6 +65,9 @@ func (a *App) hdcTTSStat(key string) string {
 // herdr agent reply: spinner while synthesizing, primary ink while playing,
 // second click stops.
 func (a *App) hdcReadAloud(c *ui.Context, p *theme.Palette, btn ghostIcon, key, text string) {
+	if !liteSectionAvailable("whisper") {
+		return
+	}
 	trimmed := strings.TrimSpace(text)
 	if trimmed == "" {
 		return
@@ -276,7 +279,7 @@ func (a *App) hdcMessageMenu(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, anc
 					close()
 				}
 			}
-			if !opts.isUser && opts.ttsKey != "" && strings.TrimSpace(opts.text) != "" && a.client != nil {
+			if liteSectionAvailable("whisper") && !opts.isUser && opts.ttsKey != "" && strings.TrimSpace(opts.text) != "" && a.client != nil {
 				stat := a.hdcTTSStat(opts.ttsKey)
 				lbl := i18n.T("chat.messageMenu.readAloud", "Read aloud")
 				col := fg

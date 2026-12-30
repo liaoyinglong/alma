@@ -191,6 +191,9 @@ func z2TtsFadeOut(pl *audio.Player, dec *z2TtsDec) {
 // active id stops; otherwise stop whatever plays, split the text and run
 // the pipeline.
 func (a *App) ttsToggleSpeak(st *ttsState, id, text string) {
+	if !liteSectionAvailable("whisper") {
+		return
+	}
 	st.mu.Lock()
 	if st.playID == id && st.playStat != "" {
 		st.mu.Unlock()

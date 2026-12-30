@@ -17,7 +17,7 @@ func TestLiteCollaborationSettings(t *testing.T) {
 			h.clickNav(t, "More")
 			h.frames(6)
 			want := mode == "0"
-			for _, name := range []string{"People", "Team"} {
+			for _, name := range []string{"People", "Team", "Voice"} {
 				if got := h.navHas(name); got != want {
 					t.Errorf("navigation %s=%v want %v", name, got, want)
 				}
@@ -27,7 +27,7 @@ func TestLiteCollaborationSettings(t *testing.T) {
 					t.Errorf("missing core section: %s", name)
 				}
 			}
-			for _, tab := range []string{"people", "team"} {
+			for _, tab := range []string{"people", "team", "whisper"} {
 				found := false
 				for _, hit := range h.a.settingsSearch(tab) {
 					if hit.tab == tab {
@@ -56,6 +56,17 @@ func TestLiteCollaborationSettings(t *testing.T) {
 				}
 			}
 			if !want {
+				h.a.settingsTree = map[string]any{"whisper": map[string]any{"enabled": true}, "tts": map[string]any{"autoReadReplies": true, "readNotifications": true}}
+				for _, key := range []string{"whisper.enabled", "tts.autoReadReplies", "tts.readNotifications"} {
+					if truthy(h.a.settingAt(key)) {
+						t.Errorf("old setting activated %s", key)
+					}
+				}
+				h.a.showSettings("whisper", "")
+				h.frames(2)
+				if h.a.sw.tab != "general" {
+					t.Fatalf("old voice settings still opened: %s", h.a.sw.tab)
+				}
 				h.a.cvTeamOpen("fixture", "", "")
 				if h.a.cv.page == "/team" || cvTeamStates[h.a] != nil {
 					t.Fatal("team deep link reached its view")

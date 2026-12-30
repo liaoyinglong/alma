@@ -36,3 +36,19 @@ func CollaborationPath(path string) bool {
 	}
 	return false
 }
+
+// VoicePath blocks active voice operations, including sending new voice notes.
+// Historical audio downloads and generic attachment handling remain intact.
+func VoicePath(path string) bool {
+	if !Enabled() {
+		return false
+	}
+	path = strings.TrimSuffix(strings.ToLower(path), "/")
+	for _, base := range []string{"/api/tts", "/api/whisper", "/api/speech", "/api/dictation", "/api/voice", "/api/voice-notes"} {
+		if path == base || strings.HasPrefix(path, base+"/") {
+			return true
+		}
+	}
+	p := strings.Split(path, "/")
+	return len(p) == 5 && p[0] == "" && p[1] == "api" && (p[2] == "chat" || p[2] == "threads") && p[3] != "" && p[4] == "send-voice"
+}
