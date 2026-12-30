@@ -30,6 +30,7 @@ func TestSbProjChats(t *testing.T) {
 
 // The built-in Default project reads as the chats, after the projects.
 func TestSbProjChatsGroup(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0")
 	s := func(v string) *string { return &v }
 	a, _ := liveApp()
 	a.settingsTree = map[string]any{}

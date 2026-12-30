@@ -50,7 +50,7 @@ func (a *App) ux42Projects(q string) []*api.Workspace {
 		if ws.IsWorktree || ws.IsTemporary || sbWsArchived(ws) {
 			continue
 		}
-		if q != "" && !strings.Contains(strings.ToLower(sbWsName(ws)), q) {
+		if q != "" && !strings.Contains(strings.ToLower(a.ux42Name(ws.ID)), q) && !(a.isLiteChatsProject(ws.ID) && a.chatsScopeMatch(q)) {
 			continue
 		}
 		out = append(out, ws)
@@ -63,6 +63,7 @@ func (a *App) ux42Projects(q string) []*api.Workspace {
 // adds or drops it and the list stays open; while a workspace is picked
 // a project checks in or out of it.
 func (a *App) ux42Pick(id string, shift bool) {
+	id = a.scopeProjectID(id)
 	switch {
 	case id == "":
 		a.ux39SetAll(nil)
@@ -183,7 +184,7 @@ func (a *App) ux42Items(q string) []string {
 	}
 	// Uncategorized, the chats of no project, files into a workspace like a
 	// project (Discord: Lifesign, 工作区无法绑定未分类).
-	if t := strings.ToLower(strings.TrimSpace(q)); t == "" || strings.Contains(strings.ToLower(mvUncatLabel()), t) {
+	if a.liteChatsDefault() == nil && a.chatsScopeMatch(strings.ToLower(strings.TrimSpace(q))) {
 		ids = append(ids, sbUncat)
 	}
 	return ids
@@ -191,8 +192,8 @@ func (a *App) ux42Items(q string) []string {
 
 // ux42Name is a scope member's name: a project's, or Uncategorized.
 func (a *App) ux42Name(id string) string {
-	if id == sbUncat {
-		return mvUncatLabel()
+	if a.isLiteChatsProject(id) || id == sbUncat {
+		return a.chatsLabel()
 	}
 	return sbWsName(a.sbWorkspace(id))
 }

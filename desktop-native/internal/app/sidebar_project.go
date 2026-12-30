@@ -776,6 +776,13 @@ func (a *App) sbProjBuild() {
 		}
 		group(ws.ID, ws)
 	}
+	// Use the existing built-in default's identity for the combined display
+	// group. Null/missing workspace IDs are never rewritten.
+	if w := a.liteChatsDefault(); w != nil && len(uncat) > 0 {
+		gi := group(w.ID, w)
+		groups[gi].threads = append(groups[gi].threads, uncat...)
+		uncat = nil
+	}
 	sort.SliceStable(groups, func(i, j int) bool {
 		if groups[i].chats != groups[j].chats {
 			return groups[j].chats // the plain chats after the projects
@@ -783,7 +790,7 @@ func (a *App) sbProjBuild() {
 		return strings.Compare(strings.ToLower(groups[i].name), strings.ToLower(groups[j].name)) < 0
 	})
 	if len(uncat) > 0 {
-		g := sbProjGroup{id: sbUncat, name: i18n.T("sidebar.project.uncategorized", "Uncategorized"), threads: uncat}
+		g := sbProjGroup{id: sbUncat, name: a.chatsLabel(), threads: uncat, chats: a.liteUnifiedChats()}
 		g.glyph = "U" // getWorkspaceGlyph(null), in every language
 		groups = append(groups, g)
 	}
@@ -1310,6 +1317,9 @@ type (
 )
 
 func (a *App) sbWsDisplayName(id *string) string {
+	if a.liteUnifiedChats() && (id == nil || a.sbWorkspace(*id) == nil || a.isLiteChatsProject(*id)) {
+		return a.chatsLabel()
+	}
 	if id != nil {
 		if ws := a.sbWorkspace(*id); ws != nil {
 			return sbWsName(ws)

@@ -57,6 +57,9 @@ func (a *App) mvProjects() []*api.Workspace {
 	}
 	var out []*api.Workspace
 	for _, ws := range a.ux42Projects("") {
+		if a.isLiteChatsProject(ws.ID) {
+			continue
+		} // the single Chats destination uses the existing no-project move
 		if _, ok := last[ws.ID]; !ok {
 			last[ws.ID] = sbParseTime(ws.UpdatedAt)
 		}
@@ -78,7 +81,7 @@ func (a *App) mvCurrent(t *api.Thread) string {
 // Uncategorized: a listed one, not a chat's temporary folder.
 func (a *App) mvInProject(t *api.Thread) bool {
 	cur := a.mvCurrent(t)
-	if cur == "" {
+	if cur == "" || a.isLiteChatsProject(cur) {
 		return false
 	}
 	ws := a.sbWorkspace(cur)
@@ -302,7 +305,7 @@ func (a *App) mvMove(ids []string, wsID string) {
 		return
 	}
 	a.sbTouch()
-	name := mvUncatLabel()
+	name := a.chatsLabel()
 	if ws != nil {
 		name = sbWsName(ws)
 	}
@@ -344,7 +347,7 @@ func (a *App) mvItems(c *ui.Context, p *theme.Palette, cur string, uncat bool, w
 		pick(mvNewID)
 	}
 	if uncat {
-		if wrap("mv-uncat", sbMenuItem(c, p, "mv-uncat", luFolderMinus, p.MutedForeground, mvUncatLabel(), p.Foreground, nil)).Clicked() {
+		if wrap("mv-uncat", sbMenuItem(c, p, "mv-uncat", luFolderMinus, p.MutedForeground, a.chatsLabel(), p.Foreground, nil)).Clicked() {
 			pick("")
 		}
 	}

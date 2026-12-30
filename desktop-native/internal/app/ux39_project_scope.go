@@ -49,7 +49,7 @@ func (a *App) ux39Root(id string) string {
 // comma-joined, and a project that is gone drops out.
 func (a *App) ux39Scopes() []string {
 	if sc, ok := a.ux72Scopes(); ok { // ux72_spaces.go: a workspace's projects
-		return sc
+		return a.scopeProjectIDs(sc)
 	}
 	scope, _ := a.nwScopeGet() // nw_window.go: each window has its own
 	var out []string
@@ -58,7 +58,7 @@ func (a *App) ux39Scopes() []string {
 			out = append(out, id)
 		}
 	}
-	return out
+	return a.scopeProjectIDs(out)
 }
 
 // ux39ScopeKey is the scope as one string, "" for all.
@@ -75,6 +75,7 @@ func (a *App) ux39Active() string {
 
 // ux39In reports whether project id is in the scope.
 func (a *App) ux39In(id string) bool {
+	id = a.scopeProjectID(id)
 	for _, s := range a.ux39Scopes() {
 		if s == id {
 			return true
@@ -91,10 +92,7 @@ func (a *App) ux39Out(t *api.Thread, scope string) bool {
 	if scope == "" || t.ID == a.current && a.ux72Cur() == nil {
 		return false
 	}
-	id := sbUncat // no project, or one that is gone: Uncategorized (sbProjBuild)
-	if t.WorkspaceID != nil && *t.WorkspaceID != "" && a.sbWorkspace(*t.WorkspaceID) != nil {
-		id = a.ux39Root(*t.WorkspaceID)
-	}
+	id := a.scopeThreadProject(t)
 	return !strings.Contains(","+scope+",", ","+id+",")
 }
 
@@ -109,7 +107,7 @@ func (a *App) ux39Set(id string) {
 
 // ux39SetAll scopes the list to projects, none for all.
 func (a *App) ux39SetAll(ids []string) {
-	a.nwScopeSet(strings.Join(ids, ","), "") // a one-off filter steps out of the workspace
+	a.nwScopeSet(strings.Join(a.scopeProjectIDs(ids), ","), "") // a one-off filter steps out of the workspace
 	a.sbTouch()
 	if a.win != nil {
 		a.win.Invalidate()
@@ -119,6 +117,12 @@ func (a *App) ux39SetAll(ids []string) {
 // ux39MenuLabel is the thread menu's item for t: whether to show it, and
 // its label.
 func (a *App) ux39MenuLabel(t *api.Thread) (string, bool) {
+	if id := a.scopeThreadProject(t); a.isLiteChatsProject(id) {
+		if a.ux39In(id) {
+			return i18n.T("sidebar.contextMenu.showAllProjects", "Show all projects"), true
+		}
+		return i18n.T("sidebar.contextMenu.filterByProject", "Filter by {{name}}", "name", a.chatsLabel()), true
+	}
 	if t.WorkspaceID == nil || *t.WorkspaceID == "" {
 		if a.ux39ScopeKey() != "" {
 			return i18n.T("sidebar.contextMenu.showAllProjects", "Show all projects"), true
@@ -139,6 +143,9 @@ func (a *App) ux39MenuLabel(t *api.Thread) (string, bool) {
 // ux39MenuLabelFit is ux39MenuLabel with the project name trimmed if needed so
 // the localized "Filter by {{name}}" label fits on one line within ux40MenuMax.
 func (a *App) ux39MenuLabelFit(c *ui.Context, t *api.Thread) (string, bool) {
+	if a.isLiteChatsProject(a.scopeThreadProject(t)) {
+		return a.ux39MenuLabel(t)
+	}
 	if t.WorkspaceID == nil || *t.WorkspaceID == "" {
 		if a.ux39ScopeKey() != "" {
 			return i18n.T("sidebar.contextMenu.showAllProjects", "Show all projects"), true
@@ -160,6 +167,14 @@ func (a *App) ux39MenuLabelFit(c *ui.Context, t *api.Thread) (string, bool) {
 
 // ux39Toggle is the menu item's click for t.
 func (a *App) ux39Toggle(t *api.Thread) {
+	if id := a.scopeThreadProject(t); a.isLiteChatsProject(id) {
+		if a.ux39In(id) {
+			a.ux39Set("")
+		} else {
+			a.ux39Set(id)
+		}
+		return
+	}
 	if t.WorkspaceID == nil || a.ux39In(a.ux39Root(*t.WorkspaceID)) {
 		a.ux39Set("")
 		return

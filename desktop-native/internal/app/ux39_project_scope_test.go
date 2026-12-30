@@ -8,6 +8,7 @@ import (
 )
 
 func TestUx39ProjectScope(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0") // upstream separate Uncategorized view
 	old := cvLocalPath
 	dir := t.TempDir()
 	cvLocalPath = func() string { return filepath.Join(dir, "ls.json") }
