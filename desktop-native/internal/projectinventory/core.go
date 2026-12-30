@@ -23,6 +23,7 @@ func HerdrFolders() []Folder {
 }
 
 type layoutNode struct {
+	Title    string
 	Content  struct{ Terminal string }
 	Children []layoutNode
 }
@@ -56,7 +57,10 @@ func readCore(c io.ReadWriter) ([]Folder, bool) {
 			Value *struct {
 				Spaces []struct {
 					Name, Folder, Machine string
-					Tabs                  []struct{ Root layoutNode }
+					Tabs                  []struct {
+						Name string
+						Root layoutNode
+					}
 				}
 			}
 		}
@@ -71,7 +75,22 @@ func readCore(c io.ReadWriter) ([]Folder, bool) {
 			remote = remote || t.Root.remote()
 		}
 		if !remote && dir(s.Folder) {
-			out = append(out, Folder{s.Folder, s.Name})
+			f := Folder{Path: s.Folder, Name: s.Name}
+			for _, t := range s.Tabs {
+				label := strings.TrimSpace(t.Name)
+				var panes []string
+				t.Root.names(&panes)
+				if len(panes) == 0 && label != "" {
+					f.Panels = append(f.Panels, label)
+				}
+				for _, name := range panes {
+					if label != "" && label != name {
+						name = label + " / " + name
+					}
+					f.Panels = append(f.Panels, name)
+				}
+			}
+			out = append(out, f)
 		}
 	}
 	return out, true
@@ -123,4 +142,15 @@ func corePaths() []string {
 		}
 	}
 	return p
+}
+
+// Same naming rule as core-snapshot.ts paneNamesIn: a title on a terminal
+// block is a user rename, not an ever-changing shell/window title.
+func (n layoutNode) names(out *[]string) {
+	if n.Content.Terminal != "" && strings.TrimSpace(n.Title) != "" {
+		*out = append(*out, strings.TrimSpace(n.Title))
+	}
+	for _, child := range n.Children {
+		child.names(out)
+	}
 }

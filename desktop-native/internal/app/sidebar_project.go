@@ -64,6 +64,8 @@ const (
 	sbPKAdd         // the Add Project row at the list's end
 	sbPKThreadGroup // sb_groups.go: collapsible thread group header inside a project
 	sbPKCheckout
+	sbPKImport
+	sbPKPanels
 	sbPKLgRow // legion_nest.go: virtual commander, Level-1 agent, or Level-2 herdr session
 )
 
@@ -648,6 +650,9 @@ func (a *App) sbProjBuild() {
 		return id
 	}
 	hidden := func(id string) bool {
+		if a.projectHidden(id) {
+			return true
+		}
 		for n := 0; n < 16 && id != ""; n++ {
 			ws := byID[id]
 			if ws == nil {
@@ -886,6 +891,9 @@ func (a *App) sbProjBuild() {
 			items = a.appendCheckoutRows(items, gi, g.id, bs, g.threads, recentN, row)
 			continue
 		}
+		if !g.filtered {
+			items = a.appendProjectPanels(items, gi, g.id)
+		}
 		if g.filtered { // sb_filter.go: every match, unfolded
 			if len(g.shown) == 0 {
 				items = append(items, sbProjItem{key: sbProjItemKey{sbPKEmpty, g.id}, kind: sbPKEmpty, g: gi})
@@ -988,6 +996,9 @@ func (a *App) sbProjBuild() {
 		if folds {
 			items = append(items, sbProjItem{key: sbProjItemKey{sbPKFold, g.id}, kind: sbPKFold, g: gi, hidden: -1})
 		}
+	}
+	if s.discovery.picker.loaded {
+		items = append(items, sbProjItem{key: sbProjItemKey{sbPKImport, ""}, kind: sbPKImport, g: len(groups)})
 	}
 	if !w3On() { // the retro tree keeps its PROJECTS header and its button
 		// g past the groups: no project's sticky header or motion is its.
@@ -1189,6 +1200,7 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 		a.sbResizeHandle(c, p)
 		a.w8ProjDropOverlay(c, p, dropOver)
 	})
+	a.importProjectsDialog(c, p)
 }
 
 // sbSectionTitle is Pinned / Projects: Magpie's .nav-gl (mgLabelText).
@@ -1586,6 +1598,10 @@ func (a *App) sbProjSelectBand(c *ui.Context, p *theme.Palette) {
 
 func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 	s := &a.sb
+	if it.kind == sbPKImport {
+		a.importProjectsRow(c, p)
+		return
+	}
 	if it.kind == sbPKAdd {
 		a.sbProjAddView(c, p)
 		return
@@ -1595,6 +1611,8 @@ func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 	}
 	g := &s.proj.groups[it.g]
 	switch it.kind {
+	case sbPKPanels:
+		ui.Text(c.Key(it.key), it.sub).Padding(2, 8, 3, sbNavSubInset+16).MaxLines(1).Ellipsis("…").Tooltip(it.sub).FontSize(10.5).TextColor(p.MutedForeground)
 	case sbPKCheckout:
 		a.sbWorktreeView(c, p, it)
 	case sbPKHeader:

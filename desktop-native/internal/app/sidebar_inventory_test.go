@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/api"
-	inv "github.com/yetone/alma/desktop-native/internal/projectinventory"
+
 	"image/png"
 	"io"
 	"net/http"
@@ -42,15 +42,15 @@ func TestProjectDiscoveryDoesNotReaddRemovedWorktree(t *testing.T) {
 		return &w, nil
 	}
 	ledger := filepath.Join(root, "seen.json")
-	open := []inv.Folder{{Path: main, Name: "Alternate name"}}
+
 	for i := 0; i < 2; i++ {
-		bs, added := discoverLocal(context.Background(), rows, open, ledger, create)
+		bs, added := discoverLocal(context.Background(), rows, ledger, create, nil)
 		if added != (i == 0) || bs["checkout-id"].Root != "keep-original-id" || rows[0].Name != "My project" || createN != 1 {
 			t.Fatalf("refresh %d: %v, %v, calls %d", i, bs, added, createN)
 		}
 	}
 	rows = rows[:1] // removed from Alma, checkout still exists
-	bs, added := discoverLocal(context.Background(), rows, open, ledger, create)
+	bs, added := discoverLocal(context.Background(), rows, ledger, create, nil)
 	if added || len(bs) != 1 || createN != 1 {
 		t.Fatalf("removed checkout came back: %v", bs)
 	}
@@ -98,6 +98,7 @@ func TestProjectWorktreeNativeTree(t *testing.T) {
 	shot := func(name string) {
 		if d := os.Getenv("ALMA_PROJECT_SHOTS"); d != "" {
 			tt.SetRendering(true)
+			defer tt.SetRendering(false)
 			tt.Frame()
 			f, e := os.Create(filepath.Join(d, name+".png"))
 			if e != nil {
@@ -182,3 +183,119 @@ func TestProjectWorktreeNativeTree(t *testing.T) {
 type treeTransport func(*http.Request) (*http.Response, error)
 
 func (f treeTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestProjectPickerAndArchiveNative(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("ALMA_LITE", "1")
+	t.Setenv("ALMA_DATA_DIR", home)
+	t.Setenv("HC_SOCKET", filepath.Join(home, "none"))
+	t.Setenv("HERDR_SOCKET_PATH", filepath.Join(home, "none2"))
+	a := New()
+	a.threadsReady = true
+	a.sidebarMode = "project"
+	a.sidebarShown = true
+	a.settingsTree = map[string]any{}
+	main, child := "repo", "topic"
+	at := time.Now().UTC().Format(time.RFC3339)
+	a.threads = []api.Thread{{ID: "r", Title: "Release checklist", WorkspaceID: &main, UpdatedAt: at}, {ID: "w", Title: "Review UI", WorkspaceID: &child, UpdatedAt: at}}
+	a.sb.workspaces = []api.Workspace{{ID: main, Name: "Alma", Path: filepath.Join(home, "alma"), ShowInList: true}, {ID: child, Name: "Alma checkout", Path: filepath.Join(home, "topic"), ShowInList: true}}
+	a.sb.discovery.branches = map[string]projectBranch{main: {main, main, "main", "/projects/alma", true}, child: {child, main, "feat/import", "/projects/topic", false}}
+	p := &a.sb.discovery.picker
+	p.loaded = true
+	p.prefs = loadProjectPrefs(home)
+	p.labels = map[string]string{child: "Design / Native panel"}
+	p.offers = []projectOffer{{key: "/projects/winc", root: "/projects/winc", title: "Winc", detail: "Workbench / Review Center", path: "/projects/winc"}, {key: "/projects/winc-tabs", root: "/projects/winc", title: "feat/native-tabs", path: "/projects/winc-tabs", child: true}}
+	tt := ui.NewTester(a.View, 1000, 680)
+	frames := func() {
+		for i := 0; i < 24; i++ {
+			tt.Advance(20 * time.Millisecond)
+			tt.Frame()
+		}
+	}
+	shot := func(name string) {
+		if d := os.Getenv("ALMA_PROJECT_SHOTS"); d != "" {
+			tt.SetRendering(true)
+			defer tt.SetRendering(false)
+			tt.Frame()
+			f, e := os.Create(filepath.Join(d, name+".png"))
+			if e != nil {
+				t.Fatal(e)
+			}
+			defer f.Close()
+			if e = png.Encode(f, tt.Image()); e != nil {
+				t.Fatal(e)
+			}
+		}
+	}
+	click := func(label string) {
+		t.Helper()
+		if e := tt.Click(label); e != nil {
+			t.Fatal(e)
+		}
+		frames()
+	}
+	frames()
+	if !tt.HasText("Design / Native panel") {
+		t.Fatal("panel name not attached to worktree")
+	}
+	if e := tt.RightClick("Alma"); e != nil {
+		t.Fatal(e)
+	}
+	frames()
+	click("Archive project (hide from sidebar)")
+	if tt.HasText("feat/import") || tt.HasText("Release checklist") || !loadProjectPrefs(home).Archived[main] {
+		t.Fatal("archive must hide and persist entire family")
+	}
+	shot("archived")
+	t.Log("opening native project picker")
+	click("Import from Herdr (2)")
+	if !tt.HasText("Archived in this sidebar") {
+		t.Fatal("missing restore section")
+	}
+	t.Log("restore entry visible")
+	shot("restore")
+	click("Restore Alma")
+	click("Cancel")
+	if !tt.HasText("feat/import") || loadProjectPrefs(home).Archived[main] {
+		t.Fatal("restore must keep original checkout and chats")
+	}
+	shot("restored-tree")
+	t.Log("opening native project picker")
+	click("Import from Herdr (2)")
+	if !p.checked["/projects/winc"] || !p.checked["/projects/winc-tabs"] {
+		t.Fatal("new offers were not preselected")
+	}
+	click("feat/native-tabs")
+	if p.checked["/projects/winc-tabs"] || !tt.HasText("Workbench / Review Center") {
+		t.Fatal("unchecked branch/name missing")
+	}
+	shot("chooser")
+	sent := make(chan string, 2)
+	a.post = func(func()) {}
+	a.client = api.NewClient("http://127.0.0.1:23232")
+	a.client.HTTP = &http.Client{Transport: treeTransport(func(r *http.Request) (*http.Response, error) {
+		if r.Method == "POST" && r.URL.Path == "/api/workspaces" {
+			var body struct{ Path string }
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			sent <- body.Path
+		}
+		return &http.Response{StatusCode: 201, Body: io.NopCloser(strings.NewReader("{\"id\":\"added\"}")), Header: make(http.Header)}, nil
+	})}
+	click("Save selection")
+	select {
+	case path := <-sent:
+		if path != "/projects/winc" {
+			t.Fatal(path)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("no project import")
+	}
+	if p.checked["/projects/winc-tabs"] || !loadProjectPrefs(home).Skip["/projects/winc-tabs"] {
+		t.Fatal("unchecked branch not remembered")
+	}
+	select {
+	case extra := <-sent:
+		t.Fatalf("unchecked project imported %s", extra)
+	default:
+	}
+}

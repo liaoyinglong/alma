@@ -25,6 +25,7 @@ type projectBranch struct {
 	Main                  bool
 }
 type projectDiscovery struct {
+	picker               projectPicker
 	busy, again, visible bool
 	next                 time.Time
 	client               *api.Client
@@ -46,7 +47,8 @@ func (a *App) discoverProjects(force bool) {
 	d := &a.sb.discovery
 	c := a.client
 	if !localProjectAPI(c) || a.rcRemote() {
-		if len(d.branches) > 0 {
+		if len(d.branches) > 0 || d.picker.loaded {
+			d.picker = projectPicker{}
 			d.branches = nil
 			a.sbTouch()
 		}
@@ -54,6 +56,7 @@ func (a *App) discoverProjects(force bool) {
 	}
 	if d.client != c {
 		d.client = c
+		d.picker = projectPicker{}
 		d.next = time.Time{}
 		d.branches = nil
 	}
@@ -70,7 +73,12 @@ func (a *App) discoverProjects(force bool) {
 	go func() {
 		ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
 		defer cancel()
-		branches, added := discoverLocal(ctx, rows, inv.HerdrFolders(), filepath.Join(sidecar.Gd1DataDir(), "project-imports-v1.json"), c.CreateWorkspace)
+		home := sidecar.Gd1DataDir()
+		prefs := loadProjectPrefs(home)
+		folders := inv.HerdrFolders()
+		offers := projectOffers(ctx, rows, folders)
+		labels := projectPanelLabels(rows, folders)
+		branches, added := discoverLocal(ctx, rows, filepath.Join(home, "project-imports-v1.json"), c.CreateWorkspace, prefs.blocked())
 		a.update(func() {
 			d.busy = false
 			if a.client != c {
@@ -79,6 +87,19 @@ func (a *App) discoverProjects(force bool) {
 					a.discoverProjects(false)
 				}
 				return
+			}
+			d.picker.offers = offers
+			d.picker.labels = labels
+			if d.picker.open {
+				for _, o := range offers {
+					if _, ok := d.picker.checked[o.key]; !ok {
+						d.picker.checked[o.key] = !d.picker.prefs.Skip[o.key] && !d.picker.prefs.Imported[o.key]
+					}
+				}
+			}
+			if !d.picker.loaded {
+				d.picker.prefs = prefs
+				d.picker.loaded = true
 			}
 			d.branches = branches
 			a.sb.proj.rev++
@@ -96,7 +117,7 @@ func (a *App) discoverProjects(force bool) {
 
 // Check the stable workspace IDs first, including archives. The private ledger
 // prevents a project the user removed from being silently imported on restart.
-func discoverLocal(ctx context.Context, rows []api.Workspace, folders []inv.Folder, ledger string, create func(context.Context, string, string) (*api.Workspace, error)) (map[string]projectBranch, bool) {
+func discoverLocal(ctx context.Context, rows []api.Workspace, ledger string, create func(context.Context, string, string) (*api.Workspace, error), skip map[string]bool) (map[string]projectBranch, bool) {
 	seen := map[string]bool{}
 	old, err := os.ReadFile(ledger)
 	writable := os.IsNotExist(err) || err == nil
@@ -119,7 +140,7 @@ func discoverLocal(ctx context.Context, rows []api.Workspace, folders []inv.Fold
 			roots = append(roots, inv.Folder{Path: w.Path})
 		}
 	}
-	snap := inv.Scan(ctx, roots, folders)
+	snap := inv.Scan(ctx, roots, nil)
 	added, dirty := false, false
 	for _, f := range snap.Folders {
 		if ctx.Err() != nil {
@@ -127,6 +148,9 @@ func discoverLocal(ctx context.Context, rows []api.Workspace, folders []inv.Fold
 		}
 		k := inv.Key(f.Path)
 		w, exists := byPath[k]
+		if !exists && skip[k] {
+			continue
+		}
 		if !exists && !seen[k] && writable {
 			// Do not resurrect the children of a removed/archived primary project.
 			if wt, ok := snap.Trees[k]; ok && !wt.Main {
@@ -188,7 +212,7 @@ func (a *App) treeBranches(ws map[string]*api.Workspace) map[string][]projectBra
 	for _, b := range a.sb.discovery.branches {
 		w := ws[b.ID]
 		root := ws[b.Root]
-		if w != nil && root != nil && w.ArchivedAt == nil && root.ArchivedAt == nil {
+		if w != nil && root != nil && !a.projectHidden(w.ID) && w.ArchivedAt == nil && root.ArchivedAt == nil {
 			groups[b.Root] = append(groups[b.Root], b)
 		}
 	}
@@ -240,6 +264,7 @@ func (a *App) appendCheckoutRows(items []sbProjItem, gi int, root string, branch
 			}
 			continue
 		}
+		items = a.appendProjectPanels(items, gi, b.ID)
 		start := len(items)
 		key := "wt:" + b.ID
 		items = a.sbProjEmitGrouped(items, gi, key, b.ID, list, recentN, s.projRevealed[key], nrow)

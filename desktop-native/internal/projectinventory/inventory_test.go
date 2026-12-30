@@ -47,7 +47,7 @@ func TestSelectedWorktrees(t *testing.T) {
 	if e := os.Symlink(main, alias); e != nil {
 		alias = main
 	}
-	s := Scan(context.Background(), []Folder{{main, ""}, {alias, ""}, {sub, ""}}, []Folder{{plain, "Notes"}, {plain, "Duplicate"}})
+	s := Scan(context.Background(), []Folder{{Path: main, Name: ""}, {Path: alias, Name: ""}, {Path: sub, Name: ""}}, []Folder{{Path: plain, Name: "Notes"}, {Path: plain, Name: "Duplicate"}})
 	if len(s.Folders) != 4 || len(s.Trees) != 3 || s.Trees[Key(branch)].Branch != "topic/one" || !strings.HasPrefix(s.Trees[Key(det)].Branch, "detached @ ") || !s.Trees[Key(main)].Main || Key(s.Trees[Key(branch)].Root) != Key(alias) {
 		t.Fatalf("unexpected inventory: %+v", s)
 	}
@@ -57,7 +57,7 @@ func TestSelectedWorktrees(t *testing.T) {
 	if len(both.Trees) != 4 || Key(both.Trees[Key(other)].Root) != Key(other) || Key(both.Trees[Key(branch)].Root) == Key(other) {
 		t.Fatalf("unrelated repository joined same group: %+v", both.Trees)
 	}
-	if s := Scan(context.Background(), []Folder{{sub, ""}, {plain, ""}, {branch, ""}}, nil); len(s.Trees) != 0 {
+	if s := Scan(context.Background(), []Folder{{Path: sub, Name: ""}, {Path: plain, Name: ""}, {Path: branch, Name: ""}}, nil); len(s.Trees) != 0 {
 		t.Fatal("nested ordinary folder expanded the parent repository")
 	}
 }

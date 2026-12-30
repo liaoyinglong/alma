@@ -5,14 +5,11 @@ package projectinventory
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"sort"
 	"strings"
 	"time"
 )
@@ -21,7 +18,10 @@ type Checkout struct {
 	Path, Root, Branch string
 	Main               bool
 }
-type Folder struct{ Path, Name string }
+type Folder struct {
+	Path, Name string
+	Panels     []string
+}
 type Snapshot struct {
 	Folders []Folder
 	Trees   map[string]Checkout
@@ -166,55 +166,6 @@ func (b *limitBuffer) Write(p []byte) (int, error) {
 	return b.buf.Write(p)
 }
 
-// HerdrFolders makes one read-only workspace.list request to the selected
-// local session. No shell, autodiscovery across hosts, launch or subscription.
-func legacyFolders() []Folder {
-	p := socketPath()
-	if p == "" {
-		return nil
-	}
-	c, e := dial(p)
-	if e != nil {
-		return nil
-	}
-	defer c.Close()
-	return readLegacy(c)
-}
-func readLegacy(c io.ReadWriter) []Folder {
-	if _, e := io.WriteString(c, "{\"id\":\"alma-project-list\",\"method\":\"workspace.list\",\"params\":{}}\n"); e != nil {
-		return nil
-	}
-	var r struct {
-		ID     string
-		Result struct {
-			Workspaces []struct {
-				Label, Folder, Machine string
-				Worktree               struct {
-					Checkout string `json:"checkout_path"`
-					Root     string `json:"repo_root"`
-				}
-			}
-		}
-	}
-	if json.NewDecoder(io.LimitReader(c, 1<<20)).Decode(&r) != nil || r.ID != "alma-project-list" {
-		return nil
-	}
-	var out []Folder
-	for _, w := range r.Result.Workspaces {
-		p := w.Folder
-		if p == "" {
-			p = w.Worktree.Checkout
-		}
-		if p == "" {
-			p = w.Worktree.Root
-		}
-		if w.Machine == "" && dir(p) {
-			out = append(out, Folder{p, w.Label})
-		}
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Path < out[j].Path })
-	return out
-}
 func socketPath() string {
 	for _, k := range []string{"HERDR_SOCKET_PATH", "HERDR_SOCKET"} {
 		if p := os.Getenv(k); p != "" {
