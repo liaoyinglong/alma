@@ -22,3 +22,23 @@ func TestLiteProfile(t *testing.T) {
 		t.Fatal("upstream comparison unavailable")
 	}
 }
+
+func TestCollaborationPath(t *testing.T) {
+	for _, tc := range []struct {
+		path string
+		lite bool
+	}{
+		{"/api/team", true}, {"/api/Team/status", true}, {"/api/people/a/avatar/", true}, {"/ws/team", true},
+		{"/api/teamwork", false}, {"/api/mobile-relay/status", false}, {"/ws/threads", false},
+		{"/api/mcp-servers", false}, {"/api/threads/x", false}, {"/api/acp/session", false},
+	} {
+		t.Setenv("ALMA_LITE", "1")
+		if got := CollaborationPath(tc.path); got != tc.lite {
+			t.Errorf("lite %s = %v", tc.path, got)
+		}
+		t.Setenv("ALMA_LITE", "0")
+		if CollaborationPath(tc.path) {
+			t.Errorf("full %s blocked", tc.path)
+		}
+	}
+}

@@ -79,6 +79,10 @@ func (a *App) cvRoute() string {
 
 // cvEnter shows a route without recording history.
 func (a *App) cvEnter(route string) {
+	// An old saved Team window becomes a regular Chat view.
+	if route == "/team" && !liteSectionAvailable("team") {
+		route = ""
+	}
 	a.cvTeamRoute(route) // chatview_team.go: open/close the /ws/team socket
 	if strings.HasPrefix(route, "/") {
 		a.openThread("")

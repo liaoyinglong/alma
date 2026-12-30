@@ -133,7 +133,9 @@ func (a *App) featHidden() any {
 }
 
 // featOn reports whether the feature id is shown.
-func (a *App) featOn(id string) bool { return !featHiddenIn(a.featHidden(), id) }
+func (a *App) featOn(id string) bool {
+	return liteSectionAvailable(id) && !featHiddenIn(a.featHidden(), id)
+}
 
 // featTabHidden reports whether the side panel leaves out the tab id: its
 // feature is hidden and it is not what the open panel shows.
@@ -164,7 +166,7 @@ func featHiddenCount(off []string) int {
 	n := 0
 	for _, g := range featGroups {
 		for _, it := range g.items {
-			if slices.Contains(off, it.id) {
+			if liteSectionAvailable(it.id) && slices.Contains(off, it.id) {
 				n++
 			}
 		}
@@ -216,6 +218,9 @@ func (a *App) featuresRow(c *ui.Context, p *theme.Palette) {
 					ui.Column(c.Key(g.key)).Width(150).Gap(sgStackY).Children(func() {
 						ui.Text(c, T(g.key, g.title)).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(p.MutedForeground)
 						for _, it := range g.items {
+							if !liteSectionAvailable(it.id) {
+								continue
+							}
 							if sCheckbox(c.Key("feature-"+it.id), p, T(it.key, it.label), !slices.Contains(off, it.id), false) {
 								s.set(hiddenFeaturesPath, agentSkillsToggled(off, it.id))
 							}

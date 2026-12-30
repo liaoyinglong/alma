@@ -1,6 +1,7 @@
 package app
 
 import (
+	"os"
 	"runtime"
 	"strings"
 )
@@ -13,7 +14,15 @@ import (
 var settingsMacOnlyTabs = map[string]bool{"computer-use": true, "appshots": true, "permissions": true}
 
 // settingsTabShown reports whether the section exists on this OS.
-func settingsTabShown(id string) bool { return settingsTabShownOn(runtime.GOOS, id) }
+func settingsTabShown(id string) bool {
+	return liteSectionAvailable(id) && settingsTabShownOn(runtime.GOOS, id)
+}
+
+// The hosted Team workspace and People directory are not device pairing or
+// Remote Access. Hide these product entries without rewriting stored settings.
+func liteSectionAvailable(id string) bool {
+	return (id != "team" && id != "people") || os.Getenv("ALMA_LITE") == "0"
+}
 
 func settingsTabShownOn(goos, id string) bool {
 	return goos == "darwin" || !settingsMacOnlyTabs[id]

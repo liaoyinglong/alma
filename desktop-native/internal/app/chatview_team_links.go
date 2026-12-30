@@ -193,6 +193,9 @@ func (a *App) CVTeamOpenURL(raw string) bool {
 // invite to fill in, or a toast when already on a team) and jump (a
 // channel and the slot to scroll to and flash).
 func (a *App) cvTeamOpen(joinLink, jumpThread, jumpSlot string) {
+	if !liteSectionAvailable("team") {
+		return
+	}
 	st := a.cvTeam()
 	a.navigate("/team")
 	if joinLink != "" {

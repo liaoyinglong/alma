@@ -236,7 +236,7 @@ import {
     TEMPORARY_MEMORY_CLEANUP_PROMPT,
     type ParsedMemory,
 } from './memory-service';
-import { liteEnabled, liteBundledSkillAllowed } from './lite-profile';
+import { liteEnabled, liteBundledSkillAllowed, liteCollaborationPath, liteCollaborationGate } from './lite-profile';
 import { LAYER3_MERGE_SYSTEM_PROMPT, memorySleepService } from './memory-sleep-service';
 import { localEmbeddingService } from './local-embedding-service';
 import type { MemoryMetadata, MemoryDurability, MCPServerConfigData } from './database-schema';
@@ -4988,7 +4988,7 @@ export class APIServer {
     private teamRelay: MobileRelayClient | null = null;
     private teamRelayAppliedConfig: string | null = null;
     /** go-bridge(team-host, B18): set when the Go server owns the member listener and the team tunnel. */
-    private goTeam: GoTeamLink | null = GO_TEAM_HOST_URL
+    private goTeam: GoTeamLink | null = !liteEnabled() && GO_TEAM_HOST_URL
         ? new GoTeamLink({
               post: body => goBridgePost(GO_TEAM_HOST_URL, '/__alma_go/team-host-node', body),
               secret: GO_BRIDGE_SECRET,
@@ -6105,6 +6105,7 @@ export class APIServer {
             }
             next();
         });
+        this.app.use(liteCollaborationGate);
         // A phone's send retried after its tunnel dropped runs once (Go's
         // front server does the same when it is in front).
         this.app.use(createIdempotencyMiddleware());
@@ -9176,14 +9177,16 @@ export class APIServer {
         this.app.get('/api/local-embeddings/progress', this.getLocalEmbeddingProgress.bind(this));
 
         // People routes
-        this.app.get('/api/people', this.getPeople.bind(this));
-        this.app.post('/api/people/from-team', this.createPersonFromTeamMember.bind(this));
-        this.app.get('/api/people/:name', this.getPerson.bind(this));
-        this.app.put('/api/people/:name', this.putPerson.bind(this));
-        this.app.delete('/api/people/:name/avatar', this.deletePersonAvatar.bind(this));
-        this.app.delete('/api/people/:name', this.deletePerson.bind(this));
-        this.app.get('/api/people/:name/avatar', this.getPersonAvatar.bind(this));
-        this.app.post('/api/people/:name/avatar', this.uploadPersonAvatar.bind(this));
+        if (!liteEnabled()) {
+            this.app.get('/api/people', this.getPeople.bind(this));
+            this.app.post('/api/people/from-team', this.createPersonFromTeamMember.bind(this));
+            this.app.get('/api/people/:name', this.getPerson.bind(this));
+            this.app.put('/api/people/:name', this.putPerson.bind(this));
+            this.app.delete('/api/people/:name/avatar', this.deletePersonAvatar.bind(this));
+            this.app.delete('/api/people/:name', this.deletePerson.bind(this));
+            this.app.get('/api/people/:name/avatar', this.getPersonAvatar.bind(this));
+            this.app.post('/api/people/:name/avatar', this.uploadPersonAvatar.bind(this));
+        }
 
         // Gallery routes
         this.app.get('/api/gallery/images', this.getGalleryImages.bind(this));
@@ -24524,6 +24527,10 @@ Write it in the same language as the user's message (or the agent's reply if the
             const path = url.pathname;
             if (mobilePush?.isRevoked(req.headers[MOBILE_DEVICE_HEADER])) {
                 ws.close(4403, 'device_revoked');
+                return;
+            }
+            if (liteCollaborationPath(path)) {
+                ws.close(1008, 'Feature unavailable');
                 return;
             }
             if (isPhoneRequest(req.headers)) {
@@ -44293,6 +44300,7 @@ ${result.logs}
     // ------------------------------------------------------------------
 
     private initializeTeam(): void {
+        if (liteEnabled()) return;
         try {
             const emitLocal = (raw: string) => this.emitTeamLocal(raw);
             this.teamClient = new TeamClient(emitLocal, {

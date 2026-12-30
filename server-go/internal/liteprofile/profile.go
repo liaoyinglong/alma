@@ -20,3 +20,19 @@ var excluded = map[string]bool{
 func BundledSkillAllowed(name, source string) bool {
 	return !Enabled() || source != "bundled" || !excluded[strings.ToLower(strings.TrimSpace(name))]
 }
+
+// CollaborationPath matches public Team/People REST and Team websocket paths only.
+// Compare whole segments like the case-insensitive HTTP router; never intercept
+// paired devices, mobile Relay, ordinary threads, MCP clients or ACP.
+func CollaborationPath(path string) bool {
+	if !Enabled() {
+		return false
+	}
+	path = strings.ToLower(path)
+	for _, base := range []string{"/api/team", "/api/people", "/ws/team"} {
+		if path == base || strings.HasPrefix(path, base+"/") {
+			return true
+		}
+	}
+	return false
+}

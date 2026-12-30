@@ -1,6 +1,6 @@
 # Alma Lite — Roadmap
 
-> Status: first reversible Lite runtime pass implemented (pending review); see [first-pass evidence](docs/lite-first-pass.md). No physical code or user-data deletion yet.
+> Status: first reversible Lite runtime pass merged in #1. See [first-pass evidence](docs/lite-first-pass.md) and [Team/People isolation, screenshots and outstanding gates](docs/lite-collaboration.md). No physical code or user-data deletion yet.
 > Upstream baseline: [yetone/alma@509922b](https://github.com/yetone/alma/commit/509922b33ec40ea54340bf62a1941585cfd9c1cb).
 
 ## 目标
@@ -59,11 +59,11 @@ Android ── LAN / E2E Relay ───┼── alma-server (Go + Node sidecar
 4. 不删除用户显式写的 Prompt、项目指导、必要的 permission/security instructions。外部 Agent 的原生系统 Prompt 与工具定义不能以 Alma 注入量来推断。
 5. 比较相同模型、相同配置、相同无害输入下的 full vs lite：系统内容字符数/估算 tokens、实际输入与 cache-read tokens（可得时）、注册和实际暴露的工具数量、请求首响应时间。记录改动前后数据，而不是预先承诺一个节省比例。
 
-## 实施顺序（未开始）
+## 实施顺序
 
 - [x] P0 — 创建同步后的独立 lite 分支，记录范围和维护约定。
 - [ ] P1 — 建立基线：明确保留路径、模块依赖清单、Go/Node 对应实现、工具与 Prompt 注入清单；先保证原始内置 Chat、ACP、Android Relay 的可复现测试。每一个保留功能都要有验证方式。
-- [ ] P2 — 划定 Lite capability/profile（首轮已有 Prompt、自动 Memory、bundled Skills、渠道 bot boot 和 Chat 默认入口；其余子模块待后续）：在统一入口禁用 Voice、渠道、People/Team/Personal/Bot Rooms、长期记忆、Herdr、对外 MCP Server；desktop/Android UI、后台启动、工具注册及 prompt assembly 同步处理。先不改数据库 schema，不改生产 Relay。按模块做小提交。
+- [ ] P2 — 划定 Lite capability/profile（首轮已有 Prompt、自动 Memory、bundled Skills、渠道 bot boot 和 Chat 默认入口；本轮隔离 People/Team 和残留的渠道唤醒，其他子模块仍待后续）：在统一入口禁用 Voice、渠道、People/Team/Personal/Bot Rooms、长期记忆、Herdr、对外 MCP Server；desktop/Android UI、后台启动、工具注册及 prompt assembly 同步处理。先不改数据库 schema，不改生产 Relay。按模块做小提交。
 - [ ] P3 — 实测 Prompt 和工具减量：保证两条 Agent 路径正常流式输出、审批、取消，连续两轮及重启恢复；核实曾禁用的模块不再触发检索、注入、后台任务。记录 full/lite 数据。
 - [ ] P4 — 按依赖图真正删除已隔离的冗余代码、测试、构建项和依赖。清理文档和多语言入口。保留旧数据兼容或明确迁移/导出方案；不把数据删除当作代码精简。
 - [ ] P5 — 维护可持续性：为 Lite 保留必要范围的构建/测试门槛，按固定上游版本同步。仅在明确请求时发布 Lite 安装包或升级 Relay。
@@ -92,4 +92,4 @@ Android ── LAN / E2E Relay ───┼── alma-server (Go + Node sidecar
 
 ## 下一步决策
 
-本次只提交计划。开始 P1 前无需先实现另一套 Harness；先确认当前原生 Chat 的必要工具集，是否保留 MCP Client、Skills、定时任务和浏览器等未最终确定的可选能力。之后继续分阶段精简、测试和维护。
+后续先隔离 Voice、Channels、Alma 对外 MCP、Personal/Bot Rooms 与 Herdr 的剩余入口，再精简实现。MCP 客户端和 ACP 配置不等于“对外 MCP Server”，不要一起关掉。真实手机异网 Relay 和锁屏推送仍需独立测试。

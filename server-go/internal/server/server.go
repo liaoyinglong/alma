@@ -1284,22 +1284,24 @@ func New(cfg Config) *Server {
 	}
 	threadshttp.Register(r, ths)
 	threadshttp.RegisterPromptAppExecute(r, ths) // B96
-	people.Register(r, s.teamRead, func(ctx context.Context, u string) ([]byte, bool) {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-		if err != nil {
-			return nil, false
-		}
-		resp, err := providers.GlobalClient(s.DB).Do(req)
-		if err != nil {
-			return nil, false
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode < 200 || resp.StatusCode > 299 {
-			return nil, false
-		}
-		b, err := providers.ReadBody(resp)
-		return b, err == nil
-	})
+	if !liteprofile.Enabled() {
+		people.Register(r, s.teamRead, func(ctx context.Context, u string) ([]byte, bool) {
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+			if err != nil {
+				return nil, false
+			}
+			resp, err := providers.GlobalClient(s.DB).Do(req)
+			if err != nil {
+				return nil, false
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode < 200 || resp.StatusCode > 299 {
+				return nil, false
+			}
+			b, err := providers.ReadBody(resp)
+			return b, err == nil
+		})
+	}
 	system.Register(r, func(ctx context.Context, u string, max int) (*system.Fetched, bool) { // B65
 		// site-icon.ts fetchLimited: bare fetch, redirects followed, 8 s
 		// for the whole answer.
@@ -1547,8 +1549,10 @@ func New(cfg Config) *Server {
 		s.RelayOAuth = mobilerelay.NewOAuth(cfg.PublicPort)
 		teamSignIn = func() *jsonx.Object { return s.RelayOAuth.Begin(true) }
 	}
-	team.RegisterMember(r, s.teamRead, s.teamWrite, teamSignIn, s.teamMemberRelay) // G22/G23: idle reads and writes; G226: a member's
-	if r.Enabled(teamhost.Group) {
+	if !liteprofile.Enabled() {
+		team.RegisterMember(r, s.teamRead, s.teamWrite, teamSignIn, s.teamMemberRelay) // G22/G23: idle reads and writes; G226: a member's
+	}
+	if !liteprofile.Enabled() && r.Enabled(teamhost.Group) {
 		// B18: the member listener's sockets and the team relay tunnel run
 		// here; Node keeps the team tables and the turn work.
 		s.TeamHost = teamhost.New(teamhost.Config{
@@ -2321,22 +2325,24 @@ func New(cfg Config) *Server {
 	s.startScreenLive(r)  // G201e2: /ws/screen, opt-in
 	// G23: /ws/team's connect frame while Node is idle, for a server
 	// hosting no team and a member of none (ALMA_NODE_GEN_LAZY_TEAMWS=1).
-	s.TeamWS = teamws.New(teamws.Config{
-		Idle:      s.teamWSIdle, // G288: also while Go hosts
-		NodeReady: s.waitReady,
-		Dial: func(ctx context.Context, h http.Header) (*websocket.Conn, error) {
-			hdr := http.Header{}
-			for _, k := range []string{"User-Agent", "X-Alma-Client", "X-Alma-Device"} {
-				if v := h.Values(k); len(v) > 0 {
-					hdr[k] = v
+	if !liteprofile.Enabled() {
+		s.TeamWS = teamws.New(teamws.Config{
+			Idle:      s.teamWSIdle, // G288: also while Go hosts
+			NodeReady: s.waitReady,
+			Dial: func(ctx context.Context, h http.Header) (*websocket.Conn, error) {
+				hdr := http.Header{}
+				for _, k := range []string{"User-Agent", "X-Alma-Client", "X-Alma-Device"} {
+					if v := h.Values(k); len(v) > 0 {
+						hdr[k] = v
+					}
 				}
-			}
-			c, _, err := websocket.Dial(ctx, "ws://"+s.Child.Addr()+teamws.Path, &websocket.DialOptions{HTTPHeader: hdr, CompressionMode: websocket.CompressionDisabled})
-			return c, err
-		},
-		Revoked: func(r *http.Request) bool { return s.revoked(r.Context(), r.Header) },
-		Logf:    log.Printf,
-	})
+				c, _, err := websocket.Dial(ctx, "ws://"+s.Child.Addr()+teamws.Path, &websocket.DialOptions{HTTPHeader: hdr, CompressionMode: websocket.CompressionDisabled})
+				return c, err
+			},
+			Revoked: func(r *http.Request) bool { return s.revoked(r.Context(), r.Header) },
+			Logf:    log.Printf,
+		})
+	}
 	if r.Enabled(chromerelay.Group) {
 		s.Chrome = chromerelay.New(chromerelay.Config{
 			Settings:        s.Settings,
@@ -3234,6 +3240,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return // a web page, not a program of this computer
 	}
 	originguard.Seal(w.Header(), r)
+	// Do not wake the Node fallback, start a socket, or serve a cached
+	// full-profile response for an unavailable local product.
+	if liteprofile.CollaborationPath(r.URL.Path) {
+		http.NotFound(w, r)
+		return
+	}
 	if idempotent.Applies(r) && !internalPrefix.MatchString(r.URL.Path) {
 		idempotent.Default.Serve(w, r, http.HandlerFunc(s.serve))
 		return

@@ -1,5 +1,7 @@
+import express from 'express';
+import { once } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { liteEnabled, liteBundledSkillAllowed } from './lite-profile';
+import { liteEnabled, liteBundledSkillAllowed, liteCollaborationPath, liteCollaborationGate } from './lite-profile';
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -13,6 +15,39 @@ describe('Lite runtime profile', () => {
         }
         for (const name of ['thread-management', 'relay-setup', 'artifact-sidebar', 'send-file', 'web-search']) {
             expect(liteBundledSkillAllowed(name, 'bundled')).toBe(true);
+        }
+    });
+
+    it('isolates only collaboration routes and permits a full-mode comparison', () => {
+        for (const mode of ['0', '1']) {
+            vi.stubEnv('ALMA_LITE', mode);
+            for (const path of ['/api/TEAM/status/', '/api/people', '/api/people/Ada/avatar', '/ws/team']) {
+                expect(liteCollaborationPath(path)).toBe(mode === '1');
+            }
+            for (const path of ['/api/mobile-relay/status', '/api/threads', '/ws', '/api/mcp-servers', '/api/people-search', '/ws/teammate']) {
+                expect(liteCollaborationPath(path)).toBe(false);
+            }
+        }
+    });
+
+    it('rejects a saved team route before fallback but passes ordinary requests through Express', async () => {
+        const app = express();
+        app.use(liteCollaborationGate);
+        app.use((_req, res) => res.sendStatus(204));
+        const server = app.listen(0, '127.0.0.1');
+        try {
+            await once(server, 'listening');
+            const address = server.address();
+            if (!address || typeof address === 'string') throw new Error('No test listener');
+            const url = `http://127.0.0.1:${address.port}`;
+            vi.stubEnv('ALMA_LITE', '1');
+            expect((await fetch(url + '/api/team/host/enable?old=1', { method: 'POST' })).status).toBe(404);
+            expect((await fetch(url + '/api/people/Ada/avatar')).status).toBe(404);
+            expect((await fetch(url + '/api/mobile-relay/status')).status).toBe(204);
+            vi.stubEnv('ALMA_LITE', '0');
+            expect((await fetch(url + '/api/team/status')).status).toBe(204);
+        } finally {
+            await new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve()));
         }
     });
 

@@ -12,6 +12,7 @@ import (
 )
 
 func TestNodeServiceReason(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0") // Tests upstream channel service ownership.
 	parse := func(s string) *jsonx.Object {
 		v, err := jsonx.Parse([]byte(s))
 		if err != nil {
