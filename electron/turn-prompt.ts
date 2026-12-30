@@ -20,6 +20,7 @@
 import fs from 'fs';
 import path from 'path';
 
+import { liteEnabled } from './lite-profile';
 import { activeTasksBlock } from './active-tasks';
 import { databaseService } from './database-sqlite';
 import { loadMoodContext, type MoodContext } from './mood-context';
@@ -44,6 +45,8 @@ export interface PromptClock {
 }
 
 export interface BasePromptFacts {
+    /** Runtime profile; pure prompt assembly stays independently testable. */
+    lite?: boolean;
     threadId: string;
     workspacePath: string | null;
     clock: PromptClock;
@@ -240,6 +243,7 @@ export async function gatherBasePromptFacts(req: BasePromptRequest): Promise<Bas
     const parsed = settings ? JSON.parse(settings.settingsData) : null;
     const channelBindingPrompt = isolated ? '' : resolveChannelBindingPrompt(req.threadId, parsed);
     return {
+        lite: liteEnabled(),
         threadId: req.threadId,
         workspacePath,
         clock: promptClock(req.now),
@@ -373,7 +377,22 @@ export const PLAIN_CHAT_PROMPT =
 export const ACP_ALMA_CLI_PROMPT =
     '\n\nALMA CLI - The `alma` command on PATH reads the user\'s Alma data when a request needs it: `alma memory search "<query>"` (long-term memory), `alma thread search "<query>"` (past chats), `alma help` for the rest.';
 
+const LITE_SKILLS = "\n\nSKILLS AND TOOLS — Use the enabled tools and skills that are actually available for this request. Prefer an existing relevant skill; never invent a tool result. Verify actions, respect tool permissions, and keep intermediate files scoped to the user's project.";
+const LITE_RECALL = "\n\nCHAT CONTEXT — Keep the current conversation and its compacted history. When the user asks about a previous chat, use alma thread search and alma thread messages to retrieve relevant original messages; respect explicit source and privacy boundaries. Do not infer missing evidence.";
+const LITE_JUDGMENT = "\n\nJUDGMENT — Make small, reversible decisions yourself. Ask first before spending money, publishing, sending external messages or deleting data. Verify the requested result before reporting it.";
+const LITE_ACP = "\n\nALMA CLI — Use alma thread search and alma thread messages to look up earlier chats when relevant. Keep access within the user's requested scope.";
+const LITE_LINKS = "\n\nLINKS — Use Markdown links with descriptive labels. Use real alma://thread/<id> links only for observed chat IDs.";
+
 export function assembleBasePrompt(f: BasePromptFacts): BasePrompt {
+    const lite = f.lite === true;
+    if (lite) {
+        f = {
+            ...f, companionOff: true, christmasOff: true, crewCatalog: null, channelBindingPrompt: '',
+            infographicEnabled: false,
+            persona: { ...f.persona, soulContext: '', fileMemoryContext: '', selfiePrompt: '', travelPrompt: '', activeTasksPrompt: '' },
+            mood: { ...f.mood, emotionPrompt: '', fatiguePrompt: '' },
+        };
+    }
     const c = f.clock;
     // Use local timezone date instead of UTC
     const currentDate = `${c.year}-${String(c.month + 1).padStart(2, '0')}-${String(c.date).padStart(2, '0')}`; // YYYY-MM-DD format in local timezone
@@ -642,9 +661,9 @@ WEB LINKS — When you cite a web page, weave it into the sentence as a markdown
         securityContext +
         (f.companionOff === true ? withoutEvolution(soulContext) : soulContext) +
         userContext +
-        (headless ? '' : globalConfigPrompt) +
-        skillsFirstPrompt +
-        (headless || f.channelChat === true ? '' : deepLinksPrompt);
+        (headless || lite ? '' : globalConfigPrompt) +
+        (lite ? LITE_SKILLS : skillsFirstPrompt) +
+        (headless || f.channelChat === true ? '' : lite ? LITE_LINKS : deepLinksPrompt);
 
     // Hidden notification channel: the model hands us a one-line
     // task overview that becomes the desktop-notification body when
@@ -676,7 +695,7 @@ ${managedCrewCatalog}
     }
 
     // Prompt user to set up USER.md if missing
-    if (userMdMissing && !headless) {
+    if (userMdMissing && !headless && !lite) {
         systemPrompt += `\n\n⚠️ SETUP NEEDED — USER.md is not configured yet! On your FIRST interaction with a new user, gently introduce yourself and ask them to set up their profile. Guide them naturally:
 1. Ask their name and how they'd like to be called
 2. Ask their preferred language
@@ -713,7 +732,7 @@ Keep it casual and warm — you're getting to know your new owner, not running a
         parentThreadPrompt;
     const mood = plain ? { state: '', once: [] } : splitMood(emotionPrompt, fatiguePrompt, selfiePrompt);
     const dynamicContext = `${dateReminder}${mood.state}${fileMemoryContext}${threadNote}`;
-    const once = [...mood.once, activeTasksBlock(activeTasksPrompt)];
+    const once = lite ? [] : [...mood.once, activeTasksBlock(activeTasksPrompt)];
 
     // An ACP agent: identity, system info, the persona files the user wrote
     // about themselves and their rules, and the alma CLI. Alma's own agent
@@ -729,7 +748,7 @@ Keep it casual and warm — you're getting to know your new owner, not running a
             (headless ? HEADLESS_RUN_PROMPT : '') +
             securityContext +
             userContext +
-            ACP_ALMA_CLI_PROMPT +
+            (lite ? LITE_ACP : ACP_ALMA_CLI_PROMPT) +
             (f.poweredByAlma === true ? POWERED_BY_ALMA_PROMPT : '') +
             formatChannelBindingPrompt(f.channelBindingPrompt);
         return { systemPrompt: acpPrompt, dynamicContext, fileMemoryContext, once };
@@ -885,7 +904,7 @@ Common Strudel patterns:
 - \`[a b]\` - group elements, \`a*4\` - repeat 4 times, \`~\` - rest
 
 Always use \`strudel\` as the language identifier for music code blocks.`;
-    if (!headless) systemPrompt = `${systemPrompt}\n${liveCodingGuidance}`;
+    if (!headless && !lite) systemPrompt = `${systemPrompt}\n${liveCodingGuidance}`;
 
     // Proactive context recall — teach the model that its context
     // window is NOT all it has. Alma persists several stores it can
@@ -915,10 +934,10 @@ Your current context window is NOT everything you have. Alma persists several st
 
 Any auto-retrieved "Relevant Memories" you were handed are only a small semantic slice, not the whole picture or source authorization. Use a memory only if relevant and within the requested scope; for original-record verification prefer the identified threads over broad semantic memory searches. Disclose any retrieval/coverage boundary instead of claiming that unrelated sources were never accessed.`;
     systemPrompt += `\n\n${systemInfoPrompt}`;
-    systemPrompt = `${systemPrompt}\n${contextRecallGuidance}`;
+    systemPrompt = lite ? systemPrompt + LITE_RECALL : `${systemPrompt}\n${contextRecallGuidance}`;
     systemPrompt += readOnlyAuthorityPrompt;
     // Working judgment (Discord: fan); a headless run never asks.
-    if (!headless) systemPrompt += JUDGMENT_PROMPT;
+    if (!headless) systemPrompt += lite ? LITE_JUDGMENT : JUDGMENT_PROMPT;
     if (f.poweredByAlma === true) systemPrompt += POWERED_BY_ALMA_PROMPT;
     systemPrompt += formatChannelBindingPrompt(f.channelBindingPrompt);
 

@@ -111,3 +111,13 @@ func contains(l []string, s string) bool {
 	}
 	return false
 }
+
+func TestLiteNativeSkills(t *testing.T) {
+	t.Setenv("ALMA_LITE", "1")
+	sorted := skillsObjs(t, `[{"id":"a","name":"voice","path":"/bundled/voice","source":"bundled","enabled":true},{"id":"b","name":"voice","path":"/project/voice","source":"project","enabled":true}]`)
+	req := skillsReq(t, `{"enabledIds":["b"],"unofferedIds":["a"]}`)
+	got, why := NativeSkills(sorted, req, nil, "", nil)
+	if why != "" || len(got.List) != 2 || got.List[0].Enabled || !got.List[1].Enabled || len(got.Available) != 1 {
+		t.Fatalf("Lite skill gate: %+v %s", got, why)
+	}
+}

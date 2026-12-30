@@ -119,7 +119,8 @@ fun ThreadsView(app: AppModel) {
     val wide = me.yetone.alma.design.isRegularWidth()
     // Home is the personal conversation (search opens this list); off, or
     // in two columns, the list is home as before.
-    val personalOn = Defaults.string("home.personal") != "false"
+    // Lite starts in the ordinary chat list unless the user explicitly opted into Personal.
+    val personalOn = Defaults.string("home.personal") == "true"
     // Safe mode (LaunchGuard) opens on the list: Alma's conversation may be
     // what crashed.
     // herdr is set up on the computer and not turned off in Use: the

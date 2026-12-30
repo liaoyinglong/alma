@@ -23,6 +23,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"github.com/yetone/alma/server-go/internal/vitals"
 )
 
@@ -335,6 +336,9 @@ func (b *Bridge) Load(threadID string) (*Context, error) {
 	c := &Context{}
 	if c.ParentThreadPrompt, err = parentPrompt(db, t); err != nil {
 		return nil, errNode
+	}
+	if liteprofile.Enabled() {
+		return c, nil
 	}
 	if c.EmotionPrompt, err = b.emotionPrompt(db, home, threadID, t, now); err != nil {
 		return nil, err

@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 )
 
@@ -41,7 +42,9 @@ func NativeSkills(sorted []*jsonx.Object, req *jsonx.Object, ids []string, bound
 		if !ok1 || !ok2 || !ok3 || !ok4 {
 			return nil, "a skill whose id, name, path or enabled is not Node's type"
 		}
-		out.List = append(out.List, nodebridge.TurnNativeSkill{ID: id, Name: name, Path: path, Enabled: on})
+		source, _ := sk.Val("source").(string)
+		liteAllowed := liteprofile.BundledSkillAllowed(name, source)
+		out.List = append(out.List, nodebridge.TurnNativeSkill{ID: id, Name: name, Path: path, Enabled: on && liteAllowed})
 		if !on {
 			continue
 		}
@@ -49,7 +52,7 @@ func NativeSkills(sorted []*jsonx.Object, req *jsonx.Object, ids []string, bound
 			return nil, "Go's enabled skills are not Node's"
 		}
 		n++
-		if !held[id] {
+		if !held[id] && liteAllowed {
 			out.Available = append(out.Available, name)
 		}
 	}

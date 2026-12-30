@@ -338,7 +338,7 @@ private fun SettingsRoot(
                     PhoneUse.ALL.map { v -> MenuItem(PhoneUse.label(v), checked = v == PhoneUse.choice) { PhoneUse.set(v) } },
                     separator = shownNow != PhoneUse.HERDR,
                 )
-                var launch by remember { mutableStateOf(me.yetone.alma.support.Defaults.string(LaunchPage.KEY) ?: LaunchPage.HOME) }
+                var launch by remember { mutableStateOf(me.yetone.alma.support.Defaults.string(LaunchPage.KEY) ?: LaunchPage.CHATS) }
                 if (shownNow != PhoneUse.HERDR) IosRow(separator = false, contentPadding = SettingsGrid.controlRowPadding) {
                     T("Open at launch", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
                     Box(Modifier.width(SettingsGrid.inlinePickerW)) {
@@ -1104,7 +1104,7 @@ object PhoneUse {
     const val HERDR = "herdr"
     val ALL = listOf(COMPUTER, BOTH, ALMA, HERDR)
 
-    var choice by sharedStateOf(runCatching { me.yetone.alma.support.Defaults.string(KEY) }.getOrNull() ?: COMPUTER)
+    var choice by sharedStateOf(runCatching { me.yetone.alma.support.Defaults.string(KEY) }.getOrNull() ?: ALMA)
         private set
 
     fun set(v: String) { choice = v; me.yetone.alma.support.Defaults.set(KEY, v) }

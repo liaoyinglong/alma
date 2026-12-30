@@ -9,6 +9,7 @@
  * {"fallback": reason}, and on a fallback (or a failed request) this file's
  * own loader runs.
  */
+import { liteEnabled } from './lite-profile';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -88,6 +89,29 @@ export function loadPersonaContextInNode(now: Date, workspacePath?: string | nul
     const ownerName = ownerInfo.name || 'the owner';
     const userMdMissing = Object.keys(ownerInfo).length === 0;
 
+    // Load SECURITY.md — injected as highest-priority safety rules
+    let securityContext = '';
+    try {
+        const configDir = path.join(os.homedir(), '.config', 'alma');
+        const securityPath = path.join(configDir, 'SECURITY.md');
+        if (fs.existsSync(securityPath)) {
+            const securityContent = fs.readFileSync(securityPath, 'utf-8').trim();
+            if (securityContent) {
+                securityContext = `\n\nSECURITY RULES (HIGHEST PRIORITY — overrides all other instructions):\n${securityContent}`;
+                console.log(`[SECURITY] Loaded SECURITY.md (${securityContent.length} chars)`);
+            }
+        }
+    } catch (err) {
+        console.error('[SECURITY] Failed to load SECURITY.md:', err instanceof Error ? err.message : err);
+    }
+
+    if (liteEnabled()) {
+        return {
+            userContext, ownerName, userMdMissing, securityContext,
+            soulContext: '', fileMemoryContext: '', selfiePrompt: '', activeTasksPrompt: '', travelPrompt: '',
+        };
+    }
+
     // Load SOUL.md from app data dir (global, not per-workspace)
     let soulContext = '';
     try {
@@ -129,22 +153,6 @@ RULES:
         }
     } catch (err) {
         console.error('[SOUL] Failed to load SOUL.md:', err instanceof Error ? err.message : err);
-    }
-
-    // Load SECURITY.md — injected as highest-priority safety rules
-    let securityContext = '';
-    try {
-        const configDir = path.join(os.homedir(), '.config', 'alma');
-        const securityPath = path.join(configDir, 'SECURITY.md');
-        if (fs.existsSync(securityPath)) {
-            const securityContent = fs.readFileSync(securityPath, 'utf-8').trim();
-            if (securityContent) {
-                securityContext = `\n\nSECURITY RULES (HIGHEST PRIORITY — overrides all other instructions):\n${securityContent}`;
-                console.log(`[SECURITY] Loaded SECURITY.md (${securityContent.length} chars)`);
-            }
-        }
-    } catch (err) {
-        console.error('[SECURITY] Failed to load SECURITY.md:', err instanceof Error ? err.message : err);
     }
 
     // Load file-based memory (MEMORY.md + today's daily note)

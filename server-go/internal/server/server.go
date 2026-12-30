@@ -15,6 +15,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/computeruse"
 	"github.com/yetone/alma/server-go/internal/debugsrv"
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"github.com/yetone/alma/server-go/internal/originguard"
 	"github.com/yetone/alma/server-go/internal/speechtext"
 	"github.com/yetone/alma/server-go/internal/tts"
@@ -2974,10 +2975,10 @@ func (s *Server) Run(ctx context.Context) error {
 	if s.trash != nil && s.lazy() && s.Registry.Enabled(threadshttp.TrashGroup) {
 		go s.trash.RunTrashSweep(ctx, s.goReady, s.nodeIdle) // G23: the 30-day sweep while Node is idle
 	}
-	if s.Registry.Enabled(memories.Group) && s.MemSleep != nil {
+	if !liteprofile.Enabled() && s.Registry.Enabled(memories.Group) && s.MemSleep != nil {
 		go s.MemSleep.RunScheduler(ctx, s.goReady)
 	}
-	if s.Registry.Enabled(soulgrow.Group) && s.soulGrow != nil {
+	if !liteprofile.Enabled() && s.Registry.Enabled(soulgrow.Group) && s.soulGrow != nil {
 		go s.soulGrow.RunScheduler(ctx, s.goReady)
 	}
 	if s.trash != nil && s.Registry.Enabled(threadshttp.Group) {

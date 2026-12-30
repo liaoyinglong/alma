@@ -13,6 +13,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/discord"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"github.com/yetone/alma/server-go/internal/msgindex"
 	"github.com/yetone/alma/server-go/internal/msgtree"
 )
@@ -73,6 +74,9 @@ func (s *Service) BotInGo() bool { return s.cfg.BotInGo && s.cfg.Discord != nil 
 
 // Boot is the boot's initializeDiscordBot.
 func (s *Service) Boot() {
+	if liteprofile.Enabled() {
+		return
+	}
 	if !s.BotInGo() {
 		return
 	}

@@ -38,6 +38,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"github.com/yetone/alma/server-go/internal/memplatform"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/store"
@@ -98,6 +99,9 @@ var RunPeople = runPeople
 // or none answered, which used to mark the message as extracted all the same
 // (Discord: fan, Freedom).
 func (s *Service) AfterTurn(ctx context.Context, in TurnMemory) (*jsonx.Object, error) {
+	if liteprofile.Enabled() {
+		return nil, nil
+	}
 	// The extraction's model calls name the turn's chat as x-session-id.
 	created, deleted, err := s.summarizeAndStore(toolgen.WithSession(ctx, in.ThreadID), in)
 	if errors.Is(err, errNoMemoryModel) || errors.Is(err, errNotExtracted) {

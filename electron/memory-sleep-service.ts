@@ -23,6 +23,7 @@
 //     see no run for today and quietly run one in the background.
 //   - "manual": user can still trigger from settings (e.g. for debugging).
 
+import { liteEnabled } from './lite-profile';
 import { generateText } from 'ai';
 import { isActivityMemory, memoryService } from './memory-service';
 import { MEMORY_TIME_RULES, memoryTemporalContext, requiresTemporalMediation } from './memory-chronology';
@@ -171,6 +172,7 @@ export class MemorySleepService {
     // Cheap: just compares wall-clock against settings + the latest run
     // record, so we can poll this aggressively without paying anything.
     start(): void {
+        if (liteEnabled()) return;
         if (this.goOwned || this.scheduleTimer) return;
 
         // Heal zombies first. If the previous process crashed mid-cycle the

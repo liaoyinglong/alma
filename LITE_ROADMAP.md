@@ -1,6 +1,6 @@
 # Alma Lite — Roadmap
 
-> Status: planning only (2026-12-30). No feature has been removed yet.
+> Status: first reversible Lite runtime pass implemented (pending review); see [first-pass evidence](docs/lite-first-pass.md). No physical code or user-data deletion yet.
 > Upstream baseline: [yetone/alma@509922b](https://github.com/yetone/alma/commit/509922b33ec40ea54340bf62a1941585cfd9c1cb).
 
 ## 目标
@@ -63,7 +63,7 @@ Android ── LAN / E2E Relay ───┼── alma-server (Go + Node sidecar
 
 - [x] P0 — 创建同步后的独立 lite 分支，记录范围和维护约定。
 - [ ] P1 — 建立基线：明确保留路径、模块依赖清单、Go/Node 对应实现、工具与 Prompt 注入清单；先保证原始内置 Chat、ACP、Android Relay 的可复现测试。每一个保留功能都要有验证方式。
-- [ ] P2 — 划定 Lite capability/profile：在统一入口禁用 Voice、渠道、People/Team/Personal/Bot Rooms、长期记忆、Herdr、对外 MCP Server；desktop/Android UI、后台启动、工具注册及 prompt assembly 同步处理。先不改数据库 schema，不改生产 Relay。按模块做小提交。
+- [ ] P2 — 划定 Lite capability/profile（首轮已有 Prompt、自动 Memory、bundled Skills、渠道 bot boot 和 Chat 默认入口；其余子模块待后续）：在统一入口禁用 Voice、渠道、People/Team/Personal/Bot Rooms、长期记忆、Herdr、对外 MCP Server；desktop/Android UI、后台启动、工具注册及 prompt assembly 同步处理。先不改数据库 schema，不改生产 Relay。按模块做小提交。
 - [ ] P3 — 实测 Prompt 和工具减量：保证两条 Agent 路径正常流式输出、审批、取消，连续两轮及重启恢复；核实曾禁用的模块不再触发检索、注入、后台任务。记录 full/lite 数据。
 - [ ] P4 — 按依赖图真正删除已隔离的冗余代码、测试、构建项和依赖。清理文档和多语言入口。保留旧数据兼容或明确迁移/导出方案；不把数据删除当作代码精简。
 - [ ] P5 — 维护可持续性：为 Lite 保留必要范围的构建/测试门槛，按固定上游版本同步。仅在明确请求时发布 Lite 安装包或升级 Relay。

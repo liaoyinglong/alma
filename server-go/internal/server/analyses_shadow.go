@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"github.com/yetone/alma/server-go/internal/mcpclient"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
@@ -139,6 +140,10 @@ func (s *Server) analysesInputs(ctx context.Context, db *sql.DB, threadID string
 			continue
 		}
 		name, _ := sk.Val("name").(string)
+		source, _ := sk.Val("source").(string)
+		if !liteprofile.BundledSkillAllowed(name, source) {
+			continue
+		}
 		if offerGated[strings.ToLower(name)] {
 			offered, why := offerGate(threadID, name, false, false, skillOfferGate(ctx, db, name))
 			if why != "" {

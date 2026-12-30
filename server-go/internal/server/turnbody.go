@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/plugins"
 	"github.com/yetone/alma/server-go/internal/pluginspath"
@@ -573,7 +574,12 @@ func (s *Server) turnSkillsBody(ctx context.Context, db *sql.DB, threadID, prepa
 		}
 		id, _ := sk.Val("id").(string)
 		name, _ := sk.Val("name").(string)
-		o := turnprep.OfferedSkill{ID: id, Name: name, Offered: true}
+		source, _ := sk.Val("source").(string)
+		o := turnprep.OfferedSkill{ID: id, Name: name, Offered: liteprofile.BundledSkillAllowed(name, source)}
+		if !o.Offered {
+			in.Enabled = append(in.Enabled, o)
+			continue
+		}
 		if offerGated[strings.ToLower(name)] {
 			var why string
 			if o.Offered, why = offerGate(threadID, name, nb != nil, nodeOffered[id], skillOfferGate(ctx, db, name)); why != "" {

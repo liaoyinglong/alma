@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"github.com/yetone/alma/server-go/internal/mood"
 	"github.com/yetone/alma/server-go/internal/persona"
 )
@@ -85,6 +86,7 @@ type Host struct {
 
 // Facts is turn-prompt.ts BasePromptFacts. A null string reads as "".
 type Facts struct {
+	Lite               bool            `json:"lite,omitempty"`
 	ThreadID           string          `json:"threadId"`
 	WorkspacePath      string          `json:"workspacePath"`
 	Clock              Clock           `json:"clock"`
@@ -210,7 +212,25 @@ func windowsInfo(sh *Shell) string {
 }
 
 // Assemble is assembleBasePrompt.
+const (
+	liteSkillsText   = "\n\nSKILLS AND TOOLS — Use the enabled tools and skills that are actually available for this request. Prefer an existing relevant skill; never invent a tool result. Verify actions, respect tool permissions, and keep intermediate files scoped to the user's project."
+	liteRecallText   = "\n\nCHAT CONTEXT — Keep the current conversation and its compacted history. When the user asks about a previous chat, use alma thread search and alma thread messages to retrieve relevant original messages; respect explicit source and privacy boundaries. Do not infer missing evidence."
+	liteJudgmentText = "\n\nJUDGMENT — Make small, reversible decisions yourself. Ask first before spending money, publishing, sending external messages or deleting data. Verify the requested result before reporting it."
+	liteACPText      = "\n\nALMA CLI — Use alma thread search and alma thread messages to look up earlier chats when relevant. Keep access within the user's requested scope."
+	liteLinksText    = "\n\nLINKS — Use Markdown links with descriptive labels. Use real alma://thread/<id> links only for observed chat IDs."
+)
+
 func Assemble(f *Facts) Prompt {
+	if f.Lite {
+		lite := *f
+		lite.CompanionOff, lite.ChristmasOff = true, true
+		lite.CrewCatalog, lite.ChannelBindingPrompt, lite.BotIdentityPrompt = "", "", ""
+		lite.InfographicEnabled = false
+		lite.Persona.SoulContext, lite.Persona.FileMemoryContext, lite.Persona.SelfiePrompt = "", "", ""
+		lite.Persona.TravelPrompt, lite.Persona.ActiveTasksPrompt = "", ""
+		lite.Mood.EmotionPrompt, lite.Mood.FatiguePrompt = "", ""
+		f = &lite
+	}
 	c := f.Clock
 	p := &f.Persona
 	currentDate := strconv.Itoa(c.Year) + "-" + pad2(c.Month+1) + "-" + pad2(c.Date)
@@ -314,12 +334,24 @@ func Assemble(f *Facts) Prompt {
 		return Prompt{SystemPrompt: plainHead(f, osName, dateAwareness), DynamicContext: dateReminder + memory, FileMemoryContext: memory}
 	}
 	var sp strings.Builder
+	skills := skillsFirstText
+	if f.Lite {
+		skills = liteSkillsText
+	}
 	if f.Headless {
-		sp.WriteString(head + headlessRunText + p.SecurityContext + soul + p.UserContext + skillsFirstText)
+		sp.WriteString(head + headlessRunText + p.SecurityContext + soul + p.UserContext + skills)
 	} else {
-		sp.WriteString(head + p.SecurityContext + soul + p.UserContext + globalConfigText + skillsFirstText)
+		sp.WriteString(head + p.SecurityContext + soul + p.UserContext)
+		if !f.Lite {
+			sp.WriteString(globalConfigText)
+		}
+		sp.WriteString(skills)
 		if !f.ChannelChat {
-			sp.WriteString(deepLinksText)
+			if f.Lite {
+				sp.WriteString(liteLinksText)
+			} else {
+				sp.WriteString(deepLinksText)
+			}
 		}
 		sp.WriteString(notificationText)
 	}
@@ -328,7 +360,7 @@ func Assemble(f *Facts) Prompt {
 			f.CrewCatalog +
 			"\n</managed_agent_catalog>")
 	}
-	if p.UserMdMissing && !f.Headless {
+	if p.UserMdMissing && !f.Headless && !f.Lite {
 		sp.WriteString(setupNeededText)
 	}
 	if !plain {
@@ -348,7 +380,9 @@ func Assemble(f *Facts) Prompt {
 	if !plain && !f.ACP {
 		moodText, once = splitMood(f.Mood.EmotionPrompt, f.Mood.FatiguePrompt, p.SelfiePrompt)
 	}
-	once = append(once, activeTasksBlock(p.ActiveTasksPrompt))
+	if !f.Lite {
+		once = append(once, activeTasksBlock(p.ActiveTasksPrompt))
+	}
 	dynamic := dateReminder +
 		moodText +
 		p.FileMemoryContext +
@@ -359,14 +393,22 @@ func Assemble(f *Facts) Prompt {
 	if f.InfographicEnabled && !f.Headless {
 		sp.WriteString("\n" + infographicText)
 	}
-	if !f.Headless {
+	if !f.Headless && !f.Lite {
 		sp.WriteString("\n" + liveCodingText)
 	}
 	sp.WriteString("\n\n" + systemInfo)
-	sp.WriteString("\n" + contextRecallText)
+	if f.Lite {
+		sp.WriteString(liteRecallText)
+	} else {
+		sp.WriteString("\n" + contextRecallText)
+	}
 	sp.WriteString(readOnlyText)
 	if !f.Headless {
-		sp.WriteString(judgmentText)
+		if f.Lite {
+			sp.WriteString(liteJudgmentText)
+		} else {
+			sp.WriteString(judgmentText)
+		}
 	}
 	if f.PoweredByAlma {
 		sp.WriteString(poweredByAlmaText)
@@ -400,7 +442,12 @@ func acpHead(f *Facts, osName, scaffold, dateAwareness, soul string) string {
 	if f.Headless {
 		b.WriteString(headlessRunText)
 	}
-	b.WriteString(f.Persona.SecurityContext + f.Persona.UserContext + acpAlmaCLIText)
+	b.WriteString(f.Persona.SecurityContext + f.Persona.UserContext)
+	if f.Lite {
+		b.WriteString(liteACPText)
+	} else {
+		b.WriteString(acpAlmaCLIText)
+	}
 	if f.PoweredByAlma {
 		b.WriteString(poweredByAlmaText)
 	}
@@ -572,6 +619,7 @@ func (b *Bridge) Gather(req Request) (*Facts, error) {
 		moodCtx = *mc
 	}
 	f := &Facts{
+		Lite:              liteprofile.Enabled(),
 		ThreadID:          req.ThreadID,
 		WorkspacePath:     req.WorkspacePath,
 		Clock:             ClockAt(now),
