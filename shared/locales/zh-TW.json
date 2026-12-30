@@ -6478,6 +6478,11 @@
             "groupByWorkspace": "按工作區分組",
             "groupByStatus": "按狀態分組",
             "wsStyle": "工作區樣式",
+            "filter": "篩選",
+            "unreadOnly": "僅未讀",
+            "groupAndSort": "分組與排序",
+            "manageWorkspace": "管理 {{name}}",
+            "wsStyleFilter": "篩選圖示",
             "wsStyleChips": "標籤",
             "wsStyleCards": "卡片",
             "wsStyleDeck": "牌堆",
@@ -7388,7 +7393,7 @@
         "worktreeBase": "工作樹基準分支（選填）",
         "view": {
             "board": "看板",
-            "runs": "脈絡"
+            "runs": "執行"
         },
         "overview": {
             "short": "總覽",
@@ -7402,29 +7407,36 @@
             "targetVal": "目標值",
             "frozen": "凍結路徑（禁止修改）",
             "sectionTitle": "驗證與自動駕駛",
-            "groupTitle": "確定性驗證",
+            "groupTitle": "自動驗證",
             "commandDesc": "由宿主直接執行並裁決每輪嘗試",
             "metricShort": "目標指標",
             "metricDesc": "選填，指標名稱與目標值",
             "frozenShort": "凍結路徑",
-            "frozenDesc": "禁止代理修改的檔案"
+            "frozenDesc": "禁止代理修改的檔案",
+            "mode": "驗證方式",
+            "modeAuto": "AI 自動",
+            "modeCustom": "自訂",
+            "autoDesc": "啟動時由大模型結合專案與任務自動擬定驗證命令並試跑鎖定，無需手填",
+            "probeBtn": "試跑預覽",
+            "autoBadge": "AI 自動",
+            "goalPh": "選填：用自然語言描述驗收標準，例如：全部單測通過且建置無錯誤"
         },
         "autopilot": {
             "enable": "自動駕駛（迭代直至驗證通過）",
             "keepOrRevert": "改善保留，退步自動還原",
-            "reviewGate": "零上下文獨立審查閘道",
-            "tracks": "並行賽道",
+            "reviewGate": "獨立程式碼審查",
+            "tracks": "並行分支",
             "groupTitle": "迭代策略",
             "enableShort": "啟用自動駕駛",
             "enableDesc": "無人值守循環迭代直至驗證通過",
             "keepOrRevertShort": "保優回退",
-            "reviewGateDesc": "零上下文獨立審查器把關品質",
+            "reviewGateDesc": "由獨立模型把關每次改動的邏輯與品質",
             "tracksDesc": "在獨立工作樹中並行探索思路"
         },
         "runs": {
             "emptyTitle": "尚無自動駕駛執行紀錄",
-            "emptyDesc": "為看板或卡片設定驗證指令後，即可啟動無人值守的迭代與保優還原。",
-            "configure": "設定驗證指令",
+            "emptyDesc": "在任意卡片點擊「自動駕駛」，大模型會自動識別專案並產生驗證方案。",
+            "configure": "自動駕駛設定",
             "attempts": "次嘗試",
             "kept": "保留",
             "undone": "已還原",
@@ -7433,7 +7445,7 @@
             "pause": "暫停",
             "resume": "繼續",
             "stop": "停止",
-            "attemptStrip": "嘗試脈絡",
+            "attemptStrip": "嘗試記錄",
             "waitingFirst": "等待首次驗證檢查點…",
             "target": "目標 {{v}}",
             "noMetricYet": "等待基準測量…",
@@ -7452,7 +7464,7 @@
             "merge": "合併",
             "openPr": "建立 PR",
             "noKeptYet": "尚未保留新的改進。",
-            "viewRun": "檢視脈絡",
+            "viewRun": "檢視執行",
             "startAutopilot": "自動駕駛",
             "startFailed": "無法啟動自動駕駛：{{error}}",
             "landed": "已併入 {{branch}}（{{result}}）",
@@ -7762,7 +7774,7 @@
         },
         "obj": {
             "remove": "移除",
-            "add": "新增一條指令，例如 go test ./..."
+            "add": "用自然語言描述驗收目標，例如：全部單測通過且建置無錯誤"
         },
         "signoff": "審查簽字",
         "filter": {

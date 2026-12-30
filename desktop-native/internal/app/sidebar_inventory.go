@@ -77,7 +77,6 @@ func (a *App) discoverProjects(force bool) {
 		prefs := loadProjectPrefs(home)
 		folders := inv.HerdrFolders()
 		offers := projectOffers(ctx, rows, folders)
-		labels := projectPanelLabels(rows, folders)
 		branches, added := discoverLocal(ctx, rows, filepath.Join(home, "project-imports-v1.json"), c.CreateWorkspace, prefs.blocked())
 		a.update(func() {
 			d.busy = false
@@ -89,7 +88,6 @@ func (a *App) discoverProjects(force bool) {
 				return
 			}
 			d.picker.offers = offers
-			d.picker.labels = labels
 			if d.picker.open {
 				for _, o := range offers {
 					if _, ok := d.picker.checked[o.key]; !ok {
@@ -264,7 +262,6 @@ func (a *App) appendCheckoutRows(items []sbProjItem, gi int, root string, branch
 			}
 			continue
 		}
-		items = a.appendProjectPanels(items, gi, b.ID)
 		start := len(items)
 		key := "wt:" + b.ID
 		items = a.sbProjEmitGrouped(items, gi, key, b.ID, list, recentN, s.projRevealed[key], nrow)

@@ -6514,6 +6514,11 @@
             "groupByWorkspace": "按工作区分组",
             "groupByStatus": "按状态分组",
             "wsStyle": "工作区样式",
+            "filter": "筛选",
+            "unreadOnly": "仅未读",
+            "groupAndSort": "分组与排序",
+            "manageWorkspace": "管理 {{name}}",
+            "wsStyleFilter": "筛选图标",
             "wsStyleChips": "标签",
             "wsStyleCards": "卡片",
             "wsStyleDeck": "牌堆",
@@ -7450,7 +7455,7 @@
         "worktreeBase": "工作树基准分支（可选）",
         "view": {
             "board": "看板",
-            "runs": "脉络"
+            "runs": "运行"
         },
         "overview": {
             "short": "总览",
@@ -7464,29 +7469,36 @@
             "targetVal": "目标值",
             "frozen": "冻结路径（禁止修改）",
             "sectionTitle": "验证与自动驾驶",
-            "groupTitle": "确定性验证",
+            "groupTitle": "自动验证",
             "commandDesc": "由宿主直接执行并裁决每轮尝试",
             "metricShort": "目标指标",
             "metricDesc": "可选，填写指标名与目标值",
             "frozenShort": "冻结路径",
-            "frozenDesc": "禁止智能体修改的文件"
+            "frozenDesc": "禁止智能体修改的文件",
+            "mode": "验证方式",
+            "modeAuto": "AI 自动",
+            "modeCustom": "自定义",
+            "autoDesc": "启动时由大模型结合项目与任务自动拟定验证命令并试跑锁定，无需手填",
+            "probeBtn": "试跑预览",
+            "autoBadge": "AI 自动",
+            "goalPh": "可选：用自然语言描述验收标准，例如：全部单测通过且构建无报错"
         },
         "autopilot": {
             "enable": "自动驾驶（循环迭代直至验证通过）",
             "keepOrRevert": "变好保留，变差自动回退",
-            "reviewGate": "零上下文独立审查门禁",
-            "tracks": "并行赛道",
+            "reviewGate": "独立代码审查",
+            "tracks": "并行分支",
             "groupTitle": "迭代策略",
             "enableShort": "启用自动驾驶",
             "enableDesc": "无人值守循环迭代直至验证通过",
             "keepOrRevertShort": "保优回退",
-            "reviewGateDesc": "零上下文独立审查器把关代码质量",
+            "reviewGateDesc": "由独立模型把关每次改动的逻辑与代码质量",
             "tracksDesc": "在独立工作树中并行探索不同思路"
         },
         "runs": {
             "emptyTitle": "暂无自动驾驶运行",
-            "emptyDesc": "为看板或卡片配置验证命令后，即可开启无人值守的迭代与保优回退。",
-            "configure": "配置验证命令",
+            "emptyDesc": "在任意卡片点击「自动驾驶」，大模型会自动识别项目并生成验证方案。",
+            "configure": "自动驾驶设置",
             "attempts": "次尝试",
             "kept": "保留",
             "undone": "已撤销",
@@ -7495,7 +7507,7 @@
             "pause": "暂停",
             "resume": "继续",
             "stop": "停止",
-            "attemptStrip": "尝试脉络",
+            "attemptStrip": "尝试记录",
             "waitingFirst": "等待首次验证检查点…",
             "target": "目标 {{v}}",
             "noMetricYet": "等待基线测量…",
@@ -7514,7 +7526,7 @@
             "merge": "合并",
             "openPr": "创建 PR",
             "noKeptYet": "暂未保留新的改进。",
-            "viewRun": "查看脉络",
+            "viewRun": "查看运行",
             "startAutopilot": "自动驾驶",
             "startFailed": "无法启动自动驾驶：{{error}}",
             "landed": "已合入 {{branch}}（{{result}}）",
@@ -7834,7 +7846,7 @@
         },
         "obj": {
             "remove": "移除",
-            "add": "添加一条命令，例如 go test ./..."
+            "add": "用自然语言描述验收目标，例如：全部单测通过且构建无报错"
         },
         "signoff": "审查签字",
         "filter": {

@@ -111,6 +111,12 @@ jobs:
         working-directory: desktop-native
         run: go test -count=1 -timeout 2m -v ./internal/projectinventory
 
+      - name: Windows quota CLI/path fixtures (no agent launch)
+        working-directory: server-go
+        env:
+          CGO_ENABLED: '0'
+        run: go test -count=1 ./internal/quotas ./internal/acproutes -run '^TestQuota'
+
   server-go:
     # The Go server: everything compiles for the three systems, and the
     # packages that own the data (store, schema, chats, bots, memories) and
@@ -138,6 +144,9 @@ jobs:
         working-directory: server-go
         run: go vet ./...
 
+      - name: Upstream stream ordering and dormant Lite orchestration (isolated)
+        run: bash scripts/upstream-sync-regressions.sh
+
       - name: Data and agent tests
         working-directory: server-go
         run: >-
@@ -147,6 +156,10 @@ jobs:
           ./internal/dataimport ./internal/promptapps ./internal/workspaces
           ./internal/turnprompt ./internal/liteprofile ./internal/toolapproval
           ./internal/acphost ./internal/acpsession ./ai/acp
+
+      - name: Agent quota recovery (local fixture only)
+        working-directory: server-go
+        run: go test -count=1 ./internal/quotas ./internal/acproutes -run '^Test(Quota|G186|Codex|Agy)'
 
       - name: Lite collaboration and retained mobile Relay registration (isolated)
         working-directory: server-go
@@ -213,7 +226,8 @@ jobs:
         working-directory: desktop-native
         run: |
           go test -count=1 ./internal/ledger
-          go test -count=1 ./internal/app -run 'TestMp|TestSentMessageFloatsInOnce|TestArrivedMessageFloatsInOnce|TestEntryMotionIsEarnedNotDrawn|TestSendKey'
+          go test -count=1 ./internal/app -run 'TestMp|TestSentMessageFloatsInOnce|TestArrivedMessageFloatsInOnce|TestEntryMotionIsEarnedNotDrawn|TestSendKey|TestMessageUpdatedForAbsentRowKeepsEarlyDeltas|TestZombieGeneratingClearedByErrorAndSnapshot|TestSplitSwapPreservesPerPaneY2State|TestNextOptimisticIDMonotonic'
+          go test -count=1 ./internal/api -run '^Test(Accumulator|MergeSnapshot|StreamTailCap|MetadataUpdate)'
 
       - name: Full and Lite Settings navigation (synthetic local profile)
         working-directory: desktop-native
@@ -221,11 +235,21 @@ jobs:
           ALMA_LITE_UI_SHOTS: ${{ runner.temp }}/lite-shots
         run: |
           mkdir -p "$ALMA_LITE_UI_SHOTS"
-          go test -count=1 ./internal/app -run '^TestLiteCollaboration'
+          go test -count=1 ./internal/app -run '^TestLite(Collaboration|Slash)'
           go test -count=1 ./internal/herdr -run '^TestLiteStoreKeepsDisplayButNotAgentSocket$'
+
+      - name: Native quota recovery and hover details (isolated fixtures)
+        working-directory: desktop-native
+        env:
+          ALMA_LITE_UI_SHOTS: ${{ runner.temp }}/lite-shots
+        run: |
+          mkdir -p "$ALMA_LITE_UI_SHOTS"
+          go test -count=1 ./internal/app -run '^TestQuota(Glance|EmptyRefreshNative|HostYieldsForEmptyRefresh|NoRoom|OldServer)$'
 
       - name: Local project picker, archives and worktree routing
         working-directory: desktop-native
+        env:
+          ALMA_PROJECT_SHOTS: ${{ runner.temp }}/lite-shots
         run: |
           go test -count=1 ./internal/projectinventory
           go test -count=1 ./internal/app -run 'Test(ProjectDiscovery|ProjectWorktreeNativeTree|ProjectPickerAndArchiveNative|SidebarGroupsWorktreeThreadsWithProject)'
@@ -254,7 +278,7 @@ jobs:
 
       - name: Row-key and ledger tests
         working-directory: android-native
-        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests 'me.yetone.alma.chat.RowKeysTest' --tests 'me.yetone.alma.chat.LiveOrderTest' --tests 'me.yetone.alma.chat.ThreadFetchRaceTest'
+        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests 'me.yetone.alma.chat.RowKeysTest' --tests 'me.yetone.alma.chat.LiveOrderTest' --tests 'me.yetone.alma.chat.ThreadFetchRaceTest' --tests 'me.yetone.alma.artifacts.ScreenPhoneFitTest' --tests 'me.yetone.alma.artifacts.ScreenPictureAreaTest'
 
       - name: Lite Android profile and historical voice note rendering
         working-directory: android-native
@@ -294,7 +318,9 @@ jobs:
             --tests 'me.yetone.alma.chat.FileViewerTest' \
             --tests 'me.yetone.alma.relay.AeadStreamOrderTest' \
             --tests 'me.yetone.alma.relay.StreamedBodiesFrameTest' \
-            --tests 'me.yetone.alma.relay.RelayFallbackTest'
+            --tests 'me.yetone.alma.relay.RelayFallbackTest' \
+            --tests 'me.yetone.alma.artifacts.ScreenPhoneFitTest' \
+            --tests 'me.yetone.alma.artifacts.ScreenPictureAreaTest'
 
       - uses: actions/upload-artifact@v4
         with:
@@ -385,7 +411,7 @@ jobs:
         working-directory: android-native
         run: |
           ./gradlew --no-daemon :app:connectedDebugAndroidTest \
-            -Pandroid.testInstrumentationRunnerArguments.class=me.yetone.alma.LiteSurfaceTest,me.yetone.alma.chat.AttachmentChipsTest,me.yetone.alma.app.ApprovalActionsTest,me.yetone.alma.relay.ResumeTunnelTest
+            -Pandroid.testInstrumentationRunnerArguments.class=me.yetone.alma.LiteSurfaceTest,me.yetone.alma.chat.AttachmentChipsTest,me.yetone.alma.app.ApprovalActionsTest,me.yetone.alma.relay.ResumeTunnelTest,me.yetone.alma.artifacts.ScreenFitFirstTest,me.yetone.alma.artifacts.ScreenKeysPadTest
 
       - uses: actions/upload-artifact@v4
         if: always()

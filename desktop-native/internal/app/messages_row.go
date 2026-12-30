@@ -119,12 +119,15 @@ func (a *App) msgMarkdown(p *theme.Palette) *msgUIState {
 	s.prose.Theme = &pth
 	s.prose.Block = a.msgImageBlock(p)
 	s.prose.Overlay = a.msgTableOverlay(p)
-	// chat.singleDollarTextMath: $x$ is math too (remark-math's
-	// singleDollarTextMath), in the reply and its thinking.
+	// Enable ExtDashRules (so ---- under a paragraph is a thematic break, not a
+	// sudden streaming Setext h2) and ExtDoubleTildeStrike (so ~/path~ prose
+	// doesn't turn into strikethrough), matching mzUserExtensions.
+	proseExt := parser.Default | parser.ExtDashRules | parser.ExtDoubleTildeStrike
 	if dollar {
-		s.prose.Extensions = parser.Default | parser.ExtDollarMath
-		s.think.Extensions = s.prose.Extensions
+		proseExt |= parser.ExtDollarMath
 	}
+	s.prose.Extensions = proseExt
+	s.think.Extensions = proseExt
 	msgCopyOptions(&s.code, &a.md)
 	s.code.CodeBlock = func(c *ui.Context, b *markdown.CodeBlockView) {
 		// pre p-4: Body pads em(0.25) on top.

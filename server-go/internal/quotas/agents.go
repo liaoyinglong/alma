@@ -563,14 +563,35 @@ func newest(dir string) (at time.Time) {
 // keyring; the antigravity-oauth-token file is there only where agy could not
 // reach one (over SSH, in its daemon), so on most computers there is none.
 // Signed out, `agy usage` says so and ends, and asks for no login.
-func Agy(home func() string, usage func(ctx context.Context) ([]acproutes.Window, error)) Source {
-	dir := func() string { return filepath.Join(home(), ".gemini", "antigravity-cli") }
+// agyDataDir follows the app-data environment of the same CLI invocation.
+// Do not scan a different installation/account's transcript to decide that
+// the current one has been used.
+func agyDataDir(home string, getenv func(string) string) string {
+	for _, key := range []string{"ANTIGRAVITY_APP_DATA_DIR", "JETSKI_APP_DATA_DIR"} {
+		if dir := strings.TrimSpace(getenv(key)); dir != "" {
+			return dir
+		}
+	}
+	gemini := strings.TrimSpace(getenv("ANTIGRAVITY_GEMINI_DIR"))
+	if gemini == "" {
+		gemini = filepath.Join(home, ".gemini")
+	}
+	return filepath.Join(gemini, "antigravity-cli")
+}
+
+func Agy(home func() string, getenv func(string) string, usage func(ctx context.Context) ([]acproutes.Window, error)) Source {
+	dir := func() string { return agyDataDir(home(), getenv) }
 	return Source{
 		Name: "agy", Every: agyEvery,
 		Due: func(last time.Time) bool { return newest(filepath.Join(dir(), "conversations")).After(last) },
-		Read: func(ctx context.Context, _ bool) ([]Account, bool) {
+		Read: func(ctx context.Context, refresh bool) ([]Account, bool) {
 			if modTime(filepath.Join(dir(), "conversations")).IsZero() {
-				return nil, true // never used here
+				// A manual refresh can ask a configured CLI whose first
+				// session has not produced a conversation file yet. Never
+				// add that call to the automatic polling path.
+				if !refresh || modTime(dir()).IsZero() {
+					return nil, true // never used here
+				}
 			}
 			rows, err := usage(ctx)
 			if err != nil && strings.Contains(err.Error(), "sign in") {

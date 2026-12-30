@@ -23,6 +23,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -309,9 +310,14 @@ func (s *Service) updateAgents(w http.ResponseWriter, r *http.Request, db *sql.D
 		return errDefer
 	}
 	sk := s.byID[id]
-	if sk == nil {
+	if !profileAllowsSkill(sk) {
 		s.mu.Unlock()
 		httpx.Error(w, r, 404, "Skill not found")
+		return nil
+	}
+	if liteprofile.Enabled() && on && sk.Val("enabled") != true {
+		s.mu.Unlock()
+		httpx.Error(w, r, 409, "Enable the skill before exporting it")
 		return nil
 	}
 	src, name, ok := agentCopyable(sk)

@@ -170,9 +170,11 @@ func (sc *spanCache) join(spans []Span) string {
 }
 
 // update makes the styles of the cache those of spans, unless they are
-// already.
+// already. Adjacent spans that share identical shaping metrics (differing only
+// in paint properties like fading Color.A) are coalesced into one text.Span so
+// streaming word fade-in never busts heldText or text.System.layouts.
 func (sc *spanCache) update(spans []Span) {
-	if len(spans) == len(sc.styles) && len(spans) == len(sc.byteEnds) && sc.key != "" {
+	if len(spans) == len(sc.byteEnds) && sc.key != "" {
 		pos := 0
 		same := true
 		paints := false
@@ -184,39 +186,28 @@ func (sc *spanCache) update(spans []Span) {
 			}
 			pos = nextPos
 			paints = paints || s.Color.A > 0 || s.Underline || s.WavyUnderline || s.DottedUnderline || s.Strikethrough || s.Background.A > 0
-			if sc.styles[i] != spanStyle(s, sc.styles[i].End) {
-				same = false
-				break
-			}
 		}
 		if same && pos == len(sc.text) {
-			sc.paints = paints
-			return
+			if coalescedStylesEqual(sc.styles, spans) {
+				sc.paints = paints
+				return
+			}
 		}
 	}
-	same := len(spans) == len(sc.styles) && sc.key != ""
-	end := 0
 	pos := 0
 	matchesText := true
 	paints := false
-	for i, s := range spans {
-		end += utf8.RuneCountInString(s.Text)
+	for _, s := range spans {
 		nextPos := pos + len(s.Text)
 		if matchesText && (nextPos > len(sc.text) || sc.text[pos:nextPos] != s.Text) {
 			matchesText = false
 		}
 		pos = nextPos
 		paints = paints || s.Color.A > 0 || s.Underline || s.WavyUnderline || s.DottedUnderline || s.Strikethrough || s.Background.A > 0
-		same = same && sc.styles[i] == spanStyle(s, end)
 	}
 	sc.paints = paints
-	if !same {
-		sc.styles = sc.styles[:0]
-		end = 0
-		for _, s := range spans {
-			end += utf8.RuneCountInString(s.Text)
-			sc.styles = append(sc.styles, spanStyle(s, end))
-		}
+	if sc.key == "" || !coalescedStylesEqual(sc.styles, spans) {
+		sc.styles = buildCoalescedStyles(sc.styles[:0], spans)
 		sc.key = text.EncodeSpans(sc.styles)
 	}
 	sc.byteEnds = sc.byteEnds[:0]
@@ -229,6 +220,57 @@ func (sc *spanCache) update(spans []Span) {
 	}
 }
 
+// sameShapeStyle reports whether two text.Spans have identical shaping metrics
+// and can be merged across a paint-only split (e.g. per-word fade alpha).
+// Inline objects (non-zero ObjectWidth/ObjectHeight) are never merged.
+func sameShapeStyle(a, b text.Span) bool {
+	if a.ObjectWidth != 0 || a.ObjectHeight != 0 || b.ObjectWidth != 0 || b.ObjectHeight != 0 {
+		return false
+	}
+	return a.Family == b.Family && a.Size == b.Size && a.Weight == b.Weight &&
+		a.Italic == b.Italic && a.LetterSpacing == b.LetterSpacing &&
+		a.Features == b.Features && a.Lang == b.Lang &&
+		a.ObjectDescent == b.ObjectDescent && a.BaselineShift == b.BaselineShift
+}
+
+func buildCoalescedStyles(dst []text.Span, spans []Span) []text.Span {
+	end := 0
+	for _, s := range spans {
+		n := utf8.RuneCountInString(s.Text)
+		end += n
+		st := spanStyle(s, end)
+		if m := len(dst); m > 0 && sameShapeStyle(dst[m-1], st) {
+			dst[m-1].End = end
+		} else {
+			dst = append(dst, st)
+		}
+	}
+	return dst
+}
+
+func coalescedStylesEqual(prev []text.Span, spans []Span) bool {
+	idx := -1
+	end := 0
+	var cur text.Span
+	for _, s := range spans {
+		end += utf8.RuneCountInString(s.Text)
+		st := spanStyle(s, end)
+		if idx >= 0 && sameShapeStyle(cur, st) {
+			cur.End = end
+			continue
+		}
+		if idx >= 0 && (idx >= len(prev) || prev[idx] != cur) {
+			return false
+		}
+		idx++
+		cur = st
+	}
+	if idx >= 0 {
+		return idx == len(prev)-1 && prev[idx] == cur
+	}
+	return len(prev) == 0
+}
+
 // spanStyle returns the style of a span ending at rune end, for its
 // layout.
 func spanStyle(s Span, end int) text.Span {
@@ -238,13 +280,7 @@ func spanStyle(s Span, end int) text.Span {
 
 // encodeSpans encodes the styles of spans for a layout.
 func encodeSpans(spans []Span) string {
-	ts := make([]text.Span, len(spans))
-	end := 0
-	for i, s := range spans {
-		end += utf8.RuneCountInString(s.Text)
-		ts[i] = spanStyle(s, end)
-	}
-	return text.EncodeSpans(ts)
+	return text.EncodeSpans(buildCoalescedStyles(make([]text.Span, 0, len(spans)), spans))
 }
 
 // richParams returns how to lay out spans over the text style of theme t,

@@ -1,3 +1,4 @@
+import excludedSkills from '../server-go/internal/liteprofile/excluded-skills.json';
 import express from 'express';
 import { once } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -9,12 +10,12 @@ describe('Lite runtime profile', () => {
     it('defaults to Lite and keeps core, user and project skills available', () => {
         vi.stubEnv('ALMA_LITE', undefined);
         expect(liteEnabled()).toBe(true);
-        for (const name of ['voice', 'herdr', 'memory-management', 'personal-agent', 'bots', 'telegram', 'team', 'browser', 'computer-use', 'google-drive', 'image-gen', 'notebook', 'plan-mode', 'relay-setup', 'skill-hub', 'skill-search']) {
+        for (const name of excludedSkills) {
             expect(liteBundledSkillAllowed(name, 'bundled')).toBe(false);
             expect(liteBundledSkillAllowed(name, 'project')).toBe(true);
             expect(liteBundledSkillAllowed(name, 'personal')).toBe(true);
         }
-        for (const name of ['thread-management', 'artifact-sidebar', 'send-file', 'web-search', 'web-fetch', 'references']) {
+        for (const name of ['alma-guide','programmatic-tools','references','system-info','todo','web-fetch','web-search','scheduler']) {
             expect(liteBundledSkillAllowed(name, 'bundled')).toBe(true);
         }
     });

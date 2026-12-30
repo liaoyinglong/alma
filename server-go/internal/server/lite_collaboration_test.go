@@ -188,6 +188,12 @@ func TestLiteCollaborationHerdrHTTP(t *testing.T) {
 	if s.herdrRT != nil {
 		t.Fatal("Herdr runtime installed in Lite")
 	}
+	// The upstream Board/Legion auto-verification code must remain dormant
+	// alongside the removed Herdr execution runtime. Core inventory and
+	// the independent Remote Desktop/Relay transport do not need them.
+	if s.swarms != nil || s.leads != nil || s.legion != nil || s.boards != nil {
+		t.Fatal("Herdr orchestration runtime installed in Lite")
+	}
 	// Settings changes and the lazy boot no longer access user agent folders.
 	if (*Server)(nil).herdrSkillsNeed(context.Background(), nil) != "" {
 		t.Fatal("skills wake before profile check")

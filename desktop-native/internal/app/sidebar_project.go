@@ -65,7 +65,6 @@ const (
 	sbPKThreadGroup // sb_groups.go: collapsible thread group header inside a project
 	sbPKCheckout
 	sbPKImport
-	sbPKPanels
 	sbPKLgRow // legion_nest.go: virtual commander, Level-1 agent, or Level-2 herdr session
 )
 
@@ -776,6 +775,13 @@ func (a *App) sbProjBuild() {
 		}
 		group(ws.ID, ws)
 	}
+	// Use the existing built-in default's identity for the combined display
+	// group. Null/missing workspace IDs are never rewritten.
+	if w := a.liteChatsDefault(); w != nil && len(uncat) > 0 {
+		gi := group(w.ID, w)
+		groups[gi].threads = append(groups[gi].threads, uncat...)
+		uncat = nil
+	}
 	sort.SliceStable(groups, func(i, j int) bool {
 		if groups[i].chats != groups[j].chats {
 			return groups[j].chats // the plain chats after the projects
@@ -783,7 +789,7 @@ func (a *App) sbProjBuild() {
 		return strings.Compare(strings.ToLower(groups[i].name), strings.ToLower(groups[j].name)) < 0
 	})
 	if len(uncat) > 0 {
-		g := sbProjGroup{id: sbUncat, name: i18n.T("sidebar.project.uncategorized", "Uncategorized"), threads: uncat}
+		g := sbProjGroup{id: sbUncat, name: a.chatsLabel(), threads: uncat, chats: a.liteUnifiedChats()}
 		g.glyph = "U" // getWorkspaceGlyph(null), in every language
 		groups = append(groups, g)
 	}
@@ -890,9 +896,6 @@ func (a *App) sbProjBuild() {
 		if bs := branches[g.id]; len(bs) > 1 && !g.filtered {
 			items = a.appendCheckoutRows(items, gi, g.id, bs, g.threads, recentN, row)
 			continue
-		}
-		if !g.filtered {
-			items = a.appendProjectPanels(items, gi, g.id)
 		}
 		if g.filtered { // sb_filter.go: every match, unfolded
 			if len(g.shown) == 0 {
@@ -1134,8 +1137,7 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 	card.Children(func() {
 		ui.Box(c).Height(sbProjStrip).Shrink(0).BorderWidth(0, 0, 1, 0).BorderColor(divider).DragWindow()
 		if !collapsed {
-			a.rcHostBar(c, p, 9.25) // whose chat: this computer or another (rc_host.go); m3: pt-[calc(1.25rem-7px)]
-			a.hdsToggle(c, p, 0)    // Alma/Herdr (hds_toggle.go)
+			a.hdsToggle(c, p, 9.25) // Alma/Herdr (hds_toggle.go); m3: pt-[calc(1.25rem-7px)]
 		}
 		if !collapsed {
 			// 3.25 on top: the first row sits as far under the tabs as
@@ -1310,6 +1312,9 @@ type (
 )
 
 func (a *App) sbWsDisplayName(id *string) string {
+	if a.liteUnifiedChats() && (id == nil || a.sbWorkspace(*id) == nil || a.isLiteChatsProject(*id)) {
+		return a.chatsLabel()
+	}
 	if id != nil {
 		if ws := a.sbWorkspace(*id); ws != nil {
 			return sbWsName(ws)
@@ -1611,8 +1616,6 @@ func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 	}
 	g := &s.proj.groups[it.g]
 	switch it.kind {
-	case sbPKPanels:
-		ui.Text(c.Key(it.key), it.sub).Padding(2, 8, 3, sbNavSubInset+16).MaxLines(1).Ellipsis("…").Tooltip(it.sub).FontSize(10.5).TextColor(p.MutedForeground)
 	case sbPKCheckout:
 		a.sbWorktreeView(c, p, it)
 	case sbPKHeader:

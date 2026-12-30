@@ -20,6 +20,7 @@ import (
 // spinner (for a hidden busy chat), it must line up vertically with the
 // thread rows' spinners (and pinned rows' spinners) to the pixel.
 func TestSbProjectHeaderWorkingAlignment(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0") // upstream separate Uncategorized view
 	s := func(v string) *string { return &v }
 	slot1 := 1
 	now := time.Now().UTC()

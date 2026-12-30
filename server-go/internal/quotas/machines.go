@@ -186,7 +186,7 @@ func (s *machineSeen) told(out []byte, now time.Time) {
 		claude.Account = Account{Provider: "claude", Name: "Claude Code", Account: mail, Windows: claude.Windows}
 		s.claude = claude
 	}
-	if rows, ok := acproutes.ParseAgyUsage(strings.Join(agy, "\n")); ok && len(rows) > 0 {
+	if rows := acproutes.ParseAgyUsage(strings.Join(agy, "\n")); len(rows) > 0 {
 		s.agy = codexRead{Account: agyAccount(rows), at: now}
 	}
 }

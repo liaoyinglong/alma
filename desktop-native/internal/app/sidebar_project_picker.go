@@ -12,18 +12,16 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 	"os"
 	"path/filepath"
-	"slices"
 	"sort"
 	"strings"
 )
 
 type projectOffer struct {
-	key, root, title, detail, path string
-	child                          bool
+	key, root, title, path string
+	child                  bool
 }
 type projectPrefs struct{ Skip, Archived, Imported map[string]bool }
 type projectPicker struct {
-	labels               map[string]string
 	loaded, open, saving bool
 	pres                 presence
 	prefs                projectPrefs
@@ -93,15 +91,6 @@ func projectOffers(ctx context.Context, rows []api.Workspace, open []inv.Folder)
 			existing[inv.Key(w.Path)] = true
 		}
 	}
-	panels := map[string][]string{}
-	for _, f := range open {
-		k := inv.Key(f.Path)
-		for _, p := range f.Panels {
-			if !slices.Contains(panels[k], p) {
-				panels[k] = append(panels[k], p)
-			}
-		}
-	}
 	snap := inv.Scan(ctx, nil, open)
 	var out []projectOffer
 	for _, f := range snap.Folders {
@@ -109,7 +98,7 @@ func projectOffers(ctx context.Context, rows []api.Workspace, open []inv.Folder)
 		if existing[k] {
 			continue
 		}
-		o := projectOffer{key: k, root: k, title: f.Name, path: f.Path, detail: strings.Join(panels[k], " · ")}
+		o := projectOffer{key: k, root: k, title: f.Name, path: f.Path}
 		if b, ok := snap.Trees[k]; ok {
 			o.root = inv.Key(b.Root)
 			o.child = !b.Main
@@ -204,7 +193,7 @@ func (a *App) importProjectsDialog(c *ui.Context, p *theme.Palette) {
 	d := &a.sb.discovery.picker
 	close := func() { d.open = false }
 	pjDialog(c, p, "project-import-dialog", &d.pres, d.open, close, pjDlgOpts{w: 520, top: -1, fixedH: 400}, func() {
-		pjHeader(c, p, "Import projects from Herdr", "Select the folders to add. Panel names are shown for context; they do not create separate projects.")
+		pjHeader(c, p, "Import projects from Herdr", "Select the Herdr workspaces and Git checkouts to add. Only project names and folders are imported.")
 		ui.Row(c).Padding(2, 18, 6, 18).Gap(6).Children(func() {
 			if mgBtn(c, p, btnOpt{Sm: true, Label: "Select all"}).Clicked() {
 				for _, o := range d.offers {
@@ -230,9 +219,6 @@ func (a *App) importProjectsDialog(c *ui.Context, p *theme.Palette) {
 					ui.Column(c.Key(o.key)).PaddingStart(map[bool]float32{true: 20}[o.child]).Gap(2).Children(func() {
 						if sCheckbox(c, p, o.title, d.checked[o.key], d.saving) && !d.saving {
 							d.checked[o.key] = !d.checked[o.key]
-						}
-						if o.detail != "" {
-							pjCaption(c, p, o.detail)
 						}
 						pjCaption(c, p, o.path)
 					})
@@ -317,31 +303,4 @@ func (a *App) applyProjectSelection() {
 			}
 		})
 	}()
-}
-
-func projectPanelLabels(rows []api.Workspace, folders []inv.Folder) map[string]string {
-	byPath := map[string][]string{}
-	for _, f := range folders {
-		k := inv.Key(f.Path)
-		for _, v := range f.Panels {
-			if !slices.Contains(byPath[k], v) {
-				byPath[k] = append(byPath[k], v)
-			}
-		}
-	}
-	labels := map[string]string{}
-	for _, w := range rows {
-		if w.RemoteHostID == nil {
-			if names := byPath[inv.Key(w.Path)]; len(names) > 0 {
-				labels[w.ID] = strings.Join(names, " · ")
-			}
-		}
-	}
-	return labels
-}
-func (a *App) appendProjectPanels(rows []sbProjItem, gi int, id string) []sbProjItem {
-	if names := a.sb.discovery.picker.labels[id]; names != "" {
-		return append(rows, sbProjItem{key: sbProjItemKey{sbPKPanels, id}, kind: sbPKPanels, g: gi, sub: names})
-	}
-	return rows
 }

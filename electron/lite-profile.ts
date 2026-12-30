@@ -1,6 +1,8 @@
 import type { RequestHandler } from 'express';
 import optionalSkills from '../server-go/internal/liteprofile/optional-skills.json';
 import excludedSkills from '../server-go/internal/liteprofile/excluded-skills.json';
+import legacyBundledHashes from '../server-go/internal/liteprofile/legacy-bundled-skill-sha256.json';
+import { createHash } from 'node:crypto';
 import { hostname } from 'node:os';
 
 /** Lite is the default on this fork. ALMA_LITE=0 restores upstream behavior for comparison. */
@@ -10,6 +12,27 @@ export function liteEnabled(): boolean {
 
 /** Built-in product skills intentionally absent from automatic Lite discovery. User/project skills remain untouched. */
 const excluded = new Set(excludedSkills);
+export const ALMA_MANAGED_SKILL_MARKER = '<!-- alma-managed-skill: Alma keeps this file up to date. Edit a copy under another name to keep your changes. -->';
+
+const legacyHashesByName = legacyBundledHashes as Record<string,string[]>;
+
+/** Known historical fingerprints, not a skill-name denylist for user copies. */
+export function liteLegacyBundledSkillDigest(name: string, digest: string): boolean {
+    if (!liteEnabled() || !digest) return false;
+    return legacyHashesByName[name.trim().toLowerCase()]?.includes(digest) ?? false;
+}
+
+export function liteLegacyBundledSkillCopy(name: string, body: string): boolean {
+    if (!liteEnabled()) return false;
+    const expected = legacyHashesByName[name.trim().toLowerCase()];
+    if (!expected) return false;
+    const normalized = body.replace(/\r\n/g,'\n').trim().replace(/^always-inject:[^\n]*\n?/m,'').trim();
+    return expected.includes(createHash('sha256').update(normalized,'utf8').digest('hex'));
+}
+export function liteSkillOptional(name:string,source:string):boolean {
+    return source==='bundled' && optionalSkills.includes(name.trim().toLowerCase());
+}
+
 
 export function liteBundledSkillAllowed(name: string, source: string): boolean {
     return !liteEnabled() || source !== 'bundled' || !excluded.has(name.trim().toLowerCase());

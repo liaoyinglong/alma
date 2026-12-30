@@ -509,7 +509,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 func (a *App) cmpSkillNames() map[string]bool {
 	out := make(map[string]bool, len(a.cmp.skillList))
 	for _, sk := range a.cmp.skillList {
-		if sk.Enabled {
+		if cmpSkillOffered(sk) {
 			out[sk.Name] = true
 		}
 	}
