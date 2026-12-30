@@ -122,7 +122,7 @@ func readLegacy(call func(string, any) bool) []Folder {
 		if path == "" && best != "" && filepath.Clean(best) != filepath.Clean(home) && filepath.Dir(best) != best {
 			path = best
 		}
-		if dir(path) {
+		if usefulFolder(path, home) {
 			f.Path = path
 			result = append(result, f)
 		}
