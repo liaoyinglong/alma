@@ -1,7 +1,10 @@
 package app
 
 import (
+	"encoding/json"
 	"image/png"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -105,50 +108,149 @@ func TestLiteSlashCatalogAndACP(t *testing.T) {
 }
 
 func TestLiteSlashPickerNative(t *testing.T) {
-	t.Setenv("ALMA_LITE", "1")
-	a := New()
-	defer a.Close()
-	a.cmpInit()
-	a.cmp.skillList = liteSlashFixture()
-	a.cmp.listsAt = time.Now()
-	a.newChat()
-	tt := ui.NewTester(a.View, 1100, 900)
-	step := func() {
-		for range 8 {
-			tt.Advance(50 * time.Millisecond)
-			tt.Frame()
-		}
-	}
-	step()
-	tt.Type("/skills:")
-	step()
-	if !tt.HasText("/skills:alma-guide") {
-		t.Fatalf("native picker not open: %v", tt.Texts())
-	}
-	for _, text := range tt.Texts() {
-		for _, name := range liteExcludedSkillNames {
-			if strings.Contains(text, "/skills:"+name) {
-				t.Fatalf("excluded rendered %s", text)
+	for _, tc := range []struct {
+		name, key, shot string
+	}{
+		{"home", "", "lite-slash-picker.png"},
+		{"thread", "t1", "lite-slash-picker-thread.png"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("ALMA_LITE", "1")
+			t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "prefs.json"))
+			t.Setenv("ALMA_DATA_DIR", t.TempDir())
+			const modelKey = "fixture:model"
+			model := api.Model{ProviderID: "fixture", ProviderName: "Fixture", ProviderType: "openai", ID: "model", Name: "Fixture model"}
+			cmpModel := api.CmpModel{ProviderID: "fixture", ProviderName: "Fixture", ProviderType: "openai", ID: "model", Name: "Fixture model"}
+			skills := liteSlashFixture()
+			// The old test started an app with no client or available model:
+			// the real composer disables its input in that state. This local
+			// fixture models a ready backend and deliberately stale catalog,
+			// without starting an actual Alma daemon or provider.
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/api/models":
+					_ = json.NewEncoder(w).Encode(map[string]any{"data": []api.CmpModel{cmpModel}})
+				case "/api/skills":
+					_ = json.NewEncoder(w).Encode(map[string]any{"skills": skills})
+				case "/api/threads/t1":
+					_ = json.NewEncoder(w).Encode(api.Thread{ID: "t1", Title: "Hello", Model: modelKey})
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer srv.Close()
+			a, ts := liveApp()
+			defer a.Close()
+			a.nw.scope = &nwScope{}
+			a.models = []api.Model{model}
+			a.modelsLoaded = true
+			a.defaultModel = modelKey
+			ts.data.Model, a.threads[0].Model = modelKey, modelKey
+			if tc.key == "" {
+				a.newChat()
 			}
-		}
-	}
-	if s := a.cmp.slash; s == nil || len(s.items) != 7 {
-		t.Fatalf("native picker expected seven rows: %#v", s)
-	}
-	if dir := os.Getenv("ALMA_LITE_UI_SHOTS"); dir != "" {
-		tt.SetRendering(true)
-		tt.Frame()
-		f, err := os.Create(filepath.Join(dir, "lite-slash-picker.png"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		err = png.Encode(f, tt.Image())
-		closeErr := f.Close()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if closeErr != nil {
-			t.Fatal(closeErr)
-		}
+			a.client = api.NewClient(srv.URL)
+			a.connected = true
+			a.cmpInit()
+			a.cmp.models = []api.CmpModel{cmpModel}
+			a.cmp.modelsSig = a.cmpModelsSig()
+			a.cmp.skillList = skills
+			a.cmp.listsWs = a.cmpSkillsWorkspacePath()
+			a.cmp.listsAt = time.Now()
+			a.cmp.listsBy = map[string]cmpWsSkills{a.cmp.listsWs: {skills: skills, at: a.cmp.listsAt}}
+			posts := make(chan func(), 128)
+			a.post = func(fn func()) { posts <- fn }
+			tt := ui.NewTester(a.View, 1100, 900)
+			step := func() {
+				for range 8 {
+					for {
+						select {
+						case fn := <-posts:
+							fn()
+						default:
+							goto frame
+						}
+					}
+				frame:
+					tt.Advance(50 * time.Millisecond)
+					tt.Frame()
+				}
+			}
+			step()
+			if !a.threadsReady || a.current != tc.key || a.pickModel() != modelKey || tt.HasText("Starting the Alma server…") {
+				t.Fatalf("native composer not ready: current=%q model=%q texts=%v", a.current, a.pickModel(), tt.Texts())
+			}
+			field, ok := tt.Find(cmpFieldName(tc.key == ""))
+			if !ok {
+				t.Fatalf("native composer input missing: %v", tt.Texts())
+			}
+			tt.ClickAt(field.X+field.W/2, field.Y+field.H/2)
+			step()
+			tt.Type("/skills:")
+			step()
+			if got := a.draft[tc.key]; got != "/skills:" {
+				t.Fatalf("focused native composer did not receive input: %q texts=%v", got, tt.Texts())
+			}
+			if !tt.HasText("/skills:alma-guide") {
+				t.Fatalf("native picker not visible: %v", tt.Texts())
+			}
+			for _, text := range tt.Texts() {
+				for _, name := range liteExcludedSkillNames {
+					if strings.Contains(text, "/skills:"+name) {
+						t.Fatalf("excluded rendered %s", text)
+					}
+				}
+				for _, name := range liteOptionalSkillNames {
+					if strings.Contains(text, "/skills:"+name) {
+						t.Fatalf("unselected optional rendered %s", text)
+					}
+				}
+			}
+			s := a.cmp.slash
+			if s == nil || !s.p.open || len(s.items) != 7 {
+				t.Fatalf("native picker expected seven open rows: %#v", s)
+			}
+			var offered []string
+			for _, row := range s.items {
+				offered = append(offered, row.name)
+			}
+			slices.Sort(offered)
+			if !slices.Equal(offered, []string{"alma-guide", "programmatic-tools", "references", "system-info", "todo", "web-fetch", "web-search"}) {
+				t.Fatalf("native offered rows %v", offered)
+			}
+			if dir := os.Getenv("ALMA_LITE_UI_SHOTS"); dir != "" {
+				tt.SetRendering(true)
+				tt.Frame()
+				f, err := os.Create(filepath.Join(dir, tc.shot))
+				if err != nil {
+					t.Fatal(err)
+				}
+				err = png.Encode(f, tt.Image())
+				closeErr := f.Close()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if closeErr != nil {
+					t.Fatal(closeErr)
+				}
+				tt.SetRendering(false)
+			}
+			// The rendered picker is usable, not just present: navigate
+			// to its last row, even when it requires scrolling, and select it.
+			for i := 0; i < len(s.items) && s.sel != len(s.items)-1; i++ {
+				tt.Key(0, ui.KeyDown)
+				step()
+			}
+			if s.sel != len(s.items)-1 || !tt.HasText(s.items[s.sel].label) {
+				t.Fatalf("last skill not reachable: selected %d, %v", s.sel, tt.Texts())
+			}
+			want := "<" + s.items[s.sel].name + "> "
+			tt.Key(0, ui.KeyEnter)
+			step()
+			if got := a.draft[tc.key]; got != want {
+				t.Fatalf("native picker selection = %q, want %q", got, want)
+			}
+		})
 	}
 }
