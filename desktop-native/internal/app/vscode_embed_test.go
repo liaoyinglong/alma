@@ -92,6 +92,17 @@ func TestVSCodeEmbeddedDraft(t *testing.T) {
 		t.Fatal("wrong review inserted")
 	}
 	save("draft-after")
+	// The Review Center can shrink the Webview considerably. The composer
+	// must keep its send controls in the visible pane even for multiline drafts.
+	a.draft[a.current] += strings.Repeat("\nA review line", 12)
+	narrow := ui.NewTester(a.View, 260, 520)
+	narrow.SetRendering(false)
+	for range 6 {
+		narrow.Frame()
+	}
+	if send, ok := narrow.Find("Send message"); !ok || send.X+send.W > 260 || send.Y+send.H > 520 {
+		t.Fatalf("narrow send control: %+v, present %v", send, ok)
+	}
 	if got, ok := tt.Find("Send message"); ok && got.X+got.W > 440 {
 		t.Fatal("send button clipped")
 	}

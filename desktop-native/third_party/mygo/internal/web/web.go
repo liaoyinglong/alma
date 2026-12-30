@@ -31,6 +31,10 @@ var errUnsupported = errors.New("mygo: browsers do not support this")
 
 // Backend is the browser backend.
 type Backend struct {
+	notifyMu      sync.Mutex
+	notifications []func()
+	notifyWake    chan struct{}
+
 	h      platform.AppHandler
 	mainID uint64
 	tasks  chan func()
@@ -58,10 +62,11 @@ type Backend struct {
 // New returns the browser backend.
 func New() *Backend {
 	return &Backend{
-		tasks:  make(chan func()),
-		signal: make(chan struct{}, 1),
-		wake:   make(chan struct{}, 1),
-		quit:   make(chan struct{}),
+		tasks:      make(chan func()),
+		notifyWake: make(chan struct{}, 1),
+		signal:     make(chan struct{}, 1),
+		wake:       make(chan struct{}, 1),
+		quit:       make(chan struct{}),
 	}
 }
 
@@ -120,9 +125,13 @@ func (b *Backend) Run() error {
 			b.h.Terminating()
 			return nil
 		case <-b.signal:
+			b.drainNotifications()
 			b.h.Dispatch()
 		case t := <-b.tasks:
+			b.drainNotifications()
 			t()
+		case <-b.notifyWake:
+			b.drainNotifications()
 		case <-b.wake:
 		}
 	}
@@ -151,9 +160,13 @@ func (b *Backend) Signal() {
 func (b *Backend) Step() {
 	select {
 	case <-b.signal:
+		b.drainNotifications()
 		b.h.Dispatch()
 	case t := <-b.tasks:
+		b.drainNotifications()
 		t()
+	case <-b.notifyWake:
+		b.drainNotifications()
 	case <-b.wake:
 	case <-time.After(50 * time.Millisecond):
 	}
@@ -163,6 +176,35 @@ func (b *Backend) Wake() {
 	select {
 	case b.wake <- struct{}{}:
 	default:
+	}
+}
+
+// Post passive browser notifications without waiting from the JS callback.
+// Focus/blur can fire synchronously within Go's own element.focus()/blur()
+// calls: waiting there would deadlock the main goroutine. Drain on the
+// main event loop before later synchronous keyboard/pointer events.
+func (b *Backend) postNotify(fn func()) {
+	select {
+	case <-b.quit:
+		return
+	default:
+	}
+	b.notifyMu.Lock()
+	b.notifications = append(b.notifications, fn)
+	b.notifyMu.Unlock()
+	select {
+	case b.notifyWake <- struct{}{}:
+	default:
+	}
+}
+
+func (b *Backend) drainNotifications() {
+	b.notifyMu.Lock()
+	q := b.notifications
+	b.notifications = nil
+	b.notifyMu.Unlock()
+	for _, fn := range q {
+		fn()
 	}
 }
 

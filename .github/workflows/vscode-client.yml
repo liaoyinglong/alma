@@ -25,9 +25,9 @@ jobs:
       - uses: pnpm/action-setup@v4
       - name: Unit contracts
         run: node --test apps/vscode/test/core.test.cjs
-      - name: CSP-compatible FontFace Promise settlement
+      - name: CSP and nonblocking browser notification regressions
         working-directory: desktop-native/third_party/mygo
-        run: GOOS=js GOARCH=wasm go test -exec "$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./internal/text -run '^TestRegisterFontSettlesWithoutEval$' -v -count=1
+        run: GOOS=js GOARCH=wasm go test -exec "$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./internal/text ./internal/web -run '^Test(RegisterFontSettlesWithoutEval|PassiveNotificationReturnsBeforeDispatch)$' -v -count=1
       - name: Build native WASM chat renderer
         run: pnpm build:web
       - name: VSIX and isolated extension test dependencies
