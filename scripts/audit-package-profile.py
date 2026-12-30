@@ -18,10 +18,11 @@ def inventory(root):
                 items[rel] = {'bytes': p.stat().st_size, 'sha256': sha}
     return dict(sorted(items.items()))
 
-def archive(root, out):
+def archive(root, out, omit):
     # Same tar layout and gzip settings for both builds. This measures packaged
     # content without CI filesystem times or differently named top directories.
     def normalize(info):
+        if info.name.removeprefix('./') in omit: return None
         info.uid = info.gid = info.mtime = 0
         info.uname = info.gname = ''
         return info
@@ -69,8 +70,14 @@ def main():
         if not (resources/'cli/alma').is_file(): raise SystemExit('Missing shared CLI')
         manifests[profile]=manifest
         (a.out/(profile+'-manifest.json')).write_text(json.dumps(manifest,indent=2)+'\n')
-        summaries[profile]={'files':len(manifest),'file_bytes':sum(x.get('bytes',0) for x in manifest.values()),
-              'tar_gz_bytes':archive(root,a.out/(profile+'.tar.gz')),'skills':len(skillnames)}
+        # mygo puts distributable archives NEXT TO the native Linux executable.
+        # Inventory them, but do not charge the installed payload twice.
+        downloads = {k:v for k,v in manifest.items() if a.product=='desktop' and not a.resources_only
+                     and '/' not in k and k.lower().endswith(('.tar.gz','.tar.xz','.tgz','.zip','.deb','.rpm','.appimage','.blockmap'))}
+        payload={k:v for k,v in manifest.items() if k not in downloads}
+        summaries[profile]={'files':len(payload),'file_bytes':sum(x.get('bytes',0) for x in payload.values()),
+              'tar_gz_bytes':archive(root,a.out/(profile+'.tar.gz'),downloads),'skills':len(skillnames),
+              'separate_distributables':downloads}
     full,lite=manifests['full'],manifests['lite']
     removed=sorted(full.keys()-lite.keys()); added=sorted(lite.keys()-full.keys())
     changed=sorted(k for k in full.keys()&lite.keys() if full[k]!=lite[k])
