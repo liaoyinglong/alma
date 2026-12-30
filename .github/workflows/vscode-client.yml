@@ -26,10 +26,10 @@ jobs:
       - name: Download VS Code and virtual display
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb imagemagick fonts-noto-cjk libgtk-3-0t64 libnss3 libasound2t64
+          sudo apt-get install -y xvfb xdotool imagemagick fonts-noto-cjk libgtk-3-0t64 libnss3 libasound2t64
           mkdir -p "$RUNNER_TEMP/alma-code"
           curl -fL --retry 2 https://update.code.visualstudio.com/latest/linux-x64/stable | tar xzf - -C "$RUNNER_TEMP/alma-code"
-      - name: Actual VS Code Webview and Review Center
+      - name: Actual VS Code Webview and native Comments
         timeout-minutes: 5
         env:
           ALMA_VSCODE_SHOTS: ${{ runner.temp }}/alma-vscode-shots

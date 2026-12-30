@@ -222,11 +222,16 @@ async function run() {
         }
         await chat.tell({ kind: 'testProbe' });
         await until(() => chat.testState?.viewport, 'real sidebar dimensions');
-        for (let i = 0; i < 5 && chat.testState.viewport.width < 350; i++) {
-            await vscode.commands.executeCommand('workbench.action.increaseViewWidth');
-            await chat.tell({ kind: 'testProbe' });
-            await pause(180);
+        // Resize the actual VS Code split in the hosted Xvfb window, not the
+        // DOM or fake screenshot. The Activity Bar is ~48px at this scale.
+        for (const gutter of [51,48,54,45,57]) {
+            const w=chat.testState.viewport.width;
+            if(w>=350)break;
+            const x=w+gutter;
+            await exec('xdotool',['mousemove',String(x),'450','mousedown','1','sleep','0.1','mousemove',String(x+400-w),'450','sleep','0.2','mouseup','1']);
+            await chat.tell({kind:'testProbe'});await pause(250);
         }
+        console.log('Actual webview dimensions',JSON.stringify(chat.testState.viewport));
         assert(chat.testState.viewport.width >= 340 && chat.testState.viewport.width <= 460, 'sidebar width ' + chat.testState.viewport.width);
         assert(chat.testState.viewport.header <= 40, 'slim toolbar actual height ' + chat.testState.viewport.header);
         await chat.open(blankThread.id);
@@ -298,6 +303,14 @@ async function run() {
         await vscode.commands.executeCommand('workbench.action.closePanel');
         await vscode.commands.executeCommand('alma.chat.focus');
         await shot('vscode-review-selected');
+        // Native comments and selected references belong to the original
+        // conversation, not whatever another project/thread is being viewed.
+        await chat.open(blankThread.id);
+        await until(()=>chat.testState?.active===blankThread.id&&chat.testState?.selectedReviews.length===0&&reviews.native.size===0,'other conversation has no review references');
+        await chat.open(thread.id);
+        await until(()=>chat.testState?.active===thread.id&&chat.testState?.selectedReviews.length===1&&chat.testState?.draft==='Existing unsent text'&&reviews.native.has(first.id),'original draft/review restored without duplicate');
+        await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(vscode.Uri.file(path.join(root,'src/App.tsx'))));
+
         assert.equal(requests.filter(r => r[0] === 'WS' && r[1].includes('generate_response')).length, 0, 'review must not send');
         console.log('Alma phase: Git diff');
         await chat.receive({ kind: 'diff', threadId: thread.id, value: 'src/App.tsx' });
