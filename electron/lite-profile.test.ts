@@ -9,11 +9,12 @@ describe('Lite runtime profile', () => {
     it('defaults to Lite and keeps core, user and project skills available', () => {
         vi.stubEnv('ALMA_LITE', undefined);
         expect(liteEnabled()).toBe(true);
-        for (const name of ['voice', 'herdr', 'memory-management', 'personal-agent', 'bots', 'telegram', 'team']) {
+        for (const name of ['voice', 'herdr', 'memory-management', 'personal-agent', 'bots', 'telegram', 'team', 'browser', 'computer-use', 'google-drive', 'image-gen', 'notebook', 'plan-mode', 'relay-setup', 'skill-hub', 'skill-search']) {
             expect(liteBundledSkillAllowed(name, 'bundled')).toBe(false);
             expect(liteBundledSkillAllowed(name, 'project')).toBe(true);
+            expect(liteBundledSkillAllowed(name, 'personal')).toBe(true);
         }
-        for (const name of ['thread-management', 'relay-setup', 'artifact-sidebar', 'send-file', 'web-search']) {
+        for (const name of ['thread-management', 'artifact-sidebar', 'send-file', 'web-search', 'web-fetch', 'references']) {
             expect(liteBundledSkillAllowed(name, 'bundled')).toBe(true);
         }
     });

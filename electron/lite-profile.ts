@@ -9,6 +9,15 @@ export function liteEnabled(): boolean {
 /** Built-in product skills intentionally absent from automatic Lite discovery. User/project skills remain untouched. */
 const excluded = new Set([
     'board',
+    'browser',
+    'computer-use',
+    'google-drive',
+    'image-gen',
+    'notebook',
+    'plan-mode',
+    'relay-setup',
+    'skill-hub',
+    'skill-search',
     'bots',
     'discord',
     'herdr',

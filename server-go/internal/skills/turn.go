@@ -21,6 +21,7 @@ import (
 	"unicode"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 )
 
 const (
@@ -261,7 +262,9 @@ func (s *Service) turn(ctx context.Context, db *sql.DB, req TurnRequest) (TurnRe
 	}
 	isOffered := func(sk *jsonx.Object) bool {
 		id, _ := sk.Val("id").(string)
-		return sk.Val("enabled") == true && !held[id]
+		name, _ := sk.Val("name").(string)
+		source, _ := sk.Val("source").(string)
+		return sk.Val("enabled") == true && !held[id] && liteprofile.BundledSkillAllowed(name, source)
 	}
 
 	var ids []string
@@ -340,6 +343,21 @@ func (s *Service) turn(ctx context.Context, db *sql.DB, req TurnRequest) (TurnRe
 		ids = sl // as stored, duplicates included
 	}
 
+	// Old thread/manual/analysis selections of now-hidden bundled IDs
+	// must not carry stale allowed-tools or appear in prompts.
+	if liteprofile.Enabled() {
+		kept := ids[:0:0]
+		for _, id := range ids {
+			if sk := s.byID[id]; sk != nil {
+				n, _ := sk.Val("name").(string)
+				src, _ := sk.Val("source").(string)
+				if liteprofile.BundledSkillAllowed(n, src) {
+					kept = append(kept, id)
+				}
+			}
+		}
+		ids = kept
+	}
 	if allow != nil {
 		kept := ids[:0:0]
 		for _, id := range ids {

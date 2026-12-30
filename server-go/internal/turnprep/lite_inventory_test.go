@@ -74,11 +74,11 @@ func TestLiteBundledSkillInventory(t *testing.T) {
 		}
 	}
 	slices.Sort(removed)
-	want := []string{"board", "bots", "discord", "herdr", "legion", "memory-management", "personal-agent", "self-management", "self-reflection", "selfie", "team", "telegram", "travel", "voice"}
+	want := []string{"board", "bots", "browser", "computer-use", "discord", "google-drive", "herdr", "image-gen", "legion", "memory-management", "notebook", "personal-agent", "plan-mode", "relay-setup", "self-management", "self-reflection", "selfie", "skill-hub", "skill-search", "team", "telegram", "travel", "voice"}
 	if !slices.Equal(removed, want) {
 		t.Fatalf("unexpected product skill delta: %v want %v", removed, want)
 	}
-	for _, name := range []string{"alma-guide", "references", "send-file", "relay-setup", "file-manager", "thread-management"} {
+	for _, name := range []string{"alma-guide", "references", "send-file", "web-search", "web-fetch", "file-manager", "thread-management"} {
 		if !slices.Contains(lite.Available, name) {
 			t.Fatalf("missing ordinary chat skill %s", name)
 		}

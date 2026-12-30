@@ -68,6 +68,14 @@ Android ── LAN / E2E Relay ───┼── alma-server (Go + Node sidecar
 - [ ] P4 — 按依赖图真正删除已隔离的冗余代码、测试、构建项和依赖。清理文档和多语言入口。保留旧数据兼容或明确迁移/导出方案；不把数据删除当作代码精简。
 - [ ] P5 — 维护可持续性：为 Lite 保留必要范围的构建/测试门槛，按固定上游版本同步。仅在明确请求时发布 Lite 安装包或升级 Relay。
 
+## 后续分阶段精简（按已明确选择）
+
+- 独立 PR：额外九个确认不使用的 bundled Skill，隔离前置去重、自动/always-inject、旧 ID 与 associated allowed-tools。Full 52 → Lite 29；保留同名 personal/project Skill。详见 [明确 Skill 选择和后续 Roadmap](docs/lite-confirmed-skills.md)。
+- 独立 PR：停用 Alma Browser/ChromeRelay automation 和 Browser Extension，以及内置 Computer Use 自动 helper/注册、UI 与产品路由。保留通用 WebFetch/WebSearch、正常文件/artifact 手动预览、Remote screen、Android/Relay 和外部 MCP Client。
+- 独立 PR：精简真实模型工具定义（不是只精简 Skill）。默认小核心、保留工具按需发现，显式仍支持的工具可选择。测量 Plain Chat、Auto、All/core、无 MCP 和合成 MCP 的实际 schema 名称/数量/序列化字符；ACP 不替代 Agent 自己的工具，核实 ACP MCP 交接和代理事件。工具与系统 Prompt 稳定前缀优先。
+- 复跑核心回归、差异审计后才按依赖图删除已确认冗余代码/依赖/打包入口，严禁把数据删除作为精简。
+- 最终收敛 Lite CI/build、兼容边界与上游同步策略；不自动发版。
+
 ## 验收
 
 ### Desktop 与 Agent

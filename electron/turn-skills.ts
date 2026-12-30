@@ -11,6 +11,7 @@
 import { mergeAutoSelection } from './autoSelectionOrder';
 import { channelMappingService } from './channels/channel-mapping';
 import { databaseService } from './database-sqlite';
+import { liteEnabled, liteBundledSkillAllowed } from './lite-profile';
 import { skillsManager, type Skill } from './skills/skillsManager';
 import { skillsChosenOff } from './turn-skill-gate';
 
@@ -162,6 +163,7 @@ function otherSkillsText(req: TurnSkillsRequest, ids: readonly string[]): string
 
 /** This process's own reading (the fallback). */
 export function turnSkills(req: TurnSkillsRequest): TurnSkills {
+    if (liteEnabled()) req = { ...req, enabledSkills: req.enabledSkills.filter(s => liteBundledSkillAllowed(s.name, s.source)) };
     const { enabledSkills } = req;
     let ids: string[] = [];
     const eagerIds = new Set<string>();
@@ -207,6 +209,15 @@ export function turnSkills(req: TurnSkillsRequest): TurnSkills {
         ids = [...(req.threadSkillIds as string[])];
     }
 
+    // Drop stale bundled IDs from a previous Full session before their
+    // allowed-tools are calculated; leave user-owned entries untouched.
+    if (liteEnabled()) {
+        ids = ids.filter(id => {
+            const sk = skillsManager.getSkillById(id);
+            return sk && liteBundledSkillAllowed(sk.name, sk.source);
+        });
+    }
+
     // Project boundary: explicitly-selected skills outside the allow-list
     // are dropped too (thread-level selections predate the boundary).
     const allow = req.allow;
@@ -221,7 +232,7 @@ export function turnSkills(req: TurnSkillsRequest): TurnSkills {
     // ones included: image-gen is always-inject, so "Generate an SVG of a
     // pelican" with every skill cleared still listed it (Discord: Lifesign).
     const off = !req.auto && skillsChosenOff(req.threadSkillIds, req.defaultSkillSelection);
-    const alwaysInjectSkills = off ? [] : skillsManager.getAlwaysInjectSkills();
+    const alwaysInjectSkills = off ? [] : skillsManager.getAlwaysInjectSkills().filter(s => liteBundledSkillAllowed(s.name, s.source));
     for (const skill of alwaysInjectSkills) {
         eagerIds.add(skill.id);
         if (!ids.includes(skill.id)) ids.push(skill.id);
