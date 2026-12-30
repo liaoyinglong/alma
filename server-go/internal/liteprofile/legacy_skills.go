@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -14,8 +15,8 @@ import (
 var (
 	//go:embed legacy-bundled-skill-sha256.json
 	legacyJSON []byte
-	legacySHA  = func() map[string]string {
-		out := map[string]string{}
+	legacySHA  = func() map[string][]string {
+		out := map[string][]string{}
 		if err := json.Unmarshal(legacyJSON, &out); err != nil {
 			panic(err)
 		}
@@ -39,7 +40,7 @@ func LegacySkillDigest(body string) string {
 
 func LegacyBundledSkillCopy(name, digest string) bool {
 	want := legacySHA[strings.ToLower(strings.TrimSpace(name))]
-	return Enabled() && want != "" && want == digest
+	return Enabled() && digest != "" && slices.Contains(want, digest)
 }
 
 func SkillOptional(name, source string) bool {

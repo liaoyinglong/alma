@@ -21,7 +21,9 @@ agent copies or performs the old destructive personal-copy migration; a
 retained enabled skill may still be intentionally exported in Settings.
 Unchanged legacy duplicates in Alma's personal directory are hidden without
 deleting them, with generated body fingerprints covering the physically
-omitted bundled files. A customized/user-created copy (including a deliberate
+omitted bundled files. Each skill keeps its historical fingerprints across
+upstream updates, so an unchanged old export cannot become discoverable
+merely because the upstream source changed. A customized/user-created copy (including a deliberate
 own-copy marker) and unrelated project skills are not suppressed merely for
 having the same name. Modifying a managed export while leaving its ownership
 marker means it is still managed; make an independent copy or remove the

@@ -6580,6 +6580,11 @@
             "groupByWorkspace": "Группировать по воркспейсу",
             "groupByStatus": "Группировать по статусу",
             "wsStyle": "Вид воркспейсов",
+            "filter": "Фильтр",
+            "unreadOnly": "Только непрочитанные",
+            "groupAndSort": "Группировка и сортировка",
+            "manageWorkspace": "Управление: {{name}}",
+            "wsStyleFilter": "Значок фильтра",
             "wsStyleChips": "Плашки",
             "wsStyleCards": "Карточки",
             "wsStyleDeck": "Колода",
@@ -7573,7 +7578,14 @@
             "metricShort": "Целевая метрика",
             "metricDesc": "Необязательная метрика и целевое значение",
             "frozenShort": "Замороженные пути",
-            "frozenDesc": "Файлы, защищённые от правок агента"
+            "frozenDesc": "Файлы, защищённые от правок агента",
+            "mode": "Verification",
+            "modeAuto": "AI Auto",
+            "modeCustom": "Custom",
+            "autoDesc": "AI automatically chooses and dry-runs the right check for each task",
+            "probeBtn": "Preview & test",
+            "autoBadge": "AI Auto",
+            "goalPh": "Optional: describe in plain language what counts as passing"
         },
         "autopilot": {
             "enable": "Автопилот (итерации до прохождения проверки)",
@@ -7942,7 +7954,7 @@
         },
         "obj": {
             "remove": "Убрать",
-            "add": "Добавьте команду, напр. go test ./..."
+            "add": "Describe what counts as done, e.g. all unit tests pass and build succeeds"
         },
         "signoff": "Ревьюер подписывает",
         "filter": {

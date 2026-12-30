@@ -1,42 +1,123 @@
 {
-  "alchemy": "dc0b601ef2225514558311c7e534315627d4669ba04bae873968758a5a98c153",
-  "artifact-sidebar": "9eea58996062aa589eec1f118ec7c4c1814cfd8fe948e96c3f5dfd68b3d1322e",
-  "board": "abefe7d7ffbbf38e1c90d7c35ea18128b06f8a165460f369b8add06cf07c8b54",
-  "bots": "aa14daa77377454c54a99bbc37dcacd112bac04cbfa1821e1cfae003b8976f6c",
-  "browser": "94fb2877fb24e948c5eab54461795919c0a5281127d0714e0a64d636bfe481ed",
-  "computer-use": "0aa37ae88cdb72248d9e16a84f02ff6ebe63ba16701558bc4f2be85a30305f42",
-  "daily-report": "eacfadeda701a8b7da7efbbc1bb66c07eefd2633c3216e92f816c7a29e590064",
-  "discord": "3dbe6734c756e28d771a5dad2b36b0a2a2894c613a171af9019c809292d027f9",
-  "file-manager": "cd76b8527f27f55665b403288f3c87ac4d2310da16bcd653abd24c23d4819fe0",
-  "google-drive": "2e6a30e1464a54c43d09b754ef72cbd23baa845ad6de8f75b2466cbde21f9a01",
-  "herdr": "dcdda72da9ea12db09e9c88fbd757acf4f53e1978a09ad702332dd3313b127a5",
-  "image-gen": "e6fe68a57a108e192998804163e19ae0eb5bf4296c6d50859c5ecc3f58b17113",
-  "lead": "8a28c85ac15aac776503c51494e913125b975875fb4a50221c73a4f26ef8fb22",
-  "legion": "86353dffa657f307569799cf852dcb339d7001fd68b5f90e43a1130ca5ed659b",
-  "memory-management": "0674d21a147bc07c6546174554eea0414fb9c977e86acca37e831caf6ea2a9b2",
-  "music-gen": "b10f568a0f23ad3145e0c16da7a43362532f34fadf56a7554ac90c4cd9c0e975",
-  "music-listener": "78951a7c834ee91dfa927323bf930253a00ff82abccf2b903f607da3bb9160bf",
-  "notebook": "cf1644e6352f871cc70a801c94a67aa057ee57641ff7465037a657eb9536e90a",
-  "personal-agent": "a599aa717a447581f244d473c8e8daa0d8216b9fb518d06485937b44e87be566",
-  "plan-mode": "d33f67404b819205d23a93847529389f9a798d0274ee90847f6b0c0eccea7684",
-  "plan-weave": "61ad04ac5536fc2f23ca9d86f8a4a304b23083ac71d8b7e12b5f3e5b4a986f4f",
-  "plugin-creator": "606dfb9f9c40e10f4ff6b775f23f04652dc1e2903920d12bc7008b20099c750d",
-  "poppy": "ba7b81806c44f59ab002676a0c6c5d51db99ebc40358a3efbfd9d67f54a2d7b5",
-  "reactions": "3759764af9a71e68b8c524ffac357cf8a04533d47d133bc92a8e08bc1adf44f1",
-  "relay-setup": "1f9edafde3406ab10fe7cb1e73401c5bc16a5030e8b562aa3a513cb2e7c33cc1",
-  "self-management": "01cd8672fd679de0f47b9b616c4e6791941279916ec337486bebed4a8edc9293",
-  "self-reflection": "ec33529d6a21aa48a22d6f53c33d1c3b7bfd693606cebf9206ba3fa296c5f14b",
-  "selfie": "314ae76baf9a948d948ad6434d6bfc795f4e6af256d46e927828635e95da93ec",
-  "send-file": "79a4608ba0eca00e890499ad543ee629a36723eb4062786a925ed838b81b456c",
-  "skill-hub": "1dc2e1fede8f2904dce5ae8231588f6479f08f0ad6a0a27081c67d3fcc6e4b6b",
-  "skill-search": "afebe8d0347ff6508e89dc3fdcdd944642a48b46fcc2bafe875392ea9d314e4a",
-  "team": "8cc136d2da8b75c6ce70f52c6516865f957cabb19b1905be192af1072ea65ca3",
-  "telegram": "844558f2f9124d07ae0227fa9b8f20abb9da4d57984198cdf26c75abbe1f2d74",
-  "theme-creator": "40b04cb0a6f26fa58ed884f85abcd43520d3d48dd6bac1939105d926be508f4f",
-  "thread-management": "adfa441768f69b1ac7d62149d4a0dbdd3e0d44b681222929401fbd468d721ef4",
-  "travel": "f47e6ce06c3438943af6f0fb9dedb20f7f86e350b0514226539e81895821da6b",
-  "twitter-cli": "451f13ccb1cff879b94856cb8bd4ca2cb0096732b60f150280885f36276adacc",
-  "twitter-media": "da5bfe411a16029a318b15760c0ffc571ae52b37ce79b7f8d517c6f02c85357f",
-  "voice": "ff790458256a931e0b464519d15dc960df402eb6d8aa515b6d39de2bd764f635",
-  "xiaohongshu-cli": "2934db325871ac95367d3a83949371f08e278cd4f5fdfa79f10912bb1765712f"
+  "alchemy": [
+    "dc0b601ef2225514558311c7e534315627d4669ba04bae873968758a5a98c153"
+  ],
+  "artifact-sidebar": [
+    "9eea58996062aa589eec1f118ec7c4c1814cfd8fe948e96c3f5dfd68b3d1322e"
+  ],
+  "board": [
+    "abefe7d7ffbbf38e1c90d7c35ea18128b06f8a165460f369b8add06cf07c8b54",
+    "b3693060f916d8e468e086aba7405a697fe0d3fdc6864c7e481c44a523cd037f"
+  ],
+  "bots": [
+    "aa14daa77377454c54a99bbc37dcacd112bac04cbfa1821e1cfae003b8976f6c"
+  ],
+  "browser": [
+    "94fb2877fb24e948c5eab54461795919c0a5281127d0714e0a64d636bfe481ed"
+  ],
+  "computer-use": [
+    "0aa37ae88cdb72248d9e16a84f02ff6ebe63ba16701558bc4f2be85a30305f42"
+  ],
+  "daily-report": [
+    "eacfadeda701a8b7da7efbbc1bb66c07eefd2633c3216e92f816c7a29e590064"
+  ],
+  "discord": [
+    "3dbe6734c756e28d771a5dad2b36b0a2a2894c613a171af9019c809292d027f9"
+  ],
+  "file-manager": [
+    "cd76b8527f27f55665b403288f3c87ac4d2310da16bcd653abd24c23d4819fe0"
+  ],
+  "google-drive": [
+    "2e6a30e1464a54c43d09b754ef72cbd23baa845ad6de8f75b2466cbde21f9a01"
+  ],
+  "herdr": [
+    "dcdda72da9ea12db09e9c88fbd757acf4f53e1978a09ad702332dd3313b127a5"
+  ],
+  "image-gen": [
+    "e6fe68a57a108e192998804163e19ae0eb5bf4296c6d50859c5ecc3f58b17113"
+  ],
+  "lead": [
+    "8a28c85ac15aac776503c51494e913125b975875fb4a50221c73a4f26ef8fb22"
+  ],
+  "legion": [
+    "86353dffa657f307569799cf852dcb339d7001fd68b5f90e43a1130ca5ed659b"
+  ],
+  "memory-management": [
+    "0674d21a147bc07c6546174554eea0414fb9c977e86acca37e831caf6ea2a9b2"
+  ],
+  "music-gen": [
+    "b10f568a0f23ad3145e0c16da7a43362532f34fadf56a7554ac90c4cd9c0e975"
+  ],
+  "music-listener": [
+    "78951a7c834ee91dfa927323bf930253a00ff82abccf2b903f607da3bb9160bf"
+  ],
+  "notebook": [
+    "cf1644e6352f871cc70a801c94a67aa057ee57641ff7465037a657eb9536e90a"
+  ],
+  "personal-agent": [
+    "a599aa717a447581f244d473c8e8daa0d8216b9fb518d06485937b44e87be566"
+  ],
+  "plan-mode": [
+    "d33f67404b819205d23a93847529389f9a798d0274ee90847f6b0c0eccea7684"
+  ],
+  "plan-weave": [
+    "61ad04ac5536fc2f23ca9d86f8a4a304b23083ac71d8b7e12b5f3e5b4a986f4f"
+  ],
+  "plugin-creator": [
+    "606dfb9f9c40e10f4ff6b775f23f04652dc1e2903920d12bc7008b20099c750d"
+  ],
+  "poppy": [
+    "ba7b81806c44f59ab002676a0c6c5d51db99ebc40358a3efbfd9d67f54a2d7b5"
+  ],
+  "reactions": [
+    "3759764af9a71e68b8c524ffac357cf8a04533d47d133bc92a8e08bc1adf44f1"
+  ],
+  "relay-setup": [
+    "1f9edafde3406ab10fe7cb1e73401c5bc16a5030e8b562aa3a513cb2e7c33cc1"
+  ],
+  "self-management": [
+    "01cd8672fd679de0f47b9b616c4e6791941279916ec337486bebed4a8edc9293"
+  ],
+  "self-reflection": [
+    "ec33529d6a21aa48a22d6f53c33d1c3b7bfd693606cebf9206ba3fa296c5f14b"
+  ],
+  "selfie": [
+    "314ae76baf9a948d948ad6434d6bfc795f4e6af256d46e927828635e95da93ec"
+  ],
+  "send-file": [
+    "79a4608ba0eca00e890499ad543ee629a36723eb4062786a925ed838b81b456c"
+  ],
+  "skill-hub": [
+    "1dc2e1fede8f2904dce5ae8231588f6479f08f0ad6a0a27081c67d3fcc6e4b6b"
+  ],
+  "skill-search": [
+    "afebe8d0347ff6508e89dc3fdcdd944642a48b46fcc2bafe875392ea9d314e4a"
+  ],
+  "team": [
+    "8cc136d2da8b75c6ce70f52c6516865f957cabb19b1905be192af1072ea65ca3"
+  ],
+  "telegram": [
+    "844558f2f9124d07ae0227fa9b8f20abb9da4d57984198cdf26c75abbe1f2d74"
+  ],
+  "theme-creator": [
+    "40b04cb0a6f26fa58ed884f85abcd43520d3d48dd6bac1939105d926be508f4f"
+  ],
+  "thread-management": [
+    "adfa441768f69b1ac7d62149d4a0dbdd3e0d44b681222929401fbd468d721ef4"
+  ],
+  "travel": [
+    "f47e6ce06c3438943af6f0fb9dedb20f7f86e350b0514226539e81895821da6b"
+  ],
+  "twitter-cli": [
+    "451f13ccb1cff879b94856cb8bd4ca2cb0096732b60f150280885f36276adacc"
+  ],
+  "twitter-media": [
+    "da5bfe411a16029a318b15760c0ffc571ae52b37ce79b7f8d517c6f02c85357f"
+  ],
+  "voice": [
+    "ff790458256a931e0b464519d15dc960df402eb6d8aa515b6d39de2bd764f635"
+  ],
+  "xiaohongshu-cli": [
+    "2934db325871ac95367d3a83949371f08e278cd4f5fdfa79f10912bb1765712f"
+  ]
 }

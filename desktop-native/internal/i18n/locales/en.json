@@ -6529,6 +6529,11 @@
             "groupByWorkspace": "Group by workspace",
             "groupByStatus": "Group by status",
             "wsStyle": "Workspace style",
+            "filter": "Filter",
+            "unreadOnly": "Unread only",
+            "groupAndSort": "Group and sort",
+            "manageWorkspace": "Manage {{name}}",
+            "wsStyleFilter": "Filter icon",
             "wsStyleChips": "Chips",
             "wsStyleCards": "Cards",
             "wsStyleDeck": "Deck",
@@ -7488,18 +7493,25 @@
             "targetVal": "Target",
             "frozen": "Frozen paths (immutable)",
             "sectionTitle": "Verification & Autopilot",
-            "groupTitle": "Deterministic verification",
+            "groupTitle": "Auto verification",
             "commandDesc": "Executed directly by the host to judge each attempt",
             "metricShort": "Target metric",
             "metricDesc": "Optional benchmark metric and goal",
             "frozenShort": "Frozen paths",
-            "frozenDesc": "Files agents must not edit"
+            "frozenDesc": "Files agents must not edit",
+            "mode": "Verification",
+            "modeAuto": "AI Auto",
+            "modeCustom": "Custom",
+            "autoDesc": "AI automatically chooses and dry-runs the right check for each task",
+            "probeBtn": "Preview & test",
+            "autoBadge": "AI Auto",
+            "goalPh": "Optional: describe in plain language what counts as passing"
         },
         "autopilot": {
             "enable": "Autopilot (iterate until verified)",
             "keepOrRevert": "Keep improvements, undo regressions",
-            "reviewGate": "Zero-context review gate",
-            "tracks": "Parallel tracks",
+            "reviewGate": "Independent code review",
+            "tracks": "Parallel branches",
             "groupTitle": "Autopilot policy",
             "enableShort": "Autopilot",
             "enableDesc": "Iterate unattended until verification passes",
@@ -7509,8 +7521,8 @@
         },
         "runs": {
             "emptyTitle": "No Autopilot runs yet",
-            "emptyDesc": "Attach a verification command to the board or a card to run unattended keep-or-revert iterations.",
-            "configure": "Configure verification",
+            "emptyDesc": "Start Autopilot on any card — AI will automatically choose and verify the right check for your project.",
+            "configure": "Autopilot settings",
             "attempts": "attempts",
             "kept": "kept",
             "undone": "undone",
@@ -7858,7 +7870,7 @@
         },
         "obj": {
             "remove": "Remove",
-            "add": "Add a command, e.g. go test ./..."
+            "add": "Describe what counts as done, e.g. all unit tests pass and build succeeds"
         },
         "signoff": "The reviewer signs off",
         "filter": {

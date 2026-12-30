@@ -14,12 +14,20 @@ export function liteEnabled(): boolean {
 const excluded = new Set(excludedSkills);
 export const ALMA_MANAGED_SKILL_MARKER = '<!-- alma-managed-skill: Alma keeps this file up to date. Edit a copy under another name to keep your changes. -->';
 
+const legacyHashesByName = legacyBundledHashes as Record<string,string[]>;
+
+/** Known historical fingerprints, not a skill-name denylist for user copies. */
+export function liteLegacyBundledSkillDigest(name: string, digest: string): boolean {
+    if (!liteEnabled() || !digest) return false;
+    return legacyHashesByName[name.trim().toLowerCase()]?.includes(digest) ?? false;
+}
+
 export function liteLegacyBundledSkillCopy(name: string, body: string): boolean {
     if (!liteEnabled()) return false;
-    const expected = (legacyBundledHashes as Record<string,string>)[name.trim().toLowerCase()];
+    const expected = legacyHashesByName[name.trim().toLowerCase()];
     if (!expected) return false;
     const normalized = body.replace(/\r\n/g,'\n').trim().replace(/^always-inject:[^\n]*\n?/m,'').trim();
-    return createHash('sha256').update(normalized,'utf8').digest('hex') === expected;
+    return expected.includes(createHash('sha256').update(normalized,'utf8').digest('hex'));
 }
 export function liteSkillOptional(name:string,source:string):boolean {
     return source==='bundled' && optionalSkills.includes(name.trim().toLowerCase());

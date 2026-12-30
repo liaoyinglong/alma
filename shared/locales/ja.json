@@ -6491,6 +6491,11 @@
             "groupByWorkspace": "ワークスペースでまとめる",
             "groupByStatus": "状態でまとめる",
             "wsStyle": "ワークスペースの表示",
+            "filter": "フィルター",
+            "unreadOnly": "未読のみ",
+            "groupAndSort": "グループと並べ替え",
+            "manageWorkspace": "{{name}} を管理",
+            "wsStyleFilter": "フィルターアイコン",
             "wsStyleChips": "チップ",
             "wsStyleCards": "カード",
             "wsStyleDeck": "デッキ",
@@ -7446,7 +7451,14 @@
             "metricShort": "目標指標",
             "metricDesc": "任意のベンチマーク指標と目標値",
             "frozenShort": "凍結パス",
-            "frozenDesc": "エージェントが編集できないファイル"
+            "frozenDesc": "エージェントが編集できないファイル",
+            "mode": "Verification",
+            "modeAuto": "AI Auto",
+            "modeCustom": "Custom",
+            "autoDesc": "AI automatically chooses and dry-runs the right check for each task",
+            "probeBtn": "Preview & test",
+            "autoBadge": "AI Auto",
+            "goalPh": "Optional: describe in plain language what counts as passing"
         },
         "autopilot": {
             "enable": "オートパイロット（検証通過まで反復）",
@@ -7811,7 +7823,7 @@
         },
         "obj": {
             "remove": "削除",
-            "add": "コマンドを追加（例：go test ./...）"
+            "add": "Describe what counts as done, e.g. all unit tests pass and build succeeds"
         },
         "signoff": "レビュアーの承認",
         "filter": {

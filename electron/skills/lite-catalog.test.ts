@@ -14,7 +14,7 @@ vi.mock('../tools/utils', () => ({ getWorkspaceHostId: () => undefined }));
 vi.mock('../skills/manualSkills', () => ({ userNamedSkill: () => false }));
 vi.mock('../tools/nativeTool', () => ({ tagNativeTool: () => {} }));
 
-const { ALMA_MANAGED_SKILL_MARKER } = await import('../lite-profile');
+const { ALMA_MANAGED_SKILL_MARKER, liteLegacyBundledSkillDigest, liteLegacyBundledSkillCopy } = await import('../lite-profile');
 const { skillsManager, compactSkillPath } = await import('./skillsManager');
 const { skillTool } = await import('../tools/skill');
 const runSkill = (skill: string) => (skillTool as unknown as { execute: (a: { skill: string }, b: unknown) => Promise<string> }).execute({ skill }, { toolCallId: 'fixture', messages: [] });
@@ -62,15 +62,23 @@ describe('Lite bundled skill catalog and execution', () => {
         put(oldLead,`---\nname: lead\ndescription: old managed export\n---\n${ALMA_MANAGED_SKILL_MARKER}\nLEAD FIXTURE\n`);
         put(oldMemory,`---\nname: memory-management\ndescription: old managed export\n---\n${ALMA_MANAGED_SKILL_MARKER}\nMEMORY FIXTURE\n`);
         const voice=fullBundled.find(s=>s.name==='voice')!;
+        const board=fullBundled.find(s=>s.name==='board')!;
+        const legacyBoard=path.join(home,'.config','alma','skills','board','SKILL.md');
+        const priorBoardHash='abefe7d7ffbbf38e1c90d7c35ea18128b06f8a165460f369b8add06cf07c8b54';
+        expect(liteLegacyBundledSkillDigest('board',priorBoardHash)).toBe(true);
+        expect(liteLegacyBundledSkillCopy('board',board.fullContent)).toBe(true);
+        expect(liteLegacyBundledSkillCopy('board',board.fullContent+'\ncustom edit')).toBe(false);
+        expect(liteLegacyBundledSkillDigest('voice',priorBoardHash)).toBe(false);
         put(legacyVoice,voice.fullContent);
+        put(legacyBoard,board.fullContent);
         put(independent,'---\nname: reactions\ndescription: my own independent skill\n---\nUSER REACTIONS\n');
         await skillsManager.goSkillsEnv(); // old migration must not delete
         const imported=await skillsManager.refresh();
-        expect(imported.some(s=>['lead','memory-management','voice'].includes(s.name))).toBe(false);
+        expect(imported.some(s=>['lead','memory-management','voice','board'].includes(s.name))).toBe(false);
         expect(await runSkill('lead')).toContain('not found');
         expect(await runSkill('voice')).toContain('not found');
         expect(await runSkill('reactions')).toContain('USER REACTIONS');
-        for(const file of [oldLead,oldMemory,legacyVoice,independent]) expect(fs.existsSync(file)).toBe(true);
+        for(const file of [oldLead,oldMemory,legacyVoice,legacyBoard,independent]) expect(fs.existsSync(file)).toBe(true);
         const defaults = skillsManager.getEnabledSkills().filter(s => s.source === 'bundled').map(s => s.name).sort();
         expect(defaults).toEqual(['alma-guide','programmatic-tools','references','system-info','todo','web-fetch','web-search']);
         const optional = lite.find(s => s.name === 'scheduler')!;

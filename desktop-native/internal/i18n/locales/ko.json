@@ -6529,6 +6529,11 @@
             "groupByWorkspace": "워크스페이스별로 묶기",
             "groupByStatus": "상태별로 묶기",
             "wsStyle": "워크스페이스 스타일",
+            "filter": "필터",
+            "unreadOnly": "읽지 않은 항목만",
+            "groupAndSort": "그룹 및 정렬",
+            "manageWorkspace": "{{name}} 관리",
+            "wsStyleFilter": "필터 아이콘",
             "wsStyleChips": "칩",
             "wsStyleCards": "카드",
             "wsStyleDeck": "덱",
@@ -7493,7 +7498,14 @@
             "metricShort": "목표 지표",
             "metricDesc": "선택적 벤치마크 지표와 목표값",
             "frozenShort": "동결 경로",
-            "frozenDesc": "에이전트가 수정할 수 없는 파일"
+            "frozenDesc": "에이전트가 수정할 수 없는 파일",
+            "mode": "Verification",
+            "modeAuto": "AI Auto",
+            "modeCustom": "Custom",
+            "autoDesc": "AI automatically chooses and dry-runs the right check for each task",
+            "probeBtn": "Preview & test",
+            "autoBadge": "AI Auto",
+            "goalPh": "Optional: describe in plain language what counts as passing"
         },
         "autopilot": {
             "enable": "오토파일럿 (검증 통과까지 반복)",
@@ -7858,7 +7870,7 @@
         },
         "obj": {
             "remove": "제거",
-            "add": "명령 추가, 예: go test ./..."
+            "add": "Describe what counts as done, e.g. all unit tests pass and build succeeds"
         },
         "signoff": "리뷰어가 승인",
         "filter": {

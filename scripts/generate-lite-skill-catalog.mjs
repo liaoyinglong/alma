@@ -15,14 +15,18 @@ const savedPath=path.join(profile,'legacy-bundled-skill-sha256.json');
 const saved=fs.existsSync(savedPath)?JSON.parse(fs.readFileSync(savedPath,'utf8')):{};
 const fingerprints=Object.fromEntries(excluded.map(name=>{
     const source=path.join(root,'electron','skills','bundled',name,'SKILL.md');
-    // Preserve the recorded legacy fingerprint after the corresponding source
-    // is physically removed in a later Lite cleanup.
-    if(!fs.existsSync(source)){
-        if(!/^[a-f0-9]{64}$/.test(saved[name]??'')) throw new Error('Missing historical fingerprint: '+name);
-        return [name,saved[name]];
+    // An upstream update must not erase the fingerprint of an older Alma
+    // copy. Migrate the previous scalar format and retain the exact historical
+    // digests, even after the corresponding bundled source is omitted.
+    const previous=Array.isArray(saved[name])?saved[name]:saved[name]?[saved[name]]:[];
+    if(previous.some(hash=>typeof hash!=='string'||!/^[a-f0-9]{64}$/.test(hash))) throw new Error('Invalid historical fingerprint: '+name);
+    const hashes=new Set(previous);
+    if(fs.existsSync(source)){
+        const body=fs.readFileSync(source,'utf8');
+        hashes.add(createHash('sha256').update(normalize(body),'utf8').digest('hex'));
     }
-    const body=fs.readFileSync(source,'utf8');
-    return [name,createHash('sha256').update(normalize(body),'utf8').digest('hex')];
+    if(!hashes.size) throw new Error('Missing historical fingerprint: '+name);
+    return [name,[...hashes].sort()];
 }));
 const goArray=xs=>xs.map(x=>'\t'+JSON.stringify(x)+',').join('\n');
 const outputs=[

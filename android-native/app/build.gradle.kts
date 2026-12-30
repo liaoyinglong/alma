@@ -40,8 +40,8 @@ android {
         minSdk = 28
         targetSdk = 36
         // Kept in step with the iOS app's MARKETING_VERSION.
-        versionCode = 783
-        versionName = "11.28"
+        versionCode = 787
+        versionName = "11.32"
 
         // Same build profile default as desktop and Go. No new preference or app identity.
         val lite = System.getenv("ALMA_LITE") != "0"

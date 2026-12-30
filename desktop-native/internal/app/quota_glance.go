@@ -473,11 +473,12 @@ func quotaBrand(q *api.QuotaAccount) *ui.SVG {
 // ---- the foot ----
 
 const (
-	quotaMarkBox = 12
-	quotaMarkGap = 3.5
-	quotaMarkFig = 5 // between two figures of one account
-	quotaMarkSep = 8
-	quotaMarkPad = 5.6875
+	quotaMarkBox  = 12
+	quotaMarkGap  = 3.5
+	quotaMarkFig  = 5 // between two figures of one account
+	quotaMarkSep  = 8
+	quotaMarkPad  = 5.6875
+	quotaCompactW = quotaMarkBox + 2*quotaMarkPad
 )
 
 // quotaShown is an account in the foot with its figures.
@@ -494,6 +495,7 @@ func quotaFit(marks []quotaShown, room float32, wide func(text string) float32) 
 	if len(marks) > quotaMarkMax {
 		marks = marks[:quotaMarkMax]
 	}
+	marks = slices.Clone(marks) // what is left out here is asked for again
 	for len(marks) > 0 {
 		need := float32(len(marks)-1) * quotaMarkSep
 		last := len(marks) - 1
@@ -518,6 +520,43 @@ func quotaFit(marks []quotaShown, room float32, wide func(text string) float32) 
 	return marks
 }
 
+// listed is the chosen accounts with their figures.
+func (g *quotaGlance) listed(list []*api.QuotaAccount) []quotaShown {
+	var marks []quotaShown
+	for _, q := range quotaChosen(list, g.pinned(), g.windows()) {
+		wins := g.windows()[q.ID]
+		if figs := quotaFigures(q, wins); len(figs) > 0 {
+			marks = append(marks, quotaShown{q, figs, len(wins) > 0})
+		}
+	}
+	return marks
+}
+
+func quotaWide(c *ui.Context) func(text string) float32 {
+	return func(text string) float32 {
+		tw, _ := c.MeasureText(0, ui.Span{Text: text, Size: 11, Weight: 500})
+		return tw + 1
+	}
+}
+
+// quotaRoomFor ranks the quota affordance for footHostYield: no button
+// (0), the compact refresh entrance (1), or real figures (one plus their
+// number). The new upstream host label may give way to the empty entrance
+// just as it gives way to the reported figures; don't hide Refresh again.
+func (a *App) quotaRoomFor(c *ui.Context, f *quotaFrom, room float32) int {
+	if f == nil || f.off {
+		return 0
+	}
+	if room < quotaCompactW {
+		return 0
+	}
+	n := 1
+	for _, m := range quotaFit(a.sb.quota.listed(quotaOrder(f.accounts)), room-2*quotaMarkPad, quotaWide(c)) {
+		n += len(m.figs)
+	}
+	return n
+}
+
 // quotaMarks draws as many of the chosen accounts as fit in a foot w wide
 // with taken of it in use.
 func (a *App) quotaMarks(c *ui.Context, p *theme.Palette, f *quotaFrom, w, taken float32) {
@@ -527,18 +566,8 @@ func (a *App) quotaMarks(c *ui.Context, p *theme.Palette, f *quotaFrom, w, taken
 		return
 	}
 	list := quotaOrder(f.accounts)
-	var marks []quotaShown
-	for _, q := range quotaChosen(list, g.pinned(), g.windows()) {
-		wins := g.windows()[q.ID]
-		if figs := quotaFigures(q, wins); len(figs) > 0 {
-			marks = append(marks, quotaShown{q, figs, len(wins) > 0})
-		}
-	}
-	allMarks := slices.Clone(marks)
-	marks = quotaFit(marks, w-taken-2*quotaMarkPad, func(text string) float32 {
-		tw, _ := c.MeasureText(0, ui.Span{Text: text, Size: 11, Weight: 500})
-		return tw + 1
-	})
+	allMarks := g.listed(list)
+	marks := quotaFit(allMarks, w-taken-2*quotaMarkPad, quotaWide(c))
 	var tips []string
 	now := time.Now()
 	// When only the compact entrance fits, its hover still reports the
@@ -560,7 +589,7 @@ func (a *App) quotaMarks(c *ui.Context, p *theme.Palette, f *quotaFrom, w, taken
 		// First-time discovery (especially a fresh Codex home) may have
 		// no figures until Refresh is requested. Keep an accessible icon
 		// rather than stranding the refresh inside an unreachable card.
-		if w-taken < quotaMarkBox+2*quotaMarkPad && !g.open {
+		if w-taken < quotaCompactW && !g.open {
 			return
 		}
 	}

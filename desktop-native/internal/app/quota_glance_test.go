@@ -403,7 +403,7 @@ func TestQuotaGlance(t *testing.T) {
 	frames(10)
 
 	// A narrow sidebar has what fits, whole.
-	a.sb.width = 150
+	a.sb.width = 200
 	frames(10)
 	n := 0
 	for _, s := range []string{"24%", "62%", "96%"} {
@@ -420,9 +420,9 @@ func TestQuotaGlance(t *testing.T) {
 	a.sb.width = 260
 	frames(10)
 
-	// The agents' side has them too.
+	// The agents' side has them too, two beside Legion and the computer.
 	click("Herdr")
-	waitFor("figures on the agents' side", func() bool { return a.hdsSidebarOn() && tt.HasText("24%") && tt.HasText("96%") })
+	waitFor("figures on the agents' side", func() bool { return a.hdsSidebarOn() && tt.HasText("24%") && tt.HasText("62%") })
 	shot("herdr")
 	i18n.SetLanguage("zh")
 	tt.SetDark(true)
@@ -552,6 +552,7 @@ func TestQuotaEmptyRefreshNative(t *testing.T) {
 	t.Cleanup(srv.Close)
 	a := New()
 	t.Cleanup(a.Close)
+	a.sb.quota.read = true // synthetic empty pins, not someone else's preferences
 	a.client = api.NewClient(srv.URL)
 	posts := make(chan func(), 32)
 	a.post = func(fn func()) { posts <- fn }
@@ -649,5 +650,48 @@ func TestQuotaEmptyRefreshNative(t *testing.T) {
 	shot("quota-hover-native.png")
 	if gets.Load() != 1 || refreshes.Load() != 2 {
 		t.Fatalf("hover caused calls: GET %d refresh %d", gets.Load(), refreshes.Load())
+	}
+}
+
+// The new upstream computer footer must give way to the quota entrance
+// even before we have a single account/percentage. Otherwise #25's cold
+// Codex recovery is lost again at narrow widths.
+func TestQuotaHostYieldsForEmptyRefresh(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+	prev := i18n.Language()
+	i18n.SetLanguage("en")
+	t.Cleanup(func() { i18n.SetLanguage(prev) })
+	a := New()
+	t.Cleanup(a.Close)
+	a.sb.quota.read = true
+	q := &quotaFrom{}
+	var evaluated bool
+	tt := ui.NewTester(func(c *ui.Context) {
+		f := footHost{}
+		whole := f.width(c)
+		f.tight = true
+		bare := f.width(c)
+		if whole <= bare+1 {
+			t.Fatalf("fixture must have a longer host label: whole %v, bare %v", whole, bare)
+		}
+		room := bare + quotaCompactW + 1
+		a.footHostYield(c, &f, q, room)
+		if !f.tight || a.quotaRoomFor(c, q, room-f.width(c)) != 1 {
+			t.Fatalf("host did not make room for the empty quota entrance: whole %v bare %v tight %v", whole, bare, f.tight)
+		}
+		a.footHostYield(c, &f, q, whole+quotaCompactW+1)
+		if f.tight {
+			t.Fatal("host label contracted when the quota entrance fits")
+		}
+		a.footHostYield(c, &f, &quotaFrom{off: true}, room)
+		if f.tight {
+			t.Fatal("missing server route should not reserve quota room")
+		}
+		evaluated = true
+		ui.Box(c).Size(300, 100)
+	}, 300, 100)
+	tt.Frame()
+	if !evaluated {
+		t.Fatal("native footer measurement never ran")
 	}
 }
