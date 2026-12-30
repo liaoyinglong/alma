@@ -48,6 +48,12 @@ def main():
             server=resources.parent
             required=[server/'lib/server.mjs',server/'lib/jpegEncoder.worker.js',server/'lib/presentationRenderer.worker.js',server/'go/alma-server',resources/'web/index.html']
             required += [root/'bin/alma-server' if a.product=='server' else root/'alma']
+            full = profile == 'full'
+            for p in ['lib/whisper.worker.js', 'lib/node_modules/discord.js/package.json']:
+                if (server/p).is_file()!=full: raise SystemExit('Wrong server package dependency: '+p)
+            if a.product=='desktop':
+                for p in ['lib/node_modules/@fugood/whisper.node/package.json','lib/node_modules/@fugood/node-whisper-linux-x64/package.json']:
+                    if (server/p).is_file()!=full: raise SystemExit('Wrong desktop speech runtime: '+p)
             for p in required:
                 if not p.is_file() or not p.stat().st_size: raise SystemExit('Not a complete Linux artifact: '+str(p))
         skillnames={p.name for p in (resources/'bundled-skills').iterdir() if p.is_dir()}

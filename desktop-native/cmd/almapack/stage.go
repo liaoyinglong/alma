@@ -160,6 +160,14 @@ func (p *packer) ensureServer() error {
 }
 
 func (p *packer) runtimePackages() []string {
+	pkgs := p.fullRuntimePackages()
+	if p.profile == "lite" {
+		return slices.DeleteFunc(slices.Clone(pkgs), func(v string) bool { return v == "discord.js" })
+	}
+	return pkgs
+}
+
+func (p *packer) fullRuntimePackages() []string {
 	b, err := os.ReadFile(filepath.Join(p.repo, "scripts", "build-server-package.ts"))
 	if err != nil {
 		return defaultRuntimePackages
@@ -205,6 +213,14 @@ var defaultServerWorkers = []string{
 var serverWorkerOutfile = regexp.MustCompile(`'bin/([A-Za-z0-9_.-]+\.worker\.js)'`)
 
 func (p *packer) serverWorkers() []string {
+	names := p.fullServerWorkers()
+	if p.profile == "lite" {
+		return slices.DeleteFunc(slices.Clone(names), func(v string) bool { return v == "whisper.worker.js" })
+	}
+	return names
+}
+
+func (p *packer) fullServerWorkers() []string {
 	b, err := os.ReadFile(filepath.Join(p.repo, "scripts", "server-workers.ts"))
 	if err != nil {
 		return defaultServerWorkers
@@ -403,13 +419,15 @@ func (p *packer) stage() error {
 	// binding, its default build for the target, and (on Windows) its Vulkan
 	// GPU build with safe runtime fallback to the CPU build. whisper.node
 	// pins its platform packages to its own version.
-	wv, err := p.pkgVersion(whisperPkg, manifest)
-	if err != nil {
-		return fmt.Errorf("speech input: %w", err)
-	}
-	deps[whisperPkg], deps[p.whisperPlatformPkg()] = wv, wv
-	if vk := p.whisperVulkanPkg(); vk != "" {
-		deps[vk] = wv
+	if p.profile != "lite" {
+		wv, err := p.pkgVersion(whisperPkg, manifest)
+		if err != nil {
+			return fmt.Errorf("speech input: %w", err)
+		}
+		deps[whisperPkg], deps[p.whisperPlatformPkg()] = wv, wv
+		if vk := p.whisperVulkanPkg(); vk != "" {
+			deps[vk] = wv
+		}
 	}
 	pj, _ := json.MarshalIndent(map[string]any{"name": "alma-server-runtime", "version": p.version, "private": true, "dependencies": deps}, "", "  ")
 	if err := os.WriteFile(filepath.Join(lib, "package.json"), append(pj, '\n'), 0o644); err != nil {
@@ -455,15 +473,17 @@ func (p *packer) stage() error {
 	if err := os.WriteFile(filepath.Join(lib, "package.json"), []byte("{ \"type\": \"module\" }\n"), 0o644); err != nil {
 		return err
 	}
-	pruneWhisperVariants(filepath.Join(lib, "node_modules"), p.goos)
-	if vk := p.whisperVulkanPkg(); vk != "" {
-		vkAddon := filepath.Join(lib, "node_modules", filepath.FromSlash(vk), "index.node")
-		if !exists(vkAddon) {
-			return fmt.Errorf("%s is missing after npm install (%s)", vk, vkAddon)
+	if p.profile != "lite" {
+		pruneWhisperVariants(filepath.Join(lib, "node_modules"), p.goos)
+		if vk := p.whisperVulkanPkg(); vk != "" {
+			vkAddon := filepath.Join(lib, "node_modules", filepath.FromSlash(vk), "index.node")
+			if !exists(vkAddon) {
+				return fmt.Errorf("%s is missing after npm install (%s)", vk, vkAddon)
+			}
 		}
-	}
-	if err := p.whisperAddFast(filepath.Join(lib, "node_modules")); err != nil {
-		return err
+		if err := p.whisperAddFast(filepath.Join(lib, "node_modules")); err != nil {
+			return err
+		}
 	}
 	if err := ptyHelpersExecutable(filepath.Join(lib, "node_modules")); err != nil {
 		return err
@@ -477,18 +497,20 @@ func (p *packer) stage() error {
 				return fmt.Errorf("node-pty cannot start a terminal: %w", err)
 			}
 		}
-		if err := command(lib, nil, node, "-e", whisperCheck); err != nil {
-			return fmt.Errorf("%s does not load under the bundled Node: %w", whisperPkg, err)
-		}
-		if p.whisperVulkanPkg() != "" {
-			if err := command(lib, nil, node, "-e", whisperVulkanCheck); err != nil {
-				return fmt.Errorf("%s vulkan/fallback check failed under the bundled Node: %w", whisperPkg, err)
+		if p.profile != "lite" {
+			if err := command(lib, nil, node, "-e", whisperCheck); err != nil {
+				return fmt.Errorf("%s does not load under the bundled Node: %w", whisperPkg, err)
 			}
-		}
-		if os.Getenv("ALMA_WHISPER_BINARY") != "" && p.goos == "linux" && p.goarch == "amd64" {
-			// whisperAddFast: the prebuilt build stays the one CPUs without AVX2 load.
-			if err := command(lib, []string{"ALMA_WHISPER_GENERIC=1"}, node, "-e", whisperCheck); err != nil {
-				return fmt.Errorf("%s's prebuilt build does not load: %w", whisperPkg, err)
+			if p.whisperVulkanPkg() != "" {
+				if err := command(lib, nil, node, "-e", whisperVulkanCheck); err != nil {
+					return fmt.Errorf("%s vulkan/fallback check failed under the bundled Node: %w", whisperPkg, err)
+				}
+			}
+			if os.Getenv("ALMA_WHISPER_BINARY") != "" && p.goos == "linux" && p.goarch == "amd64" {
+				// whisperAddFast: the prebuilt build stays the one CPUs without AVX2 load.
+				if err := command(lib, []string{"ALMA_WHISPER_GENERIC=1"}, node, "-e", whisperCheck); err != nil {
+					return fmt.Errorf("%s's prebuilt build does not load: %w", whisperPkg, err)
+				}
 			}
 		}
 	} else {

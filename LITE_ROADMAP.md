@@ -119,3 +119,7 @@ Compare [actual request fixtures in both profiles](docs/lite-tool-wire.md), incl
 - Both standalone and native builds can now omit 23 confirmed built-in skills, the packaged Chrome extension and TTS resources. Desktop additionally skips building/staging the managed Computer Use MCP launcher. The native shared screen helper, general browser engine, third-party MCP, retained skills and historical data are not deleted.
 - See `desktop-native/PACKAGING.md` for a full/lite artifact comparison and rollback procedure. Build choice is independent of the runtime gate; scoped resource savings are not an installer-size estimate.
 - Next: audit dedicated Voice workers/native modules, channels and memory dependencies before dropping any shared component. Keep the fork's eventual update channel separate from upstream.
+
+### P4b — dedicated runtime dependency inputs
+- Standalone and desktop Lite no longer install the Discord SDK or stage the compiled Whisper worker. Native desktop additionally omits Whisper's JavaScript loader and platform-specific CPU/GPU runtime packages. The Full build still loads and checks its binding.
+- No claim that all Channel/Voice implementation is gone from server.mjs: the paths above are artifact boundaries. Shared `ws`, screen JPEG, file/text, embedding and presentation infrastructure stay. Both package audit jobs verify omissions on real distributions; no inference of a byte saving from dev node_modules.
