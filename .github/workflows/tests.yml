@@ -141,6 +141,38 @@ jobs:
           ALMA_TEST_BROWSER: '1'
         run: go test -count=1 -timeout 5m ./internal/iabchrome ./internal/iabhost ./internal/chromelive
 
+  lite-core-regressions:
+    name: Lite core Chat, ACP and local Relay regression matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CGO_ENABLED: '0'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server-go/go.mod
+          cache-dependency-path: server-go/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: relay-server/package-lock.json
+      - name: Install pinned local Relay dependency (no deploy or postinstall)
+        working-directory: relay-server
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Full and Lite isolated regression fixtures
+        run: |
+          mkdir -p "$RUNNER_TEMP/lite-core"
+          set -o pipefail
+          bash scripts/lite-core-regressions.sh 2>&1 | tee "$RUNNER_TEMP/lite-core/run.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lite-core-regression-log
+          path: ${{ runner.temp }}/lite-core/run.log
+          if-no-files-found: ignore
+
   desktop-native-fences:
     # Regression fences of the native desktop's chat list that a rewrite
     # keeps losing: the thread ledger (PM-011) and the sent bubble's
