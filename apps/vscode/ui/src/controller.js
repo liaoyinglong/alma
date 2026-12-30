@@ -134,6 +134,7 @@ export function startChat(mountView) {
                                 header: document.querySelector('header')?.getBoundingClientRect().height,
                                 composer: document.querySelector('footer')?.getBoundingClientRect().height,
                                 body: $('scroll')?.getBoundingClientRect().height,
+                                composerLeft: document.querySelector('.composer')?.getBoundingClientRect().left,
                                 composerRight: document.querySelector('.composer')?.getBoundingClientRect().right,
                                 sendRight: $('send')?.getBoundingClientRect().right,
                                 stopRight: $('stop')?.getBoundingClientRect().right,

@@ -24,6 +24,8 @@ body {
     overflow: hidden;
 }
 body {
+    /* VS Code supplies body padding by default; each section owns its own inset. */
+    padding: 0;
     background: var(--alma-bg);
     color: var(--vscode-foreground);
     font: var(--vscode-font-size, 13px) / 1.55 var(--vscode-font-family, system-ui);

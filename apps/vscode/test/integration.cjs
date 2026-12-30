@@ -259,6 +259,7 @@ async function run() {
                 b = layout.boxes,
                 geo = state.viewport;
             assert(geo.composerRight <= geo.width && geo.sendRight <= geo.width, label + ' action boundaries ' + JSON.stringify(geo));
+            assert(geo.composerLeft <= 14 && geo.width - geo.composerRight <= 14, label + ' composer uses the available sidebar width ' + JSON.stringify(geo));
             for (const [name, box] of Object.entries(b)) {
                 if (!box || box.w === 0) continue;
                 assert(box.sw <= box.w + 2, label + ' no horizontal scroll in ' + name + ' ' + JSON.stringify(box));
