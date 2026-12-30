@@ -281,7 +281,7 @@ func Assemble(f *Facts) Prompt {
 			scaffold
 	}
 	christmas := ""
-	if !f.Isolated && !f.ChristmasOff && c.Month == 11 && (c.Date == 25 || (c.Date == 24 && (c.Hours > 18 || (c.Hours == 18 && c.Minutes >= 30)))) {
+	if !f.Lite && !f.Isolated && !f.ChristmasOff && c.Month == 11 && (c.Date == 25 || (c.Date == 24 && (c.Hours > 18 || (c.Hours == 18 && c.Minutes >= 30)))) {
 		christmas = christmasText
 	}
 	dateAwareness := "\n\nDATE AWARENESS (CRITICAL):\n- Authoritative local date: " +
@@ -291,6 +291,9 @@ func Assemble(f *Facts) Prompt {
 		"\n- Timezone: " +
 		tz +
 		"\nWhen user says \"today/yesterday/tomorrow/this year\", you MUST anchor to this date. Never guess or hardcode an old year."
+	if f.Lite {
+		dateAwareness = "\n\nTIME: Use the latest [Now] for current execution and each [Message sent-at] for historical relative dates. Unknown sender zone is not host local time. Message timestamps are not event/due/completion dates."
+	}
 	systemInfo := "SYSTEM INFO - You are running on " + platformInfo + "." + workspaceInfo + christmas + dateAwareness
 	osName := "Linux"
 	switch f.Platform {
@@ -323,6 +326,9 @@ func Assemble(f *Facts) Prompt {
 		", " +
 		tz +
 		"). If the user says \"today/this year/latest\", use this date context and do not invent an old year.</reminder>"
+	if f.Lite {
+		dateReminder = "[Now: " + currentDate + " " + f.Clock.Time + " (" + tz + ")]"
+	}
 	if f.Isolated {
 		if f.ACP {
 			return Prompt{SystemPrompt: acpHead(f, osName, scaffold, dateAwareness, ""), DynamicContext: dateReminder, FileMemoryContext: ""}
@@ -377,6 +383,12 @@ func Assemble(f *Facts) Prompt {
 	}
 	var moodText string
 	var once []string
+	if f.Lite {
+		threadNote = ""
+		if !f.ACP && f.WorkspacePath != "" {
+			once = append(once, "<thread_identity>Thread ID: "+f.ThreadID+f.Mood.ParentThreadPrompt+"</thread_identity>")
+		}
+	}
 	if !plain && !f.ACP {
 		moodText, once = splitMood(f.Mood.EmotionPrompt, f.Mood.FatiguePrompt, p.SelfiePrompt)
 	}
@@ -435,6 +447,9 @@ func acpHead(f *Facts, osName, scaffold, dateAwareness, soul string) string {
 		b.WriteString("\n\nWORKING DIRECTORY - " + f.WorkspacePath + "." + scaffold)
 	}
 	b.WriteString(dateAwareness)
+	if f.Lite && !f.Isolated && f.WorkspacePath != "" {
+		b.WriteString("\n\nThread ID: " + f.ThreadID + f.Mood.ParentThreadPrompt)
+	}
 	if f.Isolated {
 		b.WriteString(isolatedContextText + f.Persona.SecurityContext)
 		return b.String()

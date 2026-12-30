@@ -14,6 +14,7 @@ import { databaseService } from './database-sqlite';
 import { liteEnabled, liteBundledSkillAllowed } from './lite-profile';
 import { skillsManager, type Skill } from './skills/skillsManager';
 import { skillsChosenOff } from './turn-skill-gate';
+import { ptcSettingEnabled } from './tools/ptc-setting';
 
 export interface TurnSkillsRequest {
     threadId: string;
@@ -34,6 +35,7 @@ export interface TurnSkillsRequest {
     allow: Set<string> | null;
     forceNoTools: boolean;
     acp: boolean;
+    programmatic?: boolean;
     /** The auto-selection candidates: enabled, offered, inside the allow list. */
     enabledSkills: Skill[];
 }
@@ -69,6 +71,11 @@ export function useGoTurnSkills(base: string, secret: string): void {
 export function turnSkillsGoBody(req: TurnSkillsRequest): Record<string, unknown> | null {
     if (!goServer) return null;
     const split = skillsManager.offerSplit();
+    if (liteEnabled()) split.enabled = split.enabled.filter(id => {
+        const sk = skillsManager.getSkillById(id);
+        if (sk && unavailableProgrammatic(req, sk)) { split.unoffered.push(id); return false; }
+        return true;
+    });
     return {
         threadId: req.threadId,
         workspacePath: req.workspacePath || '',
@@ -133,6 +140,8 @@ function logTurnSkills(req: TurnSkillsRequest, r: TurnSkills): void {
 
 const GROUP_CHAT_SKILLS = ['telegram', 'send-file', 'web-search', 'web-fetch', 'selfie', 'image-gen'];
 
+const LITE_ACP_SKILLS_TEXT = "\n\nTo load a listed skill, join its Root directory with its quoted relative read path and read that exact SKILL.md. Never search by name.";
+const acpSkillsText = () => liteEnabled() ? LITE_ACP_SKILLS_TEXT : ACP_SKILLS_TEXT;
 const ACP_SKILLS_TEXT = `\n\nThere is no Skill tool here. To use a skill from <available_skills>, read the SKILL.md file at the path listed for it and follow its instructions. Use exactly that file: do not search the disk for a skill by name, since other skills with the same name (e.g. under ~/.agents/skills) are different and do not apply.`;
 
 /**
@@ -158,12 +167,20 @@ function otherSkillsText(req: TurnSkillsRequest, ids: readonly string[]): string
     const rest = req.enabledSkills.filter(s => !listed.has(s.id)).map(s => s.id);
     if (rest.length === 0) return '';
     const text = skillsManager.buildSkillsContext(rest, { withPaths: req.acp, brief: true });
-    return text ? `\n\n<other_skills>\n${req.acp ? OTHER_SKILLS_INTRO_ACP : OTHER_SKILLS_INTRO}\n${text}\n</other_skills>` : '';
+    return text ? `\n\n<other_skills>\n${req.acp ? (liteEnabled() ? "Other enabled skills (read only when useful):" : OTHER_SKILLS_INTRO_ACP) : OTHER_SKILLS_INTRO}\n${text}\n</other_skills>` : '';
+}
+
+function unavailableProgrammatic(req: Pick<TurnSkillsRequest,'acp'|'programmatic'>, sk: Skill): boolean {
+    if (!liteEnabled() || sk.source !== 'bundled' || sk.name !== 'programmatic-tools') return false;
+    if (req.acp) return true;
+    if (req.programmatic !== undefined) return !req.programmatic;
+    try { return !ptcSettingEnabled(databaseService.getSettings()?.settingsData); }
+    catch { return false; }
 }
 
 /** This process's own reading (the fallback). */
 export function turnSkills(req: TurnSkillsRequest): TurnSkills {
-    if (liteEnabled()) req = { ...req, enabledSkills: req.enabledSkills.filter(s => liteBundledSkillAllowed(s.name, s.source)) };
+    if (liteEnabled()) req = { ...req, enabledSkills: req.enabledSkills.filter(s => liteBundledSkillAllowed(s.name, s.source) && !unavailableProgrammatic(req,s)) };
     const { enabledSkills } = req;
     let ids: string[] = [];
     const eagerIds = new Set<string>();
@@ -214,7 +231,7 @@ export function turnSkills(req: TurnSkillsRequest): TurnSkills {
     if (liteEnabled()) {
         ids = ids.filter(id => {
             const sk = skillsManager.getSkillById(id);
-            return sk && liteBundledSkillAllowed(sk.name, sk.source);
+            return sk && sk.enabled && !unavailableProgrammatic(req,sk) && liteBundledSkillAllowed(sk.name, sk.source) && (!req.auto || enabledSkills.some(s => s.id === id));
         });
     }
 
@@ -232,7 +249,7 @@ export function turnSkills(req: TurnSkillsRequest): TurnSkills {
     // ones included: image-gen is always-inject, so "Generate an SVG of a
     // pelican" with every skill cleared still listed it (Discord: Lifesign).
     const off = !req.auto && skillsChosenOff(req.threadSkillIds, req.defaultSkillSelection);
-    const alwaysInjectSkills = off ? [] : skillsManager.getAlwaysInjectSkills().filter(s => liteBundledSkillAllowed(s.name, s.source));
+    const alwaysInjectSkills = off ? [] : skillsManager.getAlwaysInjectSkills().filter(s => liteBundledSkillAllowed(s.name, s.source) && !unavailableProgrammatic(req,s));
     for (const skill of alwaysInjectSkills) {
         eagerIds.add(skill.id);
         if (!ids.includes(skill.id)) ids.push(skill.id);
@@ -247,7 +264,7 @@ export function turnSkills(req: TurnSkillsRequest): TurnSkills {
         // system prompt or tool list and drop the prompt cache.
         if (req.auto && !req.forceNoTools && enabledSkills.length > 0) {
             const other = otherSkillsText(req, []);
-            if (other || req.acp) out.prompt = `${other}${req.acp ? ACP_SKILLS_TEXT : ''}`;
+            if (other || req.acp) out.prompt = `${other}${req.acp ? acpSkillsText() : ''}`;
             out.requiredTools = ['Bash', 'Skill'];
         }
         return out;
@@ -263,10 +280,10 @@ export function turnSkills(req: TurnSkillsRequest): TurnSkills {
     const head = listed(inPrompt);
     const other = otherSkillsText(req, inPrompt);
     if (head || out.picked || other) {
-        out.prompt = `${head && `\n\n${head}`}${other}${req.acp ? ACP_SKILLS_TEXT : ''}`;
+        out.prompt = `${head && `\n\n${head}`}${other}${req.acp ? acpSkillsText() : ''}`;
         if (head || out.picked) out.names = skillsManager.getSkillsForThread(ids).map(s => s.name);
     } else if (req.auto && !req.forceNoTools && req.acp && enabledSkills.length > 0) {
-        out.prompt = ACP_SKILLS_TEXT;
+        out.prompt = acpSkillsText();
     }
     const required = new Set(['Bash', 'Skill']);
     const eagerTools = new Set(['Bash', 'Skill']);

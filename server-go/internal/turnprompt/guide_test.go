@@ -89,3 +89,15 @@ func TestGuideBridge(t *testing.T) {
 		t.Fatalf("%v", got)
 	}
 }
+
+func TestLiteGuideNeverRecallsOtherThreads(t *testing.T) {
+	t.Setenv("ALMA_LITE", "1")
+	g := &Guide{Clues: func(*http.Request, string, time.Time) (string, bool) {
+		t.Fatal("cross-thread lookup")
+		return "", false
+	}}
+	p, c, err := g.prompt(nil, GuideRequest{ACP: true, NowMs: 1000})
+	if err != nil || c != "" || !strings.Contains(p, "alma preview start") || strings.Contains(p, "alma iab goto") {
+		t.Fatalf("%q %q %v", p, c, err)
+	}
+}

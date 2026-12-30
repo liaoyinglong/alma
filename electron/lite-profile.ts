@@ -1,4 +1,5 @@
 import type { RequestHandler } from 'express';
+import optionalSkills from '../server-go/internal/liteprofile/optional-skills.json';
 import excludedSkills from '../server-go/internal/liteprofile/excluded-skills.json';
 import { hostname } from 'node:os';
 
@@ -104,4 +105,9 @@ export function liteBrowserBuiltin(name: string): boolean {
  * Manual navigation, file rendering and the phone's screen transport are shared. */
 export function liteBrowserPath(path: string): boolean {
     return liteEnabled() && /^\/(?:api\/(?:chrome-relay|browser-relay|iab\/(?:click|type|eval|locator|cdp|cua|dom-click|dom-type|get-visible-dom|read-dom|clipboard|upload))|ws\/(?:browser-relay|chrome)|__alma_go\/chrome-relay-node)(?:\/|$)/i.test(path);
+}
+
+const optionalBundledSkills = new Set(optionalSkills);
+export function liteSkillDefaultEnabled(name: string, source: string): boolean {
+    return !liteEnabled() || source !== 'bundled' || !optionalBundledSkills.has(name.trim().toLowerCase());
 }

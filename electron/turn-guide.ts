@@ -1,3 +1,4 @@
+import { liteEnabled } from './lite-profile';
 /**
  * What prepareTurnRequest appends right after the base prompt (the ToolSearch
  * guidance, and the ACP workspace or Artifacts-mode guidance) and, apart, today's
@@ -60,14 +61,14 @@ export interface TurnGuide {
 type GuideAnswer = { result?: { prompt: string; clues?: string }; fallback?: string };
 
 function guideOf(result: { prompt: string; clues?: string }): TurnGuide {
-    return { prompt: result.prompt, clues: typeof result.clues === 'string' ? result.clues : '' };
+    return { prompt: result.prompt, clues: !liteEnabled() && typeof result.clues === 'string' ? result.clues : '' };
 }
 
 /** framed: Go's answer in a turn_prompt or turn_tools frame (R7b3), in place of the route. */
 export async function buildTurnGuide(req: TurnGuideRequest, framed?: GuideAnswer): Promise<TurnGuide> {
     if (req.acp) console.log('Injected ACP workspace/preview guidance into system prompt');
     else if (req.artifacts) console.log('Injected artifacts mode guidance into system prompt');
-    const own = (): TurnGuide => ({ prompt: turnGuidance(req), clues: req.isolated ? '' : timeCluePrompt(req.now, req.sourceZone) });
+    const own = (): TurnGuide => ({ prompt: turnGuidance(req), clues: req.isolated || liteEnabled() ? '' : timeCluePrompt(req.now, req.sourceZone) });
     if (framed) {
         if (framed.result) return guideOf(framed.result);
         console.warn('[GoTurnGuide] fallback:', framed.fallback);
@@ -124,7 +125,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
         // turn (not just enableArtifacts) since every ACP session runs in a
         // sidebar-previewable workspace; replaces the verbose Alma-tool-specific
         // ARTIFACTS_SYSTEM_PROMPT for these providers.
-        out += `\n\n${ACP_WORKSPACE_PREVIEW_PROMPT}`;
+        out += liteEnabled() ? "\n\nAlma workspace: files and diffs appear in the sidebar. For a requested web preview, use its Preview tab or `alma preview start`; see `alma preview --help`. Do not automate the browser." : `\n\n${ACP_WORKSPACE_PREVIEW_PROMPT}`;
     } else if (req.artifacts) {
         const artifactWorkspaceInfo = req.workspacePath
             ? `\n\n**Workspace Path:** \`${req.workspacePath}\`\n(Use relative paths like \`index.html\`, \`src/App.jsx\` when using Write/Edit tools)`

@@ -264,7 +264,7 @@ func (s *Service) turn(ctx context.Context, db *sql.DB, req TurnRequest) (TurnRe
 		id, _ := sk.Val("id").(string)
 		name, _ := sk.Val("name").(string)
 		source, _ := sk.Val("source").(string)
-		return sk.Val("enabled") == true && !held[id] && liteprofile.BundledSkillAllowed(name, source)
+		return sk.Val("enabled") == true && !held[id] && liteprofile.BundledSkillAllowed(name, source) && !(liteprofile.Enabled() && req.ACP && source == "bundled" && name == "programmatic-tools")
 	}
 
 	var ids []string
@@ -351,7 +351,7 @@ func (s *Service) turn(ctx context.Context, db *sql.DB, req TurnRequest) (TurnRe
 			if sk := s.byID[id]; sk != nil {
 				n, _ := sk.Val("name").(string)
 				src, _ := sk.Val("source").(string)
-				if liteprofile.BundledSkillAllowed(n, src) {
+				if sk.Val("enabled") == true && liteprofile.BundledSkillAllowed(n, src) && (!req.Auto || isOffered(sk)) && !(src == "bundled" && n == "programmatic-tools" && (req.ACP || held[id])) {
 					kept = append(kept, id)
 				}
 			}
@@ -410,7 +410,7 @@ func (s *Service) turn(ctx context.Context, db *sql.DB, req TurnRequest) (TurnRe
 			if other != "" || req.ACP {
 				res.Prompt = other
 				if req.ACP {
-					res.Prompt += acpSkillsText
+					res.Prompt += profileACPSkillsText()
 				}
 			}
 			res.RequiredTools = []string{"Bash", "Skill"}
@@ -420,13 +420,18 @@ func (s *Service) turn(ctx context.Context, db *sql.DB, req TurnRequest) (TurnRe
 
 	listed := func(l []string) string {
 		var lines []string
+		var selected []*jsonx.Object
 		for _, id := range l {
 			if sk := s.byID[id]; sk != nil && isOffered(sk) {
+				selected = append(selected, sk)
 				lines = append(lines, skillLine(sk, req.ACP))
 			}
 		}
 		if len(lines) == 0 {
 			return ""
+		}
+		if req.ACP && liteprofile.Enabled() {
+			lines = []string{compactACPPaths(selected, false)}
 		}
 		return "<available_skills>\n" + strings.Join(lines, "\n") + "\n</available_skills>"
 	}
@@ -449,7 +454,7 @@ func (s *Service) turn(ctx context.Context, db *sql.DB, req TurnRequest) (TurnRe
 		}
 		res.Prompt += other
 		if req.ACP {
-			res.Prompt += acpSkillsText
+			res.Prompt += profileACPSkillsText()
 		}
 		if head != "" || res.Picked != "" {
 			for _, id := range ids {
@@ -460,7 +465,7 @@ func (s *Service) turn(ctx context.Context, db *sql.DB, req TurnRequest) (TurnRe
 			}
 		}
 	} else if req.Auto && !req.ForceNoTools && req.ACP && len(enabled) > 0 {
-		res.Prompt = acpSkillsText
+		res.Prompt = profileACPSkillsText()
 	}
 
 	res.RequiredTools = []string{"Bash", "Skill"}
@@ -541,6 +546,7 @@ func otherSkillsText(req TurnRequest, enabled []*jsonx.Object, ids []string, off
 		listed[id] = true
 	}
 	var lines []string
+	var selected []*jsonx.Object
 	for _, sk := range enabled {
 		id, _ := sk.Val("id").(string)
 		if listed[id] || !offered(sk) {
@@ -555,6 +561,7 @@ func otherSkillsText(req TurnRequest, enabled []*jsonx.Object, ids []string, off
 			p, _ := sk.Val("path").(string)
 			line += " (read: " + filepath.Join(p, "SKILL.md") + ")"
 		}
+		selected = append(selected, sk)
 		lines = append(lines, line)
 	}
 	if len(lines) == 0 {
@@ -563,6 +570,10 @@ func otherSkillsText(req TurnRequest, enabled []*jsonx.Object, ids []string, off
 	intro := otherSkillsIntro
 	if req.ACP {
 		intro = otherSkillsIntroACP
+		if liteprofile.Enabled() {
+			intro = "Other enabled skills (read only when useful):"
+			lines = []string{compactACPPaths(selected, true)}
+		}
 	}
 	return "\n\n<other_skills>\n" + intro + "\n" + strings.Join(lines, "\n") + "\n</other_skills>"
 }
@@ -691,4 +702,55 @@ func (s *Service) SubagentContext(ctx context.Context, workspacePath string, ena
 		lines = append(lines, `- "`+n+`": `+d)
 	}
 	return strings.Join(lines, "\n"), nil
+}
+
+func profileACPSkillsText() string {
+	if liteprofile.Enabled() {
+		return "\n\nTo load a listed skill, join its Root directory with its quoted relative read path and read that exact SKILL.md. Never search by name."
+	}
+	return acpSkillsText
+}
+
+// The real directory and folder basename determine the path; names from
+// frontmatter are not filenames. Keep stable first-occurrence group order.
+func compactACPPaths(selected []*jsonx.Object, brief bool) string {
+	type rootGroup struct {
+		key   string
+		lines []string
+	}
+	var groups []rootGroup
+	// JSON strings exactly as Node's JSON.stringify, including < and &.
+	quote := func(s string) string {
+		var b strings.Builder
+		enc := json.NewEncoder(&b)
+		enc.SetEscapeHTML(false)
+		_ = enc.Encode(s)
+		return strings.TrimSuffix(b.String(), "\n")
+	}
+	for _, sk := range selected {
+		p, _ := sk.Val("path").(string)
+		source, _ := sk.Val("source").(string)
+		name, _ := sk.Val("name").(string)
+		d, _ := sk.Val("description").(string)
+		if brief {
+			d = briefDescription(d)
+		}
+		root := "Root (" + source + "): " + quote(filepath.Dir(p))
+		line := `- "` + name + `"`
+		if d != "" {
+			line += ": " + d
+		}
+		line += " (read: " + quote(filepath.Join(filepath.Base(p), "SKILL.md")) + ")"
+		i := slices.IndexFunc(groups, func(g rootGroup) bool { return g.key == root })
+		if i < 0 {
+			groups = append(groups, rootGroup{root, []string{root}})
+			i = len(groups) - 1
+		}
+		groups[i].lines = append(groups[i].lines, line)
+	}
+	var parts []string
+	for _, g := range groups {
+		parts = append(parts, strings.Join(g.lines, "\n"))
+	}
+	return strings.Join(parts, "\n")
 }

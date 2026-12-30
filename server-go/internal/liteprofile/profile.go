@@ -210,3 +210,24 @@ func BrowserPath(path string) bool {
 	}
 	return false
 }
+
+//go:embed optional-skills.json
+var optionalJSON []byte
+
+var optional = func() map[string]bool {
+	var names []string
+	if err := json.Unmarshal(optionalJSON, &names); err != nil {
+		panic(err)
+	}
+	out := map[string]bool{}
+	for _, n := range names {
+		out[n] = true
+	}
+	return out
+}()
+
+// On a fresh profile, optional skills remain installed but opt-in.
+// Explicit saved preferences, including Full's old preferences, take precedence.
+func SkillDefaultEnabled(name, source string) bool {
+	return !Enabled() || source != "bundled" || !optional[strings.ToLower(strings.TrimSpace(name))]
+}

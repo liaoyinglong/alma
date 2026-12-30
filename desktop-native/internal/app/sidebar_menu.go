@@ -910,6 +910,13 @@ func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 				}
 				canOpen = true
 			}
+			if s.discovery.picker.loaded && ws.ID != sbUncat && !ws.IsDefault && ws.RemoteHostID == nil {
+				if sbMenuItem(c, p, "project-hide", sbIArchive, p.Foreground, "Archive project (hide from sidebar)", p.Foreground, nil).Clicked() && open {
+					a.archiveProject(ws.ID, true)
+					s.wsMenu = nil
+				}
+				canOpen = true
+			}
 			if ids := a.ux38ProjectThreads(ws.ID); len(ids) > 0 && ws.ID != sbUncat { // ux38_archive.go
 				if canOpen {
 					menuSeparator(c, p)

@@ -7,7 +7,7 @@ These are same-checkout Linux measurements of the **resource stage**, not the si
 | Standalone server | 120 → 35 | 1,863,716 → 1,041,566 | 719,087 → 268,526 |
 | Native desktop sidecar incl. AppIcons | 151 → 66 | 5,869,511 → 5,047,361 | 4,475,558 → 4,024,926 |
 
-Both: 52 built-in skill directories → 29. The 23 names live in one manifest used by the Go runtime, Node runtime and physical packager. Every file underneath a dropped directory is gone, including examples and icons. The standalone product never shipped the managed Computer Use MCP module; on desktop the Full packager can include it and the Lite packager omits it even when the compiled JS is already present.
+Measured at the earlier packaging phase: 52 built-in skill directories → 29. The subsequent context-budget PR reduces installed Lite skills to 12; its own package audit supersedes the skill count below. The 23 names live in one manifest used by the Go runtime, Node runtime and physical packager. Every file underneath a dropped directory is gone, including examples and icons. The standalone product never shipped the managed Computer Use MCP module; on desktop the Full packager can include it and the Lite packager omits it even when the compiled JS is already present.
 
 To reproduce the slice (from the repository root, Node and Python 3.11+; use a fresh directory):
 ```sh

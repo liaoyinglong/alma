@@ -16,6 +16,7 @@ import (
 // sbState is the sidebar's own state: the persisted width, the caches the
 // three modes build their rows from, the menus and confirms.
 type sbState struct {
+	discovery projectDiscovery
 	shift  ux21Shift                // ux21_shift.go: clicks on rows that just slid in
 	pers   sbPersonal               // sidebar_personal.go: Alma's own conversation, pinned on top
 	sz     ux28Snooze               // ux28_snooze.go: snoozed threads
@@ -364,6 +365,12 @@ func (a *App) sbFrame() {
 		a.sbFetchTeam()
 		a.sbFetchPluginUpdates()
 	}
+	// Returning to Projects refreshes an already-running app without polling Herdr.
+	inProjects := a.sidebarShown && a.sidebarMode == "project"
+	if inProjects && !s.discovery.visible && s.wsLoaded {
+		a.discoverProjects(false)
+	}
+	s.discovery.visible = inProjects
 	a.sbPersonalFetch() // sidebar_personal.go
 }
 
@@ -584,8 +591,12 @@ func (a *App) sbFetchWorkspacesThen(then func()) {
 			return
 		}
 		a.update(func() {
+			if a.client != c {
+				return
+			}
 			a.sb.workspaces = ws
 			a.sb.wsLoaded = true
+			a.discoverProjects(then != nil)
 			a.sbTouch()
 			a.openPath.mu.Lock()
 			a.openPath.wsAsking = false

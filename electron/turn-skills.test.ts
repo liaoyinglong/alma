@@ -79,6 +79,13 @@ describe('turnSkills: prompt cache stability', () => {
         ];
     });
 
+    it('does not inject built-in PTC guidance for ACP or when the native executor is disabled', () => {
+        vi.stubEnv('ALMA_LITE','1');
+        mockSkills.push(makeSkill({id:'ptc',name:'programmatic-tools',source:'bundled',alwaysInject:true,allowedTools:['PTCFixture']}));
+        expect(turnSkills(baseReq({acp:true})).prompt).not.toContain('programmatic-tools');
+        expect(turnSkills(baseReq({programmatic:false})).requiredTools).not.toContain('PTCFixture');
+        expect(turnSkills(baseReq({programmatic:true})).prompt).toContain('programmatic-tools');
+    });
     it('Lite removes bundled always-inject image-gen and stale selections without removing a user copy', () => {
         mockSkills.push(makeSkill({id:'old-image',name:'image-gen',source:'bundled',alwaysInject:true,allowedTools:['ImageGenFixture']}),makeSkill({id:'user-browser',name:'browser',source:'personal',allowedTools:['WebFetch']}));
         mockMessages = [{metadata:{autoSelectedSkills:['old-image']}}];

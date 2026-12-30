@@ -16,6 +16,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 )
 
 const (
@@ -59,7 +61,11 @@ func Guidance(toolSearch, acp, artifacts bool, workspacePath string) string {
 	}
 	switch {
 	case acp:
-		out += "\n\n" + acpPreviewText
+		if liteprofile.Enabled() {
+			out += "\n\nAlma workspace: files and diffs appear in the sidebar. For a requested web preview, use its Preview tab or `alma preview start`; see `alma preview --help`. Do not automate the browser."
+		} else {
+			out += "\n\n" + acpPreviewText
+		}
 	case artifacts:
 		out += "\n\n" + artifactsText
 		if workspacePath != "" {
@@ -85,7 +91,7 @@ func (g *Guide) prompt(r *http.Request, req GuideRequest) (string, string, error
 	if req.NowMs != math.Trunc(req.NowMs) || math.Abs(req.NowMs) > 8.64e15 {
 		return "", "", errGuideNode
 	}
-	if req.Isolated {
+	if req.Isolated || liteprofile.Enabled() {
 		return Guidance(req.ToolSearch, req.ACP, req.Artifacts, req.WorkspacePath), "", nil
 	}
 	if g.Clues == nil {

@@ -63,11 +63,15 @@ const (
 	sbPKIdleFold    // ux25_idleproj.go
 	sbPKAdd         // the Add Project row at the list's end
 	sbPKThreadGroup // sb_groups.go: collapsible thread group header inside a project
-	sbPKLgRow       // legion_nest.go: virtual commander, Level-1 agent, or Level-2 herdr session
+	sbPKCheckout
+	sbPKImport
+	sbPKPanels
+	sbPKLgRow // legion_nest.go: virtual commander, Level-1 agent, or Level-2 herdr session
 )
 
 // sbProjItem is one row of the flattened, virtualized list.
 type sbProjItem struct {
+	branch    projectBranch
 	key       any
 	kind      sbProjKind
 	g         int        // the group
@@ -633,6 +637,9 @@ func (a *App) sbProjBuild() {
 		byID[s.workspaces[i].ID] = &s.workspaces[i]
 	}
 	root := func(id string) string {
+		if b, ok := s.discovery.branches[id]; ok && byID[b.Root] != nil {
+			return b.Root
+		}
 		for n := 0; n < 16; n++ {
 			ws := byID[id]
 			if ws == nil || ws.ParentWorkspaceID == nil || byID[*ws.ParentWorkspaceID] == nil {
@@ -643,6 +650,9 @@ func (a *App) sbProjBuild() {
 		return id
 	}
 	hidden := func(id string) bool {
+		if a.projectHidden(id) {
+			return true
+		}
 		for n := 0; n < 16 && id != ""; n++ {
 			ws := byID[id]
 			if ws == nil {
@@ -848,6 +858,7 @@ func (a *App) sbProjBuild() {
 		return it
 	}
 
+	branches := a.treeBranches(byID)
 	items := s.projItems[:0]
 	marks := map[string]sbNestMark{}
 	s.proj.projects, s.proj.total = 0, 0
@@ -875,6 +886,13 @@ func (a *App) sbProjBuild() {
 				}
 			}
 			continue
+		}
+		if bs := branches[g.id]; len(bs) > 1 && !g.filtered {
+			items = a.appendCheckoutRows(items, gi, g.id, bs, g.threads, recentN, row)
+			continue
+		}
+		if !g.filtered {
+			items = a.appendProjectPanels(items, gi, g.id)
 		}
 		if g.filtered { // sb_filter.go: every match, unfolded
 			if len(g.shown) == 0 {
@@ -979,6 +997,9 @@ func (a *App) sbProjBuild() {
 			items = append(items, sbProjItem{key: sbProjItemKey{sbPKFold, g.id}, kind: sbPKFold, g: gi, hidden: -1})
 		}
 	}
+	if s.discovery.picker.loaded {
+		items = append(items, sbProjItem{key: sbProjItemKey{sbPKImport, ""}, kind: sbPKImport, g: len(groups)})
+	}
 	if !w3On() { // the retro tree keeps its PROJECTS header and its button
 		// g past the groups: no project's sticky header or motion is its.
 		items = append(items, sbProjItem{key: sbProjItemKey{sbPKAdd, ""}, kind: sbPKAdd, g: len(groups)})
@@ -1024,7 +1045,7 @@ func (a *App) sbProjOrder() []string {
 // the project (the server seeds its run defaults) and open it.
 func (a *App) sbNewThreadIn(wsID string) {
 	s := &a.sb
-	gid := wsID
+	gid := a.ux39Root(wsID)
 	if gid == "" {
 		gid = sbUncat
 	}
@@ -1179,6 +1200,7 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 		a.sbResizeHandle(c, p)
 		a.w8ProjDropOverlay(c, p, dropOver)
 	})
+	a.importProjectsDialog(c, p)
 }
 
 // sbSectionTitle is Pinned / Projects: Magpie's .nav-gl (mgLabelText).
@@ -1576,6 +1598,10 @@ func (a *App) sbProjSelectBand(c *ui.Context, p *theme.Palette) {
 
 func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 	s := &a.sb
+	if it.kind == sbPKImport {
+		a.importProjectsRow(c, p)
+		return
+	}
 	if it.kind == sbPKAdd {
 		a.sbProjAddView(c, p)
 		return
@@ -1585,6 +1611,10 @@ func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 	}
 	g := &s.proj.groups[it.g]
 	switch it.kind {
+	case sbPKPanels:
+		ui.Text(c.Key(it.key), it.sub).Padding(2, 8, 3, sbNavSubInset+16).MaxLines(1).Ellipsis("…").Tooltip(it.sub).FontSize(10.5).TextColor(p.MutedForeground)
+	case sbPKCheckout:
+		a.sbWorktreeView(c, p, it)
 	case sbPKHeader:
 		a.sbGroupHeader(c, p, g)
 	case sbPKThreadGroup:
@@ -1599,7 +1629,10 @@ func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 		a.sbProjMotion(c, box, it, g.id)
 		box.Children(func() {
 			sbNavSubRule(c, p, it)
-			a.sbThreadGroupHeader(c, p, "ptg:"+g.id+":"+it.tg.ID, *it.tg, it.tgMembers, wsID)
+			if it.branch.ID != "" {
+				wsID = it.branch.ID
+			}
+			a.sbThreadGroupHeader(c, p, "ptg:"+wsID+":"+it.tg.ID, *it.tg, it.tgMembers, wsID)
 		})
 	case sbPKLgRow:
 		leftPad := w3Num(sbNavSubInset, 26)
@@ -1633,6 +1666,9 @@ func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 			pitch += sbNavSubGap
 		}
 		leftPad := w3Num(sbNavSubInset, 26)
+		if it.branch.ID != "" {
+			leftPad += 22
+		}
 		box := ui.Box(c.Key(it.key)).Padding(0, 0, pitch-h, leftPad)
 		a.sbProjMotion(c, box, it, g.id)
 		a.sbmoRowMotion(c, box, t.ID, a.sbGhostAt(it.ti), pitch)
@@ -1673,6 +1709,10 @@ func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 		box := ui.Box(c.Key(it.key)).Height(24+sbLastGap(it)).Shrink(0).Padding(0, 0, sbLastGap(it), w3Num(sbNavSubInset, 18))
 		a.sbProjMotion(c, box, it, g.id)
 		box.Children(func() {
+			foldID := g.id
+			if it.branch.ID != "" {
+				foldID = "wt:" + it.branch.ID
+			}
 			revealed := it.hidden < 0
 			label := i18n.T("sidebar.project.showRecent", "Show recent only")
 			icon := sbIChevronUp
@@ -1693,7 +1733,7 @@ func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 				ui.Text(c, label).Grow(1).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(11).LineHeight(1.43).TextColor(fg)
 			})
 			if b.Clicked() {
-				s.projRevealed[g.id] = !s.projRevealed[g.id]
+				s.projRevealed[foldID] = !s.projRevealed[foldID]
 				s.proj.rev++
 			}
 		})

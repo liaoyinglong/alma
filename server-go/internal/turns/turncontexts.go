@@ -92,10 +92,11 @@ next:
 	for _, block := range once {
 		tag := block[:strings.IndexByte(block, '>')+1]
 		for i := len(earlier) - 1; i >= 0; i-- {
-			if !strings.Contains(earlier[i].dynamic, "\n\n"+tag) {
+			at := strings.LastIndex(earlier[i].dynamic, "\n\n"+tag)
+			if at < 0 {
 				continue
 			}
-			if !strings.Contains(earlier[i].dynamic, "\n\n"+block) {
+			if !strings.HasPrefix(earlier[i].dynamic[at:], "\n\n"+block) {
 				out = append(out, block)
 			}
 			continue next
@@ -170,6 +171,25 @@ func placeTurnContexts(msgs []ai.ModelMessage, userIDs []string, saved map[strin
 	}
 	if kept, has := saved[currentID]; has {
 		ctx = kept
+		// Regenerating the copied user row of a fork must use this thread's
+		// identity, without changing the saved history or the original fork.
+		var identity []string
+		for _, b := range once {
+			if strings.HasPrefix(b, "<thread_identity>") {
+				identity = append(identity, b)
+			}
+		}
+		for _, b := range newOnceBlocks(identity, append(earlier, kept)) {
+			ctx.dynamic += "\n\n" + b
+		}
+		if strings.HasPrefix(fresh.dynamic, "[Now: ") {
+			if end := strings.IndexByte(fresh.dynamic, ']'); end >= 0 {
+				now := fresh.dynamic[:end+1]
+				if !strings.Contains(kept.dynamic, now) {
+					ctx.dynamic += "\n\n" + now
+				}
+			}
+		}
 	} else {
 		memory, dynamic := fresh.memory, fresh.dynamic
 		if fileMemoryStands(fileMemory, earlier) {

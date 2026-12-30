@@ -585,7 +585,9 @@ func (s *Service) load(ctx context.Context, db *sql.DB, ws wsKey, force bool) ([
 			sk.Set("sortOrder", st.sortOrder)
 			sk.Set("updatedAt", st.updatedAt)
 		} else {
-			sk.Set("enabled", true)
+			name, _ := fs.Val("name").(string)
+			source, _ := fs.Val("source").(string)
+			sk.Set("enabled", liteprofile.SkillDefaultEnabled(name, source))
 			sk.Set("sortOrder", float64(i))
 			sk.Set("updatedAt", now)
 		}

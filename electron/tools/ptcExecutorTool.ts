@@ -32,6 +32,7 @@ import { ToolPermissionDeniedError } from './toolErrors';
 import { estimateTokensFromText } from '../token-counter';
 import { databaseService } from '../database-sqlite';
 import { tagNativeTool } from './nativeTool';
+import { ptcSettingEnabled } from './ptc-setting';
 
 // ESM: derive __dirname (electron main is "type": "module")
 const __ptcDirname = path.dirname(fileURLToPath(import.meta.url));
@@ -102,10 +103,7 @@ export function getPtcApiBaseUrl(): string {
  */
 export function isPtcEnabled(): boolean {
     try {
-        const row = databaseService.getSettings();
-        if (!row?.settingsData) return true;
-        const parsed = JSON.parse(row.settingsData);
-        return parsed?.advanced?.programmaticToolCalling !== false;
+        return ptcSettingEnabled(databaseService.getSettings()?.settingsData);
     } catch {
         return true;
     }
