@@ -40,11 +40,11 @@ func TestUx39ProjectScope(t *testing.T) {
 	if _, ok := a.ux39MenuLabel(&a.threads[3]); ok {
 		t.Fatal("a thread outside projects offers a filter")
 	}
-	if lbl, ok := a.ux40NewLabel(&a.threads[0]); !ok || lbl != "New thread in Proj" {
+	if lbl, ok := a.ux40NewLabel(&a.threads[0]); !ok || lbl != "New chat in Proj" {
 		t.Fatalf("new label %q", lbl)
 	}
 	a.sb.workspaces[1].WorktreeBranch = sp("feat/x")
-	if lbl, _ := a.ux40NewLabel(&a.threads[1]); lbl != "New thread on feat/x" {
+	if lbl, _ := a.ux40NewLabel(&a.threads[1]); lbl != "New chat on feat/x" {
 		t.Fatalf("branch label %q", lbl)
 	}
 	if _, ok := a.ux40NewLabel(&a.threads[3]); ok {
