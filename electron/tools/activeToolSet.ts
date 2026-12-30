@@ -1,3 +1,4 @@
+import { liteEnabled } from '../lite-profile';
 /**
  * Single source of truth for the "active" tool set — the small list handed to the
  * AI SDK as `activeTools`, which limits what actually goes on the WIRE each turn.
@@ -20,6 +21,11 @@
 /** Tools always exposed regardless of per-turn selection. ToolSearch is mandatory —
  * it's how the model reaches everything NOT in the initial active set. */
 export const ALWAYS_ACTIVE_TOOL_KEYS = ['ToolSearch', 'AskUserQuestion', 'widgetReadme', 'widgetRenderer', 'pieChart', 'barChart'] as const;
+
+/** Lite leaves optional rendering tools in the searchable catalog, not every request. */
+export function defaultActiveToolKeys(): readonly string[] {
+    return liteEnabled() ? ['ToolSearch', 'AskUserQuestion'] : ALWAYS_ACTIVE_TOOL_KEYS;
+}
 
 /** A headless run (`alma run`) has no chat to draw widgets in and nobody to
  * answer a question, so only ToolSearch is always on there. */
@@ -63,10 +69,10 @@ export function buildInitialActiveTools(
     opts?: { headless?: boolean }
 ): string[] {
     const set = new Set<string>(effectiveToolKeys);
-    for (const t of opts?.headless ? HEADLESS_ALWAYS_ACTIVE_TOOL_KEYS : ALWAYS_ACTIVE_TOOL_KEYS) set.add(t);
+    for (const t of opts?.headless ? HEADLESS_ALWAYS_ACTIVE_TOOL_KEYS : defaultActiveToolKeys()) set.add(t);
     // PTC: keep run_script directly callable, plus delegation (Task/TaskOutput) — run_script
     // intentionally rejects Task, so the model must be able to call it directly.
-    if (ptcEnabled && availableToolKeys.has('run_script')) {
+    if (!liteEnabled() && ptcEnabled && availableToolKeys.has('run_script')) {
         for (const t of PTC_ACTIVE_TOOL_KEYS) {
             if (availableToolKeys.has(t)) set.add(t);
         }

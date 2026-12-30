@@ -111,3 +111,6 @@ Android ── LAN / E2E Relay ───┼── alma-server (Go + Node sidecar
 - No bundled Browser*/ChromeRelay* tools in Lite discovery or the Go/Node built-in catalog. The extension bootstrap, websocket, token, actions, guide and browser-specific control APIs are unavailable. The desktop settings tab and desktop/Android extension-install guide stay hidden, including on old chat messages.
 - Manual artifact/file preview, preview navigation/reload, generic WebFetch/WebSearch, screen sharing and paired desktop access are separate. Existing stored tool output can still be rendered. This is not a sandbox against commands a user explicitly runs.
 - This phase gates product entry points. See a separate packaging phase for physical resource and dependency inventories; leave the shared browser engine intact.
+
+### Model-facing schema budget
+Compare [actual request fixtures in both profiles](docs/lite-tool-wire.md), including plain, Auto, PTC, explicit picker, mock MCP and discoverable optional tools. This is independent from removal from the distribution archive.

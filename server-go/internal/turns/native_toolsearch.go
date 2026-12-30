@@ -12,6 +12,7 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"errors"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"sort"
 	"strings"
 	"sync"
@@ -207,6 +208,16 @@ func toolSearchRun(ctx context.Context, env *toolSearchEnv, in *jsjson.Object) (
 	limitF, _ := in.Get("limit")
 	limit, _ := limitF.(float64)
 
+	if liteprofile.Enabled() && (searchType == "all" || searchType == "builtin") {
+		names := liteBuiltinMatches(query, env.ts.Builtin, int(limit))
+		if len(names) > 0 {
+			rows := make([]any, 0, len(names))
+			for _, n := range names {
+				rows = append(rows, jsjson.Obj("id", n, "name", n, "type", "builtin"))
+			}
+			return jsjson.Obj("query", query, "found", float64(len(names)), "tools", rows), nil
+		}
+	}
 	cacheKey := searchType + "|" + jsjson.FormatNumber(limit) + "|" + htmlmd.JSTrim(query) + "|" + toolSearchHash(env.mcp, env.ts)
 	toolSearchCache.Lock()
 	if c, ok := toolSearchCache.m[cacheKey]; ok {
@@ -364,3 +375,40 @@ func toolSearchRun(ctx context.Context, env *toolSearchEnv, in *jsjson.Object) (
 }
 
 func isString(v any) bool { _, ok := v.(string); return ok }
+
+// Keep in sync with electron/tools/liteBuiltinDiscovery.ts. Exact IDs and a few
+// task families work even without a tool-selection model or provider account.
+func liteBuiltinMatches(query string, allowed []string, limit int) []string {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" || limit < 1 {
+		return nil
+	}
+	has := map[string]bool{}
+	for _, n := range allowed {
+		if strings.ToLower(n) == q {
+			return []string{n}
+		}
+		has[n] = true
+	}
+	var wish []string
+	switch q {
+	case "chart", "charts", "图表":
+		wish = []string{"pieChart", "barChart"}
+	case "widget", "组件":
+		wish = []string{"widgetReadme", "widgetRenderer"}
+	case "slides", "presentation", "ppt", "幻灯片":
+		wish = []string{"PresentationCreate", "PresentationUpsertSlide", "PresentationRender"}
+	case "files", "文件":
+		wish = []string{"Read", "Glob", "Grep", "Write", "Edit"}
+	}
+	var out []string
+	for _, n := range wish {
+		if has[n] {
+			out = append(out, n)
+			if len(out) >= limit {
+				break
+			}
+		}
+	}
+	return out
+}
