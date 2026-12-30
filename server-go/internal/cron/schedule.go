@@ -120,6 +120,9 @@ func (s *Service) scheduleJob(t *task, job *jsonx.Object, starts map[string]floa
 	id := job.Val("id")
 	k := mapKey(id)
 	s.unscheduleJob(id)
+	if litePersonalJob(job) {
+		return
+	}
 	name := toStr(job.Val("name"))
 	schedule := job.Val("schedule")
 	switch job.Val("scheduleType") {

@@ -261,6 +261,9 @@ func (a *App) sbBotsListed() []api.BotProfile {
 // server, unless they are hidden in Settings (features_shown.go). The bots
 // are read either way, since their chats stay out of the list by them.
 func (a *App) sbBotsShown() bool {
+	if !liteSectionAvailable("bots") {
+		return false
+	}
 	if a.client == nil {
 		return false
 	}

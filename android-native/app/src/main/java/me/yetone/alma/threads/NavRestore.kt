@@ -60,6 +60,7 @@ object NavRestore {
         if (safeMode) return emptyList()
         return ids.filter { id ->
             id.isNotEmpty() &&
+                (me.yetone.alma.LiteProfile.personalAvailable || !me.yetone.alma.personal.PersonalRoute.isPersonalPage(id)) &&
                 !id.startsWith(AgentRoute.NEW_PREFIX) &&
                 (!id.startsWith("draft-") || hasLiveThread(id))
         }

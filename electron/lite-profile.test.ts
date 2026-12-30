@@ -1,7 +1,7 @@
 import express from 'express';
 import { once } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { liteEnabled, liteBundledSkillAllowed, liteCollaborationPath, liteProductGate, liteVoicePath, liteChannelPath } from './lite-profile';
+import { liteEnabled, liteBundledSkillAllowed, liteCollaborationPath, liteProductGate, liteVoicePath, liteChannelPath, litePersonalPath, litePersonalJob } from './lite-profile';
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -55,7 +55,9 @@ describe('Lite runtime profile', () => {
             expect((await fetch(url + '/api/team/status')).status).toBe(204);
             expect((await fetch(url + '/api/tts/generate')).status).toBe(204);
             expect((await fetch(url + '/api/channels/telegram')).status).toBe(204);
+            expect((await fetch(url + '/api/personal')).status).toBe(204);
             vi.stubEnv('ALMA_LITE','1');
+            for (const path of ['/api/personal/dispatch','/api/bots','/api/rooms/id','/api/groups/targets']) expect((await fetch(url + path)).status).toBe(404);
             for (const path of ['/api/channels/telegram','/api/discord/servers','/api/feishu/connect/start','/api/weixin/qrcode','/api/dingtalk/restart','/api/raft/status','/api/settings/test-telegram','/api/settings/test-dingtalk','/api/plugin-channels','/api/chat/id/send-text','/api/bots/id/channels']) {
                 expect(liteChannelPath(path)).toBe(true);
                 expect((await fetch(url + path, { method:'POST' })).status).toBe(404);
@@ -66,6 +68,15 @@ describe('Lite runtime profile', () => {
         } finally {
             await new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve()));
         }
+    });
+
+    it('pauses product-personal jobs without excluding ordinary scheduled chats', () => {
+        vi.stubEnv('ALMA_LITE','1');
+        for (const payload of [{personalCheckIn:true},{viaAgent:true},{botId:'bot-a'}]) expect(litePersonalJob(payload)).toBe(true);
+        for (const payload of [{threadId:'chat'},{botId:'alma',threadId:'chat'},{}]) expect(litePersonalJob(payload)).toBe(false);
+        for (const path of ['/api/personal/dispatch','/api/bots','/api/rooms/id','/api/groups/targets']) expect(litePersonalPath(path)).toBe(true);
+        for (const path of ['/api/threads/old-bot-thread','/api/cron/jobs','/api/mobile-relay/status','/api/mcp-servers','/api/webhooks']) expect(litePersonalPath(path)).toBe(false);
+        vi.stubEnv('ALMA_LITE','0');expect(litePersonalJob({botId:'bot-a'})).toBe(false);
     });
 
     it('allows an explicit upstream comparison without editing user settings', () => {

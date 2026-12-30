@@ -589,6 +589,9 @@ func (s *Server) lazyIdleRoute(r *http.Request, group string) bool {
 // no main thread, so the notification watcher stays "off" and Node never
 // pushes notification info. nil: Node's.
 func (s *Server) personalIdle() *personal.Agent {
+	if liteprofile.Enabled() {
+		return nil
+	}
 	if !s.idleFor("PERSONAL") {
 		return nil
 	}

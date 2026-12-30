@@ -421,6 +421,9 @@ func (a *App) settingsSearch(query string) []settingsHit {
 	seen := map[string]bool{}
 next:
 	for _, h := range a.settingsIndex() {
+		if !liteSectionAvailable("personal") && (h.anchor == "settings-chat-alma-card" || h.anchor == "settings-chat-companion") {
+			continue
+		}
 		for _, term := range terms {
 			if !strings.Contains(h.hay, term) {
 				continue next

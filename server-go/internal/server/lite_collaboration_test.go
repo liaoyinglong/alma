@@ -158,3 +158,24 @@ func TestLiteCollaborationChannelHTTP(t *testing.T) {
 		}
 	}
 }
+
+func TestLiteCollaborationPersonalHTTP(t *testing.T) {
+	t.Setenv("ALMA_LITE", "1")
+	s := New(Config{DataDir: t.TempDir(), Routes: "all"})
+	if s.Bots != nil || s.personalGoBoot() || s.personalBootNeed(context.Background(), nil) != "" || s.personalIdle() != nil {
+		t.Fatal("Personal/bot runtime woke in Lite")
+	}
+	s.early.Store(true)
+	for _, path := range []string{"/api/personal", "/api/personal/dispatch", "/api/bots", "/api/bots/id", "/api/rooms", "/api/groups/bots", "/api/groups/targets"} {
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, httptest.NewRequest("POST", "http://127.0.0.1"+path, nil))
+		if w.Code != 404 {
+			t.Errorf("%s: %d", path, w.Code)
+		}
+	}
+	for _, path := range []string{"/api/threads", "/api/threads/old-bot-thread", "/api/cron/jobs", "/api/webhooks", "/api/mcp-servers", "/api/mobile-relay/status", "/api/people-search"} {
+		if liteprofile.PersonalPath(path) {
+			t.Errorf("core %s blocked", path)
+		}
+	}
+}
