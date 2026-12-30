@@ -98,7 +98,16 @@ func TestLiteCollaborationUnifiedChats(t *testing.T) {
 		tt.Advance(16 * time.Millisecond)
 		tt.Frame()
 	}
-	if len(sbRowsOf(tt, "Chats")) != 1 || tt.HasText("Uncategorized") || !tt.HasText("Built-in conversation") || !tt.HasText("No-folder conversation") {
+	sidebarRows := func() []ui.Rect {
+		var out []ui.Rect
+		for _, rect := range sbRowsOf(tt, "Chats") {
+			if rect.X < a.sb.width {
+				out = append(out, rect)
+			}
+		}
+		return out
+	}
+	if len(sidebarRows()) != 1 || tt.HasText("Uncategorized") || !tt.HasText("Built-in conversation") || !tt.HasText("No-folder conversation") {
 		t.Fatalf("unified sidebar missing: %q", tt.Texts())
 	}
 	if dir := os.Getenv("ALMA_LITE_UI_SHOTS"); dir != "" {
@@ -118,9 +127,12 @@ func TestLiteCollaborationUnifiedChats(t *testing.T) {
 		tt.SetRendering(false)
 	}
 	a.handleEvent(ev("thread_generating", map[string]any{"id": "unassigned", "isGenerating": true}))
-	if e := tt.Click("Chats"); e != nil {
-		t.Fatal(e)
+	rows := sidebarRows()
+	if len(rows) != 1 {
+		t.Fatal("Chats group not found for fold")
 	}
+	row := rows[0]
+	tt.ClickAt(row.X+row.W/2, row.Y+row.H/2)
 	for i := 0; i < 30; i++ {
 		tt.Advance(16 * time.Millisecond)
 		tt.Frame()
@@ -130,6 +142,15 @@ func TestLiteCollaborationUnifiedChats(t *testing.T) {
 	}
 	if a.threadByID("normal").WorkspaceID == nil || *a.threadByID("normal").WorkspaceID != "builtin" || a.threadByID("unassigned").WorkspaceID != nil || *a.threadByID("missing").WorkspaceID != "deleted" {
 		t.Fatal("display unification changed workspace IDs")
+	}
+	archivable := a.ux38ProjectThreads("builtin")
+	slices.Sort(archivable)
+	if !slices.Equal(archivable, []string{"missing", "normal"}) {
+		t.Fatalf("Archive All membership (busy excluded): %q", archivable)
+	}
+	a.unread["missing"] = true
+	if unread := a.ux42Unread(); !unread["builtin"] || !unread[sbUncat] {
+		t.Fatalf("unread alias lost: %v", unread)
 	}
 	// With no eligible built-in default the no-project group is still Chats.
 	a.sb.workspaces = a.sb.workspaces[1:]

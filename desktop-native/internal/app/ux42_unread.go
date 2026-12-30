@@ -34,6 +34,11 @@ func (a *App) ux42Unread() map[string]bool {
 			out[sbUncat] = true
 		}
 	}
+	if w := a.liteChatsDefault(); w != nil && (out[sbUncat] || out[w.ID]) {
+		// Keep both aliases for old saved sidebar workspaces; the picker
+		// draws only the canonical Chats entry.
+		out[sbUncat], out[w.ID] = true, true
+	}
 	return out
 }
 

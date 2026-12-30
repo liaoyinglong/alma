@@ -11,7 +11,7 @@ import (
 // A display alias only. Never send this alias to the server as workspaceId;
 // retain the actual default workspace for new chats when one exists.
 func (a *App) liteUnifiedChats() bool {
-	return os.Getenv("ALMA_LITE") != "0" && !a.rcRemote()
+	return os.Getenv("ALMA_LITE") != "0" && !a.rcRemote() && (a.client == nil || !a.client.Remote)
 }
 func (a *App) liteChatsDefault() *api.Workspace {
 	if !a.liteUnifiedChats() {

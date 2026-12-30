@@ -917,7 +917,7 @@ func (a *App) sbWsMenu(c *ui.Context, p *theme.Palette) {
 				}
 				canOpen = true
 			}
-			if ids := a.ux38ProjectThreads(ws.ID); len(ids) > 0 && ws.ID != sbUncat { // ux38_archive.go
+			if ids := a.ux38ProjectThreads(ws.ID); len(ids) > 0 && (ws.ID != sbUncat || a.isLiteChatsProject(ws.ID)) { // ux38_archive.go
 				if canOpen {
 					menuSeparator(c, p)
 				}

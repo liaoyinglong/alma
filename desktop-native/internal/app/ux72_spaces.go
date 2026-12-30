@@ -172,7 +172,7 @@ func (a *App) ux72SpaceOf(project string) string {
 	// A historical split between two sidebar workspaces can remain stored:
 	// while in a workspace containing either alias the combined group is
 	// checked there. Only an explicit move changes those preferences.
-	if sp := a.ux72Cur(); sp != nil {
+	if sp := a.ux72Cur(); a.liteUnifiedChats() && sp != nil {
 		for _, p := range sp.Projects {
 			if a.scopeProjectID(p) == project {
 				return sp.ID
