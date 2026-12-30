@@ -330,7 +330,7 @@ func (s *Service) Keys(ctx context.Context, req KeysRequest) (*KeysResult, error
 		if len(kept) > 0 {
 			log.Printf("[AutoToolSelection] Tools loaded on earlier turns kept active: %v", kept)
 		}
-		res.InitialActiveTools = BuildInitialActiveTools(withLoaded, avail, ptc, headless)
+		res.InitialActiveTools = turntools.BuildInitialActiveTools(withLoaded, avail, ptc, headless)
 		active := map[string]bool{}
 		for _, t := range res.InitialActiveTools {
 			active[t] = true
@@ -762,48 +762,6 @@ func (s *Service) ptcEnabled(ctx context.Context) (bool, error) {
 	return adv.Val("programmaticToolCalling") != false, nil
 }
 
-// Always-on tools (electron/tools/activeToolSet.ts).
-// They live in turntools (with gateChosenTools), which turnprep reads too.
-var (
-	AlwaysActive         = turntools.AlwaysActive
-	HeadlessAlwaysActive = turntools.HeadlessAlwaysActive
-	PTCActive            = turntools.PTCActive
-	companions           = turntools.Companions
-)
-
-// BuildInitialActiveTools is buildInitialActiveTools.
-func BuildInitialActiveTools(effective []string, available map[string]bool, ptc, headless bool) []string {
-	set := newOrderedSet()
-	for _, k := range effective {
-		set.add(k)
-	}
-	always := AlwaysActive
-	if headless {
-		always = HeadlessAlwaysActive
-	}
-	for _, k := range always {
-		set.add(k)
-	}
-	if ptc && available["run_script"] {
-		for _, k := range PTCActive {
-			if available[k] {
-				set.add(k)
-			}
-		}
-	}
-	for _, c := range companions {
-		if !set.has[c.Parent] {
-			continue
-		}
-		for _, k := range c.With {
-			if available[k] {
-				set.add(k)
-			}
-		}
-	}
-	return set.list
-}
-
 // Catalog is resolveAllAvailableTools(threadId)'s names: built-ins, the MCP
 // tools (and the resource tools), the plugin tools, run_script; then the
 // project boundary and the sub-agents switch.
@@ -913,7 +871,7 @@ func (s *Service) Catalog(ctx context.Context, req CatalogRequest) (*CatalogResu
 
 // boundaryCompanions ride along with their parent capability
 // (projectCard.ts TOOL_COMPANIONS).
-var boundaryCompanions = companions
+var boundaryCompanions = turntools.Companions
 
 // filterBoundary is filterToolsByProjectBoundary over the names.
 func (s *Service) filterBoundary(ctx context.Context, threadID string, names []string) ([]string, error) {

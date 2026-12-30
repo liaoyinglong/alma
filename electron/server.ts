@@ -15659,7 +15659,7 @@ Write it in the same language as the user's message (or the agent's reply if the
         // Auto-inject Generative UI tools (widgetReadme, widgetRenderer, pieChart, barChart)
         // These are always available — the AI decides when to use them based on context
         for (const guiTool of ['widgetReadme', 'widgetRenderer', 'pieChart', 'barChart'] as const) {
-            if (!toolKeys.includes(guiTool)) {
+            if (!liteEnabled() && !toolKeys.includes(guiTool)) {
                 toolEntries.push([guiTool, builtInTools[guiTool]]);
             }
         }

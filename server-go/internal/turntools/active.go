@@ -1,5 +1,7 @@
 package turntools
 
+import "github.com/yetone/alma/server-go/internal/liteprofile"
+
 // active.go holds electron/tools/activeToolSet.ts's tables and
 // turn-tool-gate.ts gateChosenTools (turnkeys and turnprep both read them).
 //
@@ -20,6 +22,15 @@ var (
 	}{{"Bash", []string{"BashOutput", "KillShell"}}, {"Task", []string{"TaskOutput"}}}
 )
 
+// DefaultActive keeps optional chart/widget schemas searchable without sending
+// them on every Lite turn. A hand-picked tool is still honored.
+func DefaultActive() []string {
+	if liteprofile.Enabled() {
+		return []string{"ToolSearch", "AskUserQuestion"}
+	}
+	return AlwaysActive
+}
+
 // artifactTools is turn-tool-gate.ts ARTIFACT_TOOLS.
 var artifactTools = []string{"Write", "Edit", "Read", "Glob", "Bash", "Skill"}
 
@@ -27,7 +38,7 @@ var artifactTools = []string{"Write", "Edit", "Read", "Glob", "Bash", "Skill"}
 // the gated catalog and the active list Node hands the model.
 func GateChosenTools(catalog, active, toolKeys, skillRequired []string, artifacts bool) (gated, activeOut []string) {
 	want := newNameSet()
-	for _, group := range [][]string{toolKeys, skillRequired, AlwaysActive} {
+	for _, group := range [][]string{toolKeys, skillRequired, DefaultActive()} {
 		for _, k := range group {
 			want.add(k)
 		}
@@ -93,4 +104,37 @@ func (o *nameSet) add(s string) {
 		o.has[s] = true
 		o.list = append(o.list, s)
 	}
+}
+
+// BuildInitialActiveTools is buildInitialActiveTools.
+func BuildInitialActiveTools(effective []string, available map[string]bool, ptc, headless bool) []string {
+	set := newNameSet()
+	for _, k := range effective {
+		set.add(k)
+	}
+	always := DefaultActive()
+	if headless {
+		always = HeadlessAlwaysActive
+	}
+	for _, k := range always {
+		set.add(k)
+	}
+	if !liteprofile.Enabled() && ptc && available["run_script"] {
+		for _, k := range PTCActive {
+			if available[k] {
+				set.add(k)
+			}
+		}
+	}
+	for _, c := range Companions {
+		if !set.has[c.Parent] {
+			continue
+		}
+		for _, k := range c.With {
+			if available[k] {
+				set.add(k)
+			}
+		}
+	}
+	return set.list
 }

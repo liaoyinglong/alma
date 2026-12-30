@@ -107,7 +107,7 @@ func TestLiteCoreToolSet(t *testing.T) {
 			beforeCatalog = catalog
 			beforeGated = gated
 			beforeActive = active
-		} else if len(beforeCatalog)-len(catalog) != 24 || !slices.Equal(beforeGated, gated) || !slices.Equal(beforeActive, active) {
+		} else if len(beforeCatalog)-len(catalog) != 24 || len(beforeGated)-len(gated) != 4 || len(beforeActive)-len(active) != 4 {
 			t.Fatal("ordinary selected tool set differs")
 		}
 	}

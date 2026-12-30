@@ -1,3 +1,4 @@
+import { liteEnabled } from './lite-profile';
 /**
  * A chat whose skills the user turned off — the composer's skill menu
  * cleared ("清除全部"), or Settings → Chat → default skill selection
@@ -50,7 +51,11 @@ export function searchableBuiltins(builtinNames: readonly string[], catalog: rea
     const names = builtinNames.filter(name => name !== 'ToolSearch');
     if (!catalog) return names;
     const has = new Set(catalog);
-    return names.filter(name => has.has(name));
+    const scoped = names.filter(name => has.has(name));
+    // PTC is created per turn, not in builtInTools. In Lite it is discovered
+    // rather than sent on every turn, and only while the actual catalog allows it.
+    if (liteEnabled() && has.has('run_script') && !scoped.includes('run_script')) scoped.push('run_script');
+    return scoped;
 }
 
 /**

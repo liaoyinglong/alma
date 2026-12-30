@@ -11,7 +11,7 @@
  * was how an unpicked tool stayed callable. ToolSearch goes too — there is
  * nothing left for it to find.
  */
-import { ALWAYS_ACTIVE_TOOL_KEYS, expandActiveToolCompanions } from './tools/activeToolSet';
+import { defaultActiveToolKeys, expandActiveToolCompanions } from './tools/activeToolSet';
 
 const AUTO_TOOL_SELECTION = '__auto__';
 const ARTIFACT_TOOLS = ['Write', 'Edit', 'Read', 'Glob', 'Bash', 'Skill'];
@@ -34,7 +34,7 @@ export function gateChosenTools<T>(
     activeTools: readonly string[],
     req: { toolKeys: readonly string[]; skillRequiredTools: readonly string[]; artifacts: boolean; extra?: readonly string[] }
 ): { catalog: Record<string, T>; activeTools: string[] } {
-    const want = new Set<string>([...req.toolKeys, ...req.skillRequiredTools, ...ALWAYS_ACTIVE_TOOL_KEYS, ...(req.extra ?? [])]);
+    const want = new Set<string>([...req.toolKeys, ...req.skillRequiredTools, ...defaultActiveToolKeys(), ...(req.extra ?? [])]);
     if (req.artifacts) for (const t of ARTIFACT_TOOLS) want.add(t);
     want.delete('ToolSearch');
     const allow = new Set(expandActiveToolCompanions(want, new Set(Object.keys(catalog))));

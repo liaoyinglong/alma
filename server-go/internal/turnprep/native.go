@@ -12,6 +12,7 @@ package turnprep
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"log"
 	"path/filepath"
 	"strings"
@@ -221,6 +222,9 @@ func goToolSearch(in NativeInputs) *nodebridge.TurnNativeToolSearch {
 		if n != "ToolSearch" && has[n] {
 			ts.Builtin = append(ts.Builtin, n)
 		}
+	}
+	if liteprofile.Enabled() && has["run_script"] {
+		ts.Builtin = append(ts.Builtin, "run_script")
 	}
 	return ts
 }

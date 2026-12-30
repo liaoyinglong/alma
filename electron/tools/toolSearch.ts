@@ -1,3 +1,5 @@
+import { liteEnabled } from '../lite-profile';
+import { liteBuiltinMatches } from './liteBuiltinDiscovery';
 import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { generateText } from 'ai';
@@ -211,6 +213,10 @@ This tool uses AI to understand your query and find matching tools semantically.
             // The built-ins the turn can call (ToolSearch itself excluded): a tool left
             // out of the turn's catalog (Skill with skills off) is never offered.
             const builtinNames = searchableBuiltins(Object.keys(builtInTools), toolHooksContext.getContext()?.toolCatalog);
+            if (liteEnabled() && (type === 'all' || type === 'builtin')) {
+                const names = liteBuiltinMatches(query, builtinNames, limit);
+                if (names.length) return {query, found: names.length, tools: names.map(name => ({id: name, name, type: 'builtin' as const}))};
+            }
             const toolsHash = stableToolsSnapshotHash(mcpTools, pluginTools, builtinNames);
             const cacheKey = `${type}|${limit}|${query.trim()}|${toolsHash}`;
             const cached = getCachedResult(cacheKey);
