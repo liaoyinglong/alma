@@ -51,7 +51,7 @@ export const liteProductGate: RequestHandler = (req, res, next) => {
         res.json({online:false,host:hostname(),offline_reason:'Herdr is unavailable in Lite'});
         return;
     }
-    if (liteCollaborationPath(req.path) || liteVoicePath(req.path) || liteChannelPath(req.path) || litePersonalPath(req.path) || liteHerdrPath(req.path) || liteMemoryActivityPath(req.path)) {
+    if (liteCollaborationPath(req.path) || liteVoicePath(req.path) || liteChannelPath(req.path) || litePersonalPath(req.path) || liteHerdrPath(req.path) || liteMemoryActivityPath(req.path) || liteComputerUsePath(req.path)) {
         res.sendStatus(404);
         return;
     }
@@ -102,4 +102,18 @@ export function liteHerdrPath(path: string): boolean {
  * model and general MCP configuration, remote screen helpers or push. */
 export function liteMemoryActivityPath(path: string): boolean {
     return liteEnabled() && /^\/(?:api\/(?:memories|activity-recorder|tool-model\/memory)|ws\/memory|__alma_go\/(?:activity|activity-node))(?:\/|$)/i.test(path);
+}
+
+/** Only the bundled stdio launcher; an independently configured MCP with the
+ * display name "computer-use" is still an ordinary MCP client. Never rewrite
+ * the persisted configuration to implement a runtime profile. */
+export function liteManagedComputerUse(config: unknown): boolean {
+    if (!liteEnabled() || !config || typeof config !== 'object') return false;
+    const { command, args } = config as { command?: unknown; args?: unknown };
+    return typeof command === 'string' && Array.isArray(args) &&
+        args.some(arg => typeof arg === 'string' && /(?:^|[\\/])alma-computer-use-mcp\.mjs$/.test(arg));
+}
+
+export function liteComputerUsePath(path: string): boolean {
+    return liteEnabled() && /^\/api\/(?:computer-use|pip\/computer-use-activity)(?:\/|$)/i.test(path);
 }

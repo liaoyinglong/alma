@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"log"
 	"math"
 	"net/http"
@@ -343,9 +344,20 @@ func (m *Manager) initializeLocked() {
 func (m *Manager) withPlugins(cfg *jsonx.Object) *jsonx.Object {
 	servers, _ := jsonx.AsObject(cfg.Val("mcpServers"))
 	if m.Plugins != nil {
-		return m.Plugins(servers)
+		servers = m.Plugins(servers)
 	}
-	return servers
+	if !liteprofile.Enabled() {
+		return servers
+	}
+	allowed := jsonx.NewObject()
+	for _, name := range servers.Keys() {
+		c := servers.Val(name)
+		if entry, ok := jsonx.AsObject(c); ok && liteprofile.ManagedComputerUse(entry.Val("command"), entry.Val("args")) {
+			continue
+		}
+		allowed.Set(name, c)
+	}
+	return allowed
 }
 
 // Refresh is refresh(): stop everything, then initialize again. Calls that

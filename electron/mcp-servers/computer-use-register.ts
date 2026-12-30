@@ -1,3 +1,4 @@
+import { liteEnabled } from '../lite-profile';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { app } from '../headless/electron-shim';
@@ -106,7 +107,7 @@ function resolveNodeCommand(): { command: string; prefixArgs: string[]; env?: Re
 }
 
 export function registerComputerUseMCPServer(): void {
-    if (process.platform !== 'darwin') return; // computer-use is macOS-only
+    if (liteEnabled() || process.platform !== 'darwin') return; // computer-use is macOS-only
 
     const configFile = configPath();
     let config: MCPConfig = { mcpServers: {} };

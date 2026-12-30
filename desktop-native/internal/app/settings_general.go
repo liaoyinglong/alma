@@ -147,7 +147,7 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 			// electron/herdr/send-skill.ts: alma-send-file and alma-swarm in the agents' skills folders; off takes Alma's copies away.
 			// settings_agent_skills.go: one check per skill under it (Discord: royce).
 			if liteSectionAvailable("herdr") {
-				s.agentSkillsRow(c, p, mac && !a.rcRemote())
+				s.agentSkillsRow(c, p, mac && !a.rcRemote() && liteSectionAvailable("computer-use"))
 			}
 			s.d1HerdrNotifyRows(c, p) // d1_herdr_notify.go
 			s.toggleRow(c, p, "settings-general-keep-awake", "general.keepAwakeWhileAgentsWork",

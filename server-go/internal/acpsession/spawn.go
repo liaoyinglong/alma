@@ -3,6 +3,7 @@ package acpsession
 import (
 	"context"
 	"fmt"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"io"
 	"os"
 	"sort"
@@ -25,7 +26,7 @@ type MCPServer struct {
 func ConvertMCPServers(servers []MCPServer) []any {
 	out := []any{}
 	for _, s := range servers {
-		if !s.Enabled {
+		if !s.Enabled || liteprofile.ManagedComputerUse(s.Config["command"], s.Config["args"]) {
 			continue
 		}
 		if _, stdio := s.Config["command"]; stdio {

@@ -1,3 +1,4 @@
+import { liteEnabled, liteManagedComputerUse } from './lite-profile';
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { tool, zodSchema, type ToolSet } from 'ai';
 import { z } from 'zod';
@@ -513,7 +514,8 @@ class MCPClientManager extends EventEmitter {
      * Plugins (~/.agents/plugins). Never saved back into mcp.json.
      */
     private runtimeServers(): Record<string, MCPServerConfig> {
-        return withAgentPluginServers(this.readConfig().mcpServers, app.getPath('home'));
+        const servers = withAgentPluginServers(this.readConfig().mcpServers, app.getPath('home'));
+        return liteEnabled() ? Object.fromEntries(Object.entries(servers).filter(([, cfg]) => !liteManagedComputerUse(cfg))) : servers;
     }
 
     async initialize(): Promise<void> {

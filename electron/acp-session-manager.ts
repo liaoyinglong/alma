@@ -1,3 +1,4 @@
+import { liteManagedComputerUse } from './lite-profile';
 /**
  * ACP Session Manager
  *
@@ -397,7 +398,7 @@ export function resolveMcpCommand(command: string, env: NodeJS.ProcessEnv = proc
 export function convertMcpServersToACPFormat(mcpServers: MCPServer[], opts: { local?: boolean } = {}): ACPMcpServer[] {
     const local = opts.local ?? true;
     return mcpServers
-        .filter(server => server.enabled)
+        .filter(server => server.enabled && !liteManagedComputerUse(server.config))
         .map((server): ACPMcpServer => {
             if (isMCPStdioConfig(server.config)) {
                 const stdioConfig = server.config as { command: string; args?: string[]; env?: Record<string, string> };

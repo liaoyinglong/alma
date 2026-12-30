@@ -396,7 +396,7 @@ func legacyImageRows(ctx context.Context, db *sql.DB) int {
 // registerComputerUse (C5) is registerComputerUseMCPServer for the native
 // app's server on macOS. Kill switch ALMA_NODE_GEN_LAZY_CUREG=1.
 func (s *Server) registerComputerUse() {
-	if runtime.GOOS != "darwin" || !s.nodeEnvOn("ALMA_NATIVE_BUNDLE") || os.Getenv("ALMA_NODE_GEN_LAZY_CUREG") == "1" {
+	if liteprofile.Enabled() || runtime.GOOS != "darwin" || !s.nodeEnvOn("ALMA_NATIVE_BUNDLE") || os.Getenv("ALMA_NODE_GEN_LAZY_CUREG") == "1" {
 		return
 	}
 	p, ok := s.nodePaths()

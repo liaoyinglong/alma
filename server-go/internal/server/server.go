@@ -1521,9 +1521,13 @@ func New(cfg Config) *Server {
 	}
 	(&toolanalysis.Route{DB: s.DB, Gen: analysisGen, Relay: analysisRelay, Pricing: s.Caps.Pricing, HeadStart: s.pickHeadStart}).Register(r) // B90
 	s.analysis = &toolanalysis.Bridge{Gen: analysisGen, Relay: analysisRelay}
-	(&computeruse.Service{DB: s.DB, Settings: s.Settings.Stored}).Register(r)
 	s.cuDriver = &computeruse.Driver{Daemon: s.computerUseDaemon, Shutdown: s.computerUseShutdown, Activity: s.cuActivity} // G227: idle, the daemon is Go's
-	s.cuDriver.Register(r)
+	// The shared driver is also used by remote display/open-url. Only its
+	// public agent-automation API is absent from Lite.
+	if !liteprofile.Enabled() {
+		(&computeruse.Service{DB: s.DB, Settings: s.Settings.Stored}).Register(r)
+		s.cuDriver.Register(r)
+	}
 	remotehosts.Register(r, &remotehosts.Service{Daemons: s.remoteFS, DB: s.DB, Status: s.remoteHostStatuses, Dispose: s.remoteHostDispose, ThreadSync: s.Bridge.ThreadSync, Report: s.remoteHostReport})
 	hooks.Register(r, &hooks.Service{Bridge: s.Bridge.Hooks}) // B33: GET/PUT/reload through hooksManager
 	groups.Register(r, func(ctx context.Context, route string, chatID float64, body *jsonx.Object) (int, *jsonx.Object, bool) {
@@ -3289,7 +3293,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	// Do not wake the Node fallback, start a socket, or serve a cached
 	// full-profile response for an unavailable local product.
-	if liteprofile.CollaborationPath(r.URL.Path) || liteprofile.VoicePath(r.URL.Path) || liteprofile.ChannelPath(r.URL.Path) || liteprofile.PersonalPath(r.URL.Path) || liteprofile.HerdrPath(r.URL.Path) || liteprofile.MemoryActivityPath(r.URL.Path) || (liteprofile.Enabled() && (r.URL.Path == pluginchannels.Path || r.URL.Path == personal.NodeBridgePath)) {
+	if liteprofile.CollaborationPath(r.URL.Path) || liteprofile.VoicePath(r.URL.Path) || liteprofile.ChannelPath(r.URL.Path) || liteprofile.PersonalPath(r.URL.Path) || liteprofile.HerdrPath(r.URL.Path) || liteprofile.MemoryActivityPath(r.URL.Path) || liteprofile.ComputerUsePath(r.URL.Path) || (liteprofile.Enabled() && (r.URL.Path == pluginchannels.Path || r.URL.Path == personal.NodeBridgePath)) {
 		http.NotFound(w, r)
 		return
 	}

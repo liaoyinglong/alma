@@ -137,3 +137,46 @@ func MemoryActivityPath(path string) bool {
 	}
 	return false
 }
+
+// ManagedComputerUse selects Alma's shipped stdio script, not the friendly
+// server name. Old managed records stay on disk when switching profiles.
+func ManagedComputerUse(command, args any) bool {
+	if !Enabled() {
+		return false
+	}
+	if _, ok := command.(string); !ok {
+		return false
+	}
+	match := func(arg string) bool {
+		p := strings.ReplaceAll(arg, "\\", "/")
+		return p == "alma-computer-use-mcp.mjs" || strings.HasSuffix(p, "/alma-computer-use-mcp.mjs")
+	}
+	switch a := args.(type) {
+	case []any:
+		for _, x := range a {
+			if s, ok := x.(string); ok && match(s) {
+				return true
+			}
+		}
+	case []string:
+		for _, s := range a {
+			if match(s) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func ComputerUsePath(path string) bool {
+	if !Enabled() {
+		return false
+	}
+	path = strings.ToLower(path)
+	for _, p := range []string{"/api/computer-use", "/api/pip/computer-use-activity"} {
+		if path == p || strings.HasPrefix(path, p+"/") {
+			return true
+		}
+	}
+	return false
+}
