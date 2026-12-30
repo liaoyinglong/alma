@@ -13,8 +13,8 @@ async function run(){
  const messages=[message('m1','user','Review this change in src/App.tsx.',0),message('m2','assistant','The implementation is in [src/App.tsx:2](src/App.tsx:2).\n\nUse the existing shared type.',1)];
  const workspaces=[{id:'fixture-project',name:'Alma demo checkout',path:root,showInList:true}];
  const requests=[], approvals=[];
- const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jK7cAAAAASUVORK5CYII=','base64');
- await fs.writeFile(path.join(root,'fixture.png'),png);
+ await exec('convert',['-size','120x80','gradient:#3067b6-#6ebfe0',path.join(root,'fixture.png')]);
+ const png=await fs.readFile(path.join(root,'fixture.png'));
  const server=http.createServer((req,res)=>{
   requests.push([req.method,req.url]);
   res.setHeader('Content-Type','application/json');
@@ -77,8 +77,7 @@ async function run(){
    console.log('Alma phase: Git diff');await chat.receive({kind:'diff',threadId:thread.id,value:'src/App.tsx'});
    await shot('vscode-native-diff');
    console.log('Alma phase: recorded changes from real DOM');await chat.tell({kind:'testClick',target:'changes'});await until(()=>requests.some(r=>r[1]==='/api/threads/'+thread.id+'/file-writes'),'recorded changes fetched');await pause(300);await chat.tell({kind:'testClick',target:'recorded'});
-   await until(()=>vscode.window.visibleTextEditors.some(e=>e.document.uri.scheme==='alma-before'&&e.document.getText().includes('count = 0')),'recorded before excerpt');
-   assert(vscode.window.visibleTextEditors.some(e=>e.document.uri.scheme==='alma-before'&&e.document.getText().includes('count = 1')));
+   await until(()=>['count = 0','count = 1'].every(text=>vscode.window.visibleTextEditors.some(e=>e.document.uri.scheme==='alma-before'&&e.document.getText().includes(text))),'both historical recorded diff sides');
    await shot('vscode-recorded-tool-diff');
    const old=vscode.window.visibleTextEditors.find(e=>e.document.uri.scheme==='alma-before'&&e.document.getText().includes('count = 0'));
    const original=old.document.uri;
@@ -102,13 +101,18 @@ async function run(){
    const live=message('stream-fixture','assistant','Streaming fixture: ',2);messages.push(live);
    publish('thread_generating',{id:thread.id,isGenerating:true});publish('message_added',live);
    await pause(250);
-   publish('message_delta',{type:'text_append',threadId:thread.id,messageId:live.id,seq:1,partIndex:0,partType:'text',text:'chunk one; '});
+   const d1={type:'text_append',threadId:thread.id,messageId:live.id,seq:1,streamEpoch:'fixture-stream',partIndex:0,partType:'text',text:'chunk one; '};
+   publish('message_delta',{threadId:thread.id,messageId:live.id,deltas:[d1,d1]});
    await pause(150);
-   publish('message_delta',{type:'text_append',threadId:thread.id,messageId:live.id,seq:2,partIndex:0,partType:'text',text:'chunk two.'});
-   await until(()=>chat.testState?.text.includes('Streaming fixture: chunk one; chunk two.'),'real incremental DOM rendering');
+   publish('message_delta',{threadId:thread.id,messageId:live.id,deltas:[{...d1,seq:2,text:'chunk two.'}]});
+   await until(()=>chat.testState?.text.includes('Streaming fixture: chunk one; chunk two.'),'real incremental DOM rendering without duplicate sequence');
    await shot('vscode-streaming-fixture');
    live.message.parts[0].text='Streaming fixture: chunk one; chunk two.';
    publish('message_updated',live);publish('thread_generating',{id:thread.id,isGenerating:false});
+   console.log('Alma phase: reconnect to same thread');
+   const beforeReconnect=requests.filter(r=>r[0]==='GET'&&r[1].startsWith('/api/threads/'+thread.id+'?')).length;
+   for(const ws of threadSockets)ws.terminate();
+   await until(()=>chat.testState?.connected&&requests.filter(r=>r[0]==='GET'&&r[1].startsWith('/api/threads/'+thread.id+'?')).length>beforeReconnect&&chat.testState?.text.includes('Streaming fixture: chunk one; chunk two.'),'reconnected authoritative snapshot');
    assert.equal(requests.filter(r=>r[0]==='WS'&&r[1].includes('generate_response')).length,0,'before selection must not send');
    console.log('Alma phase: human-controlled approval');
    approvals.push({requestId:'fixture-approval',threadId:thread.id,title:'Fixture: confirm tool',message:'Read a file?',source:'tool'});
