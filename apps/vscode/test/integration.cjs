@@ -20,14 +20,14 @@ async function run(){
   if(u.pathname==='/api/workspaces')res.end(JSON.stringify(workspaces));
   else if(u.pathname==='/api/threads')res.end(JSON.stringify([thread]));
   else if(u.pathname==='/api/threads/'+thread.id)res.end(JSON.stringify({...thread,messages}));
-  else if(u.pathname==='/api/models')res.end(JSON.stringify([{id:'model',name:'Test Model',providerId:'fixture',providerName:'Fixture',providerType:'openai',capabilities:{reasoning:true,vision:true}}]));
+  else if(u.pathname==='/api/models')res.end(JSON.stringify({data:[{id:'model',name:'Test Model',providerId:'fixture',providerName:'Fixture',providerType:'openai',capabilities:{reasoning:true,vision:true}}]}));
   else if(u.pathname==='/api/settings')res.end('{}');
   else if(u.pathname==='/api/workspaces/'+workspaces[0].id)res.end(JSON.stringify(workspaces[0]));
   else if(u.pathname.includes('/api/handoff/'))res.end('[]');
   else res.end('[]');
  });
- const wss=new WebSocketServer({noServer:true});
- server.on('upgrade',(r,s,h)=>wss.handleUpgrade(r,s,h,ws=>{ws.on('message',raw=>requests.push(['WS',raw.toString()]));wss.emit('connection',ws,r)}));
+ const wss=new WebSocketServer({noServer:true}),threadSockets=new Set();
+ server.on('upgrade',(r,s,h)=>wss.handleUpgrade(r,s,h,ws=>{if(r.url==='/ws/threads'){threadSockets.add(ws);ws.on('close',()=>threadSockets.delete(ws))}ws.on('message',raw=>requests.push(['WS',raw.toString()]));wss.emit('connection',ws,r)}));
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});
  try{
    await vscode.workspace.getConfiguration('alma').update('port',server.address().port,vscode.ConfigurationTarget.Global);
@@ -81,6 +81,18 @@ async function run(){
    console.log('Alma phase: historical before selection');
    await vscode.commands.executeCommand('alma.addSelection');
    await shot('vscode-before-selection-in-draft');
+   console.log('Alma phase: synthetic streaming message');
+   await until(()=>threadSockets.size>0,'live thread socket');
+   const publish=(type,data)=>{for(const ws of threadSockets)ws.send(JSON.stringify({type,data,timestamp:new Date().toISOString()}))};
+   const live=message('stream-fixture','assistant','Streaming fixture: ',2);messages.push(live);
+   publish('thread_generating',{id:thread.id,isGenerating:true});publish('message_added',live);
+   await pause(250);
+   publish('message_delta',{type:'text_append',threadId:thread.id,messageId:live.id,seq:1,partIndex:0,partType:'text',text:'chunk one; '});
+   await pause(150);
+   publish('message_delta',{type:'text_append',threadId:thread.id,messageId:live.id,seq:2,partIndex:0,partType:'text',text:'chunk two.'});
+   await shot('vscode-streaming-fixture');
+   live.message.parts[0].text='Streaming fixture: chunk one; chunk two.';
+   publish('message_updated',live);publish('thread_generating',{id:thread.id,isGenerating:false});
    assert.equal(requests.filter(r=>r[0]==='WS'&&r[1].includes('generate_response')).length,0,'before selection must not send');
  }finally{for(const ws of wss.clients)ws.terminate();wss.close();server.close()}
 }
