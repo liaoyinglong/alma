@@ -138,6 +138,9 @@ jobs:
         working-directory: server-go
         run: go vet ./...
 
+      - name: Upstream stream ordering and dormant Lite orchestration (isolated)
+        run: bash scripts/upstream-sync-regressions.sh
+
       - name: Data and agent tests
         working-directory: server-go
         run: >-
@@ -213,7 +216,8 @@ jobs:
         working-directory: desktop-native
         run: |
           go test -count=1 ./internal/ledger
-          go test -count=1 ./internal/app -run 'TestMp|TestSentMessageFloatsInOnce|TestArrivedMessageFloatsInOnce|TestEntryMotionIsEarnedNotDrawn|TestSendKey'
+          go test -count=1 ./internal/app -run 'TestMp|TestSentMessageFloatsInOnce|TestArrivedMessageFloatsInOnce|TestEntryMotionIsEarnedNotDrawn|TestSendKey|TestMessageUpdatedForAbsentRowKeepsEarlyDeltas|TestZombieGeneratingClearedByErrorAndSnapshot|TestSplitSwapPreservesPerPaneY2State|TestNextOptimisticIDMonotonic'
+          go test -count=1 ./internal/api -run '^Test(Accumulator|MergeSnapshot|StreamTailCap|MetadataUpdate)'
 
       - name: Full and Lite Settings navigation (synthetic local profile)
         working-directory: desktop-native
@@ -254,7 +258,7 @@ jobs:
 
       - name: Row-key and ledger tests
         working-directory: android-native
-        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests 'me.yetone.alma.chat.RowKeysTest' --tests 'me.yetone.alma.chat.LiveOrderTest' --tests 'me.yetone.alma.chat.ThreadFetchRaceTest'
+        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests 'me.yetone.alma.chat.RowKeysTest' --tests 'me.yetone.alma.chat.LiveOrderTest' --tests 'me.yetone.alma.chat.ThreadFetchRaceTest' --tests 'me.yetone.alma.artifacts.ScreenPhoneFitTest' --tests 'me.yetone.alma.artifacts.ScreenPictureAreaTest'
 
       - name: Lite Android profile and historical voice note rendering
         working-directory: android-native
@@ -294,7 +298,9 @@ jobs:
             --tests 'me.yetone.alma.chat.FileViewerTest' \
             --tests 'me.yetone.alma.relay.AeadStreamOrderTest' \
             --tests 'me.yetone.alma.relay.StreamedBodiesFrameTest' \
-            --tests 'me.yetone.alma.relay.RelayFallbackTest'
+            --tests 'me.yetone.alma.relay.RelayFallbackTest' \
+            --tests 'me.yetone.alma.artifacts.ScreenPhoneFitTest' \
+            --tests 'me.yetone.alma.artifacts.ScreenPictureAreaTest'
 
       - uses: actions/upload-artifact@v4
         with:
@@ -385,7 +391,7 @@ jobs:
         working-directory: android-native
         run: |
           ./gradlew --no-daemon :app:connectedDebugAndroidTest \
-            -Pandroid.testInstrumentationRunnerArguments.class=me.yetone.alma.LiteSurfaceTest,me.yetone.alma.chat.AttachmentChipsTest,me.yetone.alma.app.ApprovalActionsTest,me.yetone.alma.relay.ResumeTunnelTest
+            -Pandroid.testInstrumentationRunnerArguments.class=me.yetone.alma.LiteSurfaceTest,me.yetone.alma.chat.AttachmentChipsTest,me.yetone.alma.app.ApprovalActionsTest,me.yetone.alma.relay.ResumeTunnelTest,me.yetone.alma.artifacts.ScreenFitFirstTest,me.yetone.alma.artifacts.ScreenKeysPadTest
 
       - uses: actions/upload-artifact@v4
         if: always()

@@ -6513,6 +6513,11 @@
             "groupByWorkspace": "Nhóm theo không gian làm việc",
             "groupByStatus": "Nhóm theo trạng thái",
             "wsStyle": "Kiểu không gian làm việc",
+            "filter": "Lọc",
+            "unreadOnly": "Chỉ chưa đọc",
+            "groupAndSort": "Nhóm và sắp xếp",
+            "manageWorkspace": "Quản lý {{name}}",
+            "wsStyleFilter": "Biểu tượng lọc",
             "wsStyleChips": "Chip",
             "wsStyleCards": "Thẻ",
             "wsStyleDeck": "Bộ bài",
@@ -7443,7 +7448,14 @@
             "metricShort": "Chỉ số mục tiêu",
             "metricDesc": "Chỉ số đo lường và đích tùy chọn",
             "frozenShort": "Đường dẫn cố định",
-            "frozenDesc": "Tệp tác nhân không được sửa"
+            "frozenDesc": "Tệp tác nhân không được sửa",
+            "mode": "Verification",
+            "modeAuto": "AI Auto",
+            "modeCustom": "Custom",
+            "autoDesc": "AI automatically chooses and dry-runs the right check for each task",
+            "probeBtn": "Preview & test",
+            "autoBadge": "AI Auto",
+            "goalPh": "Optional: describe in plain language what counts as passing"
         },
         "autopilot": {
             "enable": "Tự lái (lặp tới khi đạt kiểm chứng)",
@@ -7798,7 +7810,7 @@
         },
         "obj": {
             "remove": "Xoá",
-            "add": "Thêm lệnh, ví dụ: go test ./..."
+            "add": "Describe what counts as done, e.g. all unit tests pass and build succeeds"
         },
         "signoff": "Người đánh giá ký duyệt",
         "filter": {

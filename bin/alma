@@ -9379,9 +9379,30 @@ Without --squad: the squad of the project this folder is in.`;
         }
         if (sub === 'detect-verify') {
             const boardQ = flag('--board');
+            const cardQ = flag('--card');
+            const titleQ = flag('--title');
+            const useAI = has('--ai') || !!cardQ || !!titleQ;
             const dir = rest.join(' ').trim();
+            const resolvedDir = dir ? _path.resolve(dir.replace(/^~(?=$|\/)/, _os.homedir())) : '';
+            if (useAI) {
+                const body = { dryRun: !has('--no-dry-run') };
+                if (resolvedDir) body.dir = resolvedDir;
+                if (boardQ) body.boardId = boardQ;
+                if (cardQ) body.cardId = await resolveCardArg(cardQ);
+                if (titleQ) body.title = titleQ;
+                const o = await call('POST', '/api/boards/detect-verify', body);
+                if (asJson) {
+                    console.log(JSON.stringify(o, null, 2));
+                    return;
+                }
+                const v = o.verify || {};
+                const dry = o.dryRunRan ? ` (dry-run exit=${o.dryRunExit}, ${o.dryRunDurationMs}ms)` : '';
+                console.log(`[${o.source || 'auto'}] ${v.command || '(review gate)'}${dry}`);
+                if (v.autoSummary) console.log(`  ${v.autoSummary}`);
+                return;
+            }
             const qs = new URLSearchParams();
-            if (dir) qs.set('dir', _path.resolve(dir.replace(/^~(?=$|\/)/, _os.homedir())));
+            if (resolvedDir) qs.set('dir', resolvedDir);
             if (boardQ) qs.set('boardId', boardQ);
             const o = await call('GET', `/api/boards/detect-verify?${qs.toString()}`);
             if (asJson) {

@@ -853,6 +853,7 @@ final class ThreadModel {
     /// not have begun on the Mac, so "idle" from the Mac is not news.
     private var ownSendInFlight: Bool { sendsInFlight > 0 || !unacked.isEmpty }
     private var sendsInFlight = 0
+    private var optimisticSeq = 0
 
     /// The Mac's state says the turn is over, though its end never reached
     /// this page: settle the streaming rows as `thread_generating:false`
@@ -860,6 +861,7 @@ final class ThreadModel {
     /// `turnEndTick`, which is for the live end of a turn.
     private func endTurnFromSync() {
         flushPendingDeltas(structural: true)
+        let hadHoles = !earlyDeltas.isEmpty || accumulators.values.contains { $0.hasGap }
         isGenerating = false
         retryStatus = nil
         for id in accumulators.keys { finalizeStreaming(id) }
@@ -868,6 +870,7 @@ final class ThreadModel {
         gapResyncTask = nil
         gapResync.resetAll()
         scheduleCacheSave()
+        if hadHoles { resync() }
         drainQueue()
     }
 
@@ -1197,7 +1200,17 @@ final class ThreadModel {
         // An edit lands as a sibling of the old message: the server's
         // message_added truncates the old tail through the ledger, so no
         // optimistic row is needed (and one would double up the slot).
-        let optimisticId = replacing == nil ? (resendOf ?? "optimistic-\(Int(Date().timeIntervalSince1970 * 1000))") : nil
+        let optimisticId: String?
+        if replacing == nil {
+            if let resendOf {
+                optimisticId = resendOf
+            } else {
+                optimisticSeq &+= 1
+                optimisticId = "optimistic-\(Int(Date().timeIntervalSince1970 * 1000))-\(optimisticSeq)"
+            }
+        } else {
+            optimisticId = nil
+        }
         // Sent while a reply is streaming: it joins that turn at the next
         // step (as on the Mac) rather than waiting or racing a second turn.
         // An edit branches the tree, so it is never a steer. Nor is a bot
@@ -1995,6 +2008,7 @@ final class ThreadModel {
                 noteStreamActivity()
             }
             if !on && reason != "reset" {
+                let hadHoles = !earlyDeltas.isEmpty || accumulators.values.contains { $0.hasGap }
                 retryStatus = nil
                 for id in accumulators.keys { finalizeStreaming(id) }
                 earlyDeltas.removeAll()
@@ -2003,6 +2017,7 @@ final class ThreadModel {
                 gapResync.resetAll()
                 turnEndTick &+= 1
                 scheduleCacheSave()
+                if hadHoles { resync() }
                 drainQueue()
             }
         case "generation_retry":
@@ -2030,9 +2045,15 @@ final class ThreadModel {
             if !activePath.contains(m.id) { activePath.append(m.id) }
             mergeLive(m)
             if m.role == .assistant {
-                var acc = DeltaAccumulator(message: m)
-                if let early = earlyDeltas.removeValue(forKey: m.id) { _ = acc.apply(early) }
-                accumulators[m.id] = acc
+                if accumulators[m.id] != nil {
+                    accumulators[m.id]!.reconcile(snapshot: m, authoritative: false)
+                    if let early = earlyDeltas.removeValue(forKey: m.id) { _ = accumulators[m.id]!.apply(early) }
+                } else {
+                    var acc = DeltaAccumulator(message: m)
+                    if let early = earlyDeltas.removeValue(forKey: m.id) { _ = acc.apply(early) }
+                    accumulators[m.id] = acc
+                }
+                let acc = accumulators[m.id]!
                 replace(acc.message)
                 if acc.hasGap {
                     scheduleGapResync(id: m.id)
@@ -2149,6 +2170,7 @@ final class ThreadModel {
             workspace.handleTerminalEvent(e)
         case "generation_error":
             flushPendingDeltas(structural: true)
+            let hadHoles = !earlyDeltas.isEmpty || accumulators.values.contains { $0.hasGap }
             lastError = e.data["error"]?.string
             isGenerating = false
             retryStatus = nil
@@ -2157,6 +2179,7 @@ final class ThreadModel {
             gapResyncTask?.cancel()
             gapResyncTask = nil
             gapResync.resetAll()
+            if hadHoles { resync() }
             // After a failed reply, what waits is the reader's to send.
             if !queued.isEmpty { holdQueue = true }
         case "generation_stopped":
