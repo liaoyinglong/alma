@@ -20,16 +20,16 @@ $HasMise = [bool](Get-Command mise -ErrorAction SilentlyContinue)
 
 function Invoke-Tool {
     param(
-        [Parameter(Mandatory = $true)][string]$Command,
-        [Parameter(ValueFromRemainingArguments = $true)][string[]]$Args
+        [string]$Command,
+        [string[]]$CommandArgs = @()
     )
     if ($HasMise) {
-        & mise exec -- $Command @Args
+        & mise exec -- $Command @CommandArgs
     } else {
-        & $Command @Args
+        & $Command @CommandArgs
     }
     if ($LASTEXITCODE -ne 0) {
-        throw "Command failed with exit code ${LASTEXITCODE}: $Command $($Args -join ' ')"
+        throw "Command failed with exit code ${LASTEXITCODE}: $Command $($CommandArgs -join ' ')"
     }
 }
 
@@ -71,13 +71,13 @@ Push-Location $RepoRoot
 try {
     if (-not $NoBuild -and -not $DesktopOnly) {
         Write-Host "[dev-lite] Building server (pnpm build:server)..."
-        Invoke-Tool pnpm build:server
+        Invoke-Tool -Command "pnpm" -CommandArgs @("build:server")
     }
 
     if ($ServerOnly) {
         Write-Host "[dev-lite] Starting server (node bin/server.mjs)..."
         $env:ALMA_PORT = "$Port"
-        Invoke-Tool node bin/server.mjs
+        Invoke-Tool -Command "node" -CommandArgs @("bin/server.mjs")
         return
     }
 
@@ -85,7 +85,7 @@ try {
     try {
         if (-not $NoBuild) {
             Write-Host "[dev-lite] Building desktop app (go build -o build/alma-lite.exe .)..."
-            Invoke-Tool go build -o build/alma-lite.exe .
+            Invoke-Tool -Command "go" -CommandArgs @("build", "-o", "build/alma-lite.exe", ".")
         }
 
         if (-not (Test-Path $DesktopExe)) {
@@ -94,7 +94,7 @@ try {
 
         Write-Host "[dev-lite] Starting desktop app ($DesktopExe)..."
         $env:ALMA_PORT = "$Port"
-        Invoke-Tool $DesktopExe
+        Invoke-Tool -Command $DesktopExe
     } finally {
         Pop-Location
     }
