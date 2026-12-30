@@ -38,7 +38,30 @@ func TestDAlmaRendererFixture(t *testing.T) {
 	if _, err := schema.Migrate(context.Background(), filepath.Join(dir, store.DBFile)); err != nil {
 		t.Fatal(err)
 	}
-	s := New(Config{DataDir: dir, Daemon: true, DAlmaShared: true, BuildVersion: "fixture-version", Child: nodechild.Config{Lazy: true, Node: filepath.Join(dir, "fixture-node-unavailable"), Script: filepath.Join(dir, "fixture-node-unavailable.mjs")}})
+	// Hold the existing Go-only lazy backend in its idle state. Optional
+	// app probes (plugins/crew/etc.) may request Node, but this screenshot
+	// fixture deliberately cannot start one. Without parking those requests
+	// the real local hub changes ownership to the nonexistent Node and a
+	// second client can race the first client's optional probes. No core API,
+	// socket message, or history is mocked.
+	var s *Server
+	child := nodechild.Config{Lazy: true, Node: filepath.Join(dir, "fixture-node-unavailable"), Script: filepath.Join(dir, "fixture-node-unavailable.mjs"),
+		OnWake: func(reason string) {
+			if s != nil {
+				s.Child.Park("renderer fixture: Node intentionally unavailable")
+			}
+		},
+	}
+	s = New(Config{DataDir: dir, Daemon: true, DAlmaShared: true, BuildVersion: "fixture-version", Child: child})
+	s.Threads.LocalHub = func() bool { return true }
+	s.Bridge.Idle = func() bool { return true }
+	// The supervisor never runs in this fixture. A cancelled Run marks it
+	// stopped and resolves outstanding bridge waits before server close.
+	stopNode := func() {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		_ = s.Child.Run(ctx)
+	}
 	s.openDB()
 	if s.DB() == nil {
 		t.Fatal("no fixture DB")
@@ -59,6 +82,7 @@ func TestDAlmaRendererFixture(t *testing.T) {
 		s.ServeHTTP(w, r.WithContext(ctx))
 	}))
 	defer srv.Close()
+	defer stopNode()
 	call := func(method, path string, body any, out any, want int) {
 		b, err := json.Marshal(body)
 		if err != nil {

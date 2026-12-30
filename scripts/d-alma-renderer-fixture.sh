@@ -27,10 +27,10 @@ for n in $(seq 1 100); do
   sleep .1
 done
 test -s "$D_ALMA_TEST_FIXTURE_MANIFEST"
-# Two independent native D-Alma App connection states attach to the same
-# actual fixture backend. The fixture deliberately cannot execute Node-only
-# features; the Full backend has its own shared-DB API test.
+# Each profile opens two independent native D-Alma App connection states
+# against the same actual Go-only backend; no Node-only feature is tested.
 D_ALMA_FIXTURE_UI_PROFILE=1 "$sandbox/native" -test.run '^TestDAlmaConnectedNative$' -test.v
+D_ALMA_FIXTURE_UI_PROFILE=0 "$sandbox/native" -test.run '^TestDAlmaConnectedNative$' -test.v
 touch "$sandbox/fixture.json.done"
 wait "$pid"; pid=""
 cat "$sandbox/backend.log"
