@@ -251,10 +251,24 @@ jobs:
           test -c /dev/kvm
           sudo chgrp "$(id -gn)" /dev/kvm
           sudo chmod g+rw /dev/kvm
-          sdkmanager "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
-          echo no | avdmanager create avd --force -n alma_lite_ci -k "system-images;android-35;google_apis;x86_64"
-          "$ANDROID_HOME/emulator/emulator" -avd alma_lite_ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 -cores 2 >"$RUNNER_TEMP/alma-emulator.log" 2>&1 &
-          adb wait-for-device
+          # GitHub's image installs these under ANDROID_HOME, but does not
+          # necessarily put the SDK command line tools or adb on PATH.
+          # https://github.com/actions/runner-images/blob/main/images/ubuntu/scripts/build/install-android-sdk.sh
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          SDK_MANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDK_MANAGER" ]; then
+            SDK_MANAGER="$(find -L "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager -print -quit)"
+          fi
+          test -x "$SDK_MANAGER"
+          SDK_BIN="$(dirname "$SDK_MANAGER")"
+          export ANDROID_HOME="$SDK_ROOT" ANDROID_SDK_ROOT="$SDK_ROOT"
+          export PATH="$SDK_BIN:$SDK_ROOT/platform-tools:$SDK_ROOT/emulator:$PATH"
+          printf '%s\n' "$SDK_BIN" "$SDK_ROOT/platform-tools" "$SDK_ROOT/emulator" >> "$GITHUB_PATH"
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$SDK_ROOT" "$SDK_ROOT" >> "$GITHUB_ENV"
+          "$SDK_MANAGER" --sdk_root="$SDK_ROOT" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
+          echo no | "$SDK_BIN/avdmanager" create avd --force -n alma_lite_ci -k "system-images;android-35;google_apis;x86_64"
+          "$SDK_ROOT/emulator/emulator" -avd alma_lite_ci -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 3072 -cores 2 >"$RUNNER_TEMP/alma-emulator.log" 2>&1 &
+          timeout 180 adb wait-for-device
           for i in $(seq 1 150); do
             [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" ] && break
             sleep 2
