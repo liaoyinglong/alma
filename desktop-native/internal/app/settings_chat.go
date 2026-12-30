@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"math"
+	"os"
 	"strconv"
 	"strings"
 
@@ -319,8 +320,10 @@ func (a *App) chatAdvanced(c *ui.Context, p *theme.Palette) {
 		T("settings.chat.infographicEnabled", "Enable infographic visualization"), T("settings.chatShort.infographic", "Encourage the AI to draw visualizations"), md, nil)
 	// Off: a plain assistant, no emotion/fatigue/selfie/personality-growth
 	// prompts in chats (turn-prompt.ts companionOff, Discord: flydreamu2).
-	chatSwitch(c, p, s, "settings-chat-companion", "chat.companionEnabled",
-		T("settings.chat.companionEnabled", "Companion persona"), T("settings.chatShort.companion", "Emotions, fatigue, selfies and personality growth in chats"), false, nil)
+	if os.Getenv("ALMA_LITE") == "0" {
+		chatSwitch(c, p, s, "settings-chat-companion", "chat.companionEnabled",
+			T("settings.chat.companionEnabled", "Companion persona"), T("settings.chatShort.companion", "Emotions, fatigue, selfies and personality growth in chats"), false, nil)
+	}
 	// Her card at the sidebar's top, on its own switch: Companion persona
 	// off is a plain assistant, not necessarily no card (Discord: flydreamu2).
 	// Never set, it follows Companion persona, as it did before (persCardOff).

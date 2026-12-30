@@ -24,6 +24,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 )
 
 const (
@@ -156,7 +157,10 @@ func Load(req Request) (*Context, error) {
 	}
 	cfg := filepath.Join(home, ".config", "alma")
 	c := &Context{}
-	own := botUserPath(cfg, req.SoulPath)
+	own := ""
+	if !liteprofile.Enabled() {
+		own = botUserPath(cfg, req.SoulPath)
+	}
 	owner, err := c.loadUser(cfg, req.WorkspacePath, own)
 	if err != nil {
 		return nil, err
@@ -168,10 +172,13 @@ func Load(req Request) (*Context, error) {
 	// A bot's own file needs no name in it: the setup text would have the
 	// bot write the shared one.
 	c.UserMdMissing = len(owner) == 0 && own == ""
+	c.loadSecurity(cfg)
+	if liteprofile.Enabled() {
+		return c, nil
+	}
 	if err := c.loadSoul(cfg, req.SoulPath); err != nil {
 		return nil, err
 	}
-	c.loadSecurity(cfg)
 	if err := c.loadFileMemory(cfg, strings.TrimSpace(req.MemoryDir), req.Today, req.Yesterday); err != nil {
 		return nil, err
 	}

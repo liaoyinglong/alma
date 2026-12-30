@@ -16,6 +16,7 @@ vi.mock('./persona-context', () => ({ loadPersonaContext: vi.fn() }));
 vi.mock('./shellDetector', () => ({ getShellInfo: vi.fn(), isPwsh: vi.fn() }));
 
 import { assembleBasePrompt, promptClock, withoutEvolution, type BasePromptFacts } from './turn-prompt';
+import { estimateTokensFromText } from './token-counter';
 
 const TESTDATA = path.join(__dirname, '..', 'server-go', 'internal', 'turnprompt', 'testdata');
 const GOLDEN = path.join(TESTDATA, 'golden.jsonl');
@@ -43,6 +44,29 @@ describe('assembleBasePrompt golden', () => {
             process.stdout.write('GOLDEN-BEGIN\n' + got + 'GOLDEN-END\n');
         }
         expect(got).toBe(fs.readFileSync(GOLDEN, 'utf8'));
+    });
+
+    it('reduces Lite prompt estimates while keeping explicit controls', () => {
+        const cases = JSON.parse(fs.readFileSync(path.join(TESTDATA, 'cases.json'), 'utf8')) as Array<{ name: string; facts: BasePromptFacts }>;
+        const metrics = (p: ReturnType<typeof assembleBasePrompt>) => ({
+            system: estimateTokensFromText(p.systemPrompt),
+            dynamic: estimateTokensFromText(p.dynamicContext),
+            once: (p.once ?? []).reduce((sum, text) => sum + estimateTokensFromText(text), 0),
+        });
+        for (const c of cases.filter(c => c.name.startsWith('lite-'))) {
+            const full = assembleBasePrompt({ ...c.facts, lite: false });
+            const lite = assembleBasePrompt(c.facts);
+            const before = metrics(full);
+            const after = metrics(lite);
+            const total = (m: typeof before) => m.system + m.dynamic + m.once;
+            expect(total(after)).toBeLessThan(total(before));
+            expect(lite.fileMemoryContext).toBe('');
+            expect(lite.once ?? []).toEqual([]);
+            expect(lite.systemPrompt).toContain(c.facts.persona.securityContext);
+            expect(lite.dynamicContext).toContain('Authoritative Local DateTime');
+            if (!c.facts.acp && !c.facts.plainChat) expect(lite.systemPrompt).toContain('<notification_protocol>');
+            console.log('[lite prompt]', c.name, JSON.stringify({ before, after }));
+        }
     });
 
     it('teaches no links to a chat a channel answers in', () => {
@@ -102,7 +126,10 @@ describe('assembleBasePrompt golden', () => {
     it('drops the companion sections when Companion persona is off, keeping SOUL.md and the chat UI (Discord: flydreamu2)', () => {
         const cases = JSON.parse(fs.readFileSync(path.join(TESTDATA, 'cases.json'), 'utf8')) as Array<{ name: string; facts: BasePromptFacts }>;
         const plain = cases.find(c => c.name === 'darwin-plain')!.facts;
-        for (const facts of [...['darwin-soul-companion-off', 'win-pwsh7-companion-off'].map(n => cases.find(c => c.name === n)!.facts), { ...plain, companionOff: true }]) {
+        for (const facts of [
+            ...['darwin-soul-companion-off', 'win-pwsh7-companion-off'].map(n => cases.find(c => c.name === n)!.facts),
+            { ...plain, companionOff: true },
+        ]) {
             expect(facts.companionOff).toBe(true);
             const off = assembleBasePrompt(facts);
             const on = assembleBasePrompt({ ...facts, companionOff: false });
@@ -139,12 +166,14 @@ describe('assembleBasePrompt golden', () => {
         expect(assembleBasePrompt({ ...plain, channelBindingPrompt: '   ' }).systemPrompt).toBe(base);
         const withPrompt = assembleBasePrompt({ ...plain, channelBindingPrompt: '  Focus on backend Go code.  ' }).systemPrompt;
         expect(withPrompt).toBe(
-            base + '\n\nCHANNEL WORKSPACE PROMPT - Follow these additional instructions configured for this channel workspace binding:\nFocus on backend Go code.'
+            base +
+                '\n\nCHANNEL WORKSPACE PROMPT - Follow these additional instructions configured for this channel workspace binding:\nFocus on backend Go code.'
         );
         const acpBase = assembleBasePrompt({ ...plain, acp: true }).systemPrompt;
         const acpWithPrompt = assembleBasePrompt({ ...plain, acp: true, channelBindingPrompt: 'Focus on backend Go code.' }).systemPrompt;
         expect(acpWithPrompt).toBe(
-            acpBase + '\n\nCHANNEL WORKSPACE PROMPT - Follow these additional instructions configured for this channel workspace binding:\nFocus on backend Go code.'
+            acpBase +
+                '\n\nCHANNEL WORKSPACE PROMPT - Follow these additional instructions configured for this channel workspace binding:\nFocus on backend Go code.'
         );
     });
 

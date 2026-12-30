@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 )
 
 // G45: the WeChat bot's lifecycle in Go. With Config.Owned (EnvOwned in
@@ -33,6 +34,9 @@ func (s *Service) Owned() bool { return s.cfg.Owned && s.cfg.BotInGo }
 
 // Boot is the boot's initializeWeixinBot.
 func (s *Service) Boot() {
+	if liteprofile.Enabled() {
+		return
+	}
 	if !s.Owned() {
 		return
 	}

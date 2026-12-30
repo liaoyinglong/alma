@@ -26,6 +26,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
 )
 
@@ -178,6 +179,9 @@ func str(v any) string {
 // Boot starts the robot when settings.dingtalk is enabled with a Client
 // ID and secret.
 func (s *Service) Boot() {
+	if liteprofile.Enabled() {
+		return
+	}
 	if s == nil {
 		return
 	}

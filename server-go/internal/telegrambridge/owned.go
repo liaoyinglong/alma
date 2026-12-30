@@ -13,6 +13,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"github.com/yetone/alma/server-go/internal/memplatform"
 )
 
@@ -89,6 +90,9 @@ type ownedCtl struct {
 
 // Boot starts Go's own bot from the stored settings (server start).
 func (s *Service) Boot() {
+	if liteprofile.Enabled() {
+		return
+	}
 	if !s.cfg.BotInGo {
 		return
 	}

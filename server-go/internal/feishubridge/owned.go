@@ -16,6 +16,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"github.com/yetone/alma/server-go/internal/providers"
 )
 
@@ -80,6 +81,9 @@ func (s *Service) BotInGo() bool { return s.cfg.BotInGo }
 
 // Boot is the boot's initializeFeishuBot('feishu'), then 'lark'.
 func (s *Service) Boot() {
+	if liteprofile.Enabled() {
+		return
+	}
 	if !s.cfg.BotInGo {
 		return
 	}

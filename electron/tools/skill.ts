@@ -2,6 +2,7 @@ import { tool, zodSchema } from 'ai';
 import { z } from 'zod';
 import { userNamedSkill } from '../skills/manualSkills';
 import { skillsManager } from '../skills/skillsManager';
+import { liteBundledSkillAllowed } from '../lite-profile';
 import { checkSkillAgainstBoundary } from '../projectCard';
 import { tagNativeTool } from './nativeTool';
 import { toolHooksContext } from './toolHooks';
@@ -93,7 +94,7 @@ Important:
             return `Skill "${skillData.name}" is not available in this chat: the user turned it off. Available skills: ${inTurn}`;
         }
 
-        if (!skillData.enabled) {
+        if (!skillData.enabled || !liteBundledSkillAllowed(skillData.name, skillData.source)) {
             return `Skill "${skillData.name}" exists but is currently disabled.`;
         }
 

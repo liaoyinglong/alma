@@ -32,6 +32,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"github.com/yetone/alma/server-go/internal/store"
 	"github.com/yetone/alma/server-go/internal/toolmodel"
 )
@@ -151,6 +152,9 @@ func memSetting(db *sql.DB, key string, def any) any {
 // retrieve runs retrieveMemoriesForContext; errDefer leaves it to Node.
 func (s *Service) retrieve(ctx context.Context, req retrieveRequest, progress func(stage, message string, used []Memory, note ...any)) (retrieval, error) {
 	none := retrieval{used: []Memory{}}
+	if liteprofile.Enabled() {
+		return none, nil
+	}
 	if s.Rewrite == nil {
 		return none, errDefer
 	}

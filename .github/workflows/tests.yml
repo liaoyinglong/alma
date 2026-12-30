@@ -17,6 +17,11 @@ concurrency:
   # A newer push still replaces the one that waits.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# The original regression suite exercises upstream/full behavior. Lite-specific
+# tests explicitly enable the default runtime profile and use shared goldens.
+env:
+  ALMA_LITE: '0'
+
 jobs:
   unit:
     name: Unit tests
@@ -122,7 +127,7 @@ jobs:
           ./internal/store ./internal/schema ./internal/threadshttp
           ./internal/bots ./internal/memories ./internal/activity
           ./internal/dataimport ./internal/promptapps ./internal/workspaces
-          ./internal/turnprompt ./internal/toolapproval
+          ./internal/turnprompt ./internal/liteprofile ./internal/toolapproval
           ./internal/acphost ./internal/acpsession ./ai/acp
 
       # The runner has Chrome, and Ubuntu's own rules about its sandbox.

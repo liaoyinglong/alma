@@ -236,6 +236,7 @@ import {
     TEMPORARY_MEMORY_CLEANUP_PROMPT,
     type ParsedMemory,
 } from './memory-service';
+import { liteEnabled, liteBundledSkillAllowed } from './lite-profile';
 import { LAYER3_MERGE_SYSTEM_PROMPT, memorySleepService } from './memory-sleep-service';
 import { localEmbeddingService } from './local-embedding-service';
 import type { MemoryMetadata, MemoryDurability, MCPServerConfigData } from './database-schema';
@@ -4222,7 +4223,7 @@ function goNativeSkillsConfig(threadId: string, skillAllow?: readonly string[] |
                 id: s.id,
                 name: s.name,
                 path: s.path,
-                enabled: s.enabled,
+                enabled: s.enabled && liteBundledSkillAllowed(s.name, s.source),
                 ...(s.manualOnly && !userNamedSkill(threadId, s) ? { manualOnly: true } : {}),
             })),
             available: skillsManager.getEnabledSkills().map(s => s.name),
@@ -9722,7 +9723,7 @@ export class APIServer {
             // Settings → General → "Start Claude Code and Codex without permission prompts", for the agents the server starts too.
             skipPermissions: () => skipPermissionsOn(parseStoredSettings(databaseService.getSettings())),
             // Settings → General → Use Herdr: off, Herdr Core is not started with Alma.
-            herdrEnabled: () => herdrEnabledOn(parseStoredSettings(databaseService.getSettings())),
+            herdrEnabled: () => !liteEnabled() && herdrEnabledOn(parseStoredSettings(databaseService.getSettings())),
             autoResumeOn: () => autoResumeUsageLimitOn(parseStoredSettings(databaseService.getSettings())),
             recapsOn: () => herdrRecapsOn(parseStoredSettings(databaseService.getSettings())),
             newWorkspacesOnTui: () => herdrNewWorkspacesOnTui(parseStoredSettings(databaseService.getSettings())),
@@ -26773,6 +26774,7 @@ One line, in the language of the user's message. Match the storage format. No qu
         userId?: string,
         toolModelOverride?: string
     ): Promise<{ context: string; usedMemories: Array<{ id: string; content: string }> }> {
+        if (liteEnabled()) return { context: '', usedMemories: [] };
         // Settings → Memory → Memory source = MCP server: that server's own
         // memory answers instead of Alma's (Discord: xinmm).
         const mcpMemory = mcpMemoryServer();
@@ -27416,6 +27418,7 @@ Do NOT include any explanation, just output the title directly.${
     // memoryExtracted metadata (G5c-3: also threads-rt after-turn-node
     // 'memory', for a Go turn whose step Go hands back).
     private runTurnMemory(threadId: string, messageId: string, messages: UIMessage[], model: string, provider: Provider | null): void {
+        if (liteEnabled()) return;
         this.summarizeAndStoreMemories(threadId, messages, model, provider, messageId)
             .then(result => {
                 // Always mark message as having been processed for memory extraction (even if no memories were created/deleted)
@@ -27468,6 +27471,7 @@ Do NOT include any explanation, just output the title directly.${
     ): Promise<{ created: Array<{ id: string; content: string }>; deleted: Array<{ id: string; content: string }> }> {
         const startTime = performance.now();
         const emptyResult = { created: [], deleted: [] };
+        if (liteEnabled()) return emptyResult;
 
         // Check if thread is in incognito mode - skip memory extraction/storage
         const thread = databaseService.getThreadById(threadId);
@@ -28318,7 +28322,7 @@ ${memoryList}`;
         try {
             const isIsolatedThread =
                 (databaseService.getThreadById(threadId)?.metadata as Record<string, unknown> | null | undefined)?.isolated === true;
-            let personalContext = isIsolatedThread ? null : this.personalAgent?.contextFor(threadId, opts?.source);
+            let personalContext = isIsolatedThread || liteEnabled() ? null : this.personalAgent?.contextFor(threadId, opts?.source);
             // Settings → Chat → Companion persona off (turn-prompt.ts companionOff).
             const companionOff = () => {
                 try {
@@ -29237,7 +29241,7 @@ ${memoryList}`;
         const threadSkillIds = threadForAnalysis?.skillIds;
         const skillSettingsResult = databaseService.getSettings();
         let activityAllowed = false;
-        if (!isolatedRun) {
+        if (!isolatedRun && !liteEnabled()) {
             try {
                 activityAllowed = activityContextOn(skillSettingsResult ? JSON.parse(skillSettingsResult.settingsData) : undefined);
             } catch {
@@ -29538,7 +29542,7 @@ ${memoryList}`;
                                 }
                               : undefined,
                       memory:
-                          userTextForAnalysis.trim() && goMemoryRetrievalOn()
+                          !liteEnabled() && userTextForAnalysis.trim() && goMemoryRetrievalOn()
                               ? { message: userTextForAnalysis, threadId, userId: memUserId, toolModel: preResolvedMemoryToolModel }
                               : undefined,
                       skills:
@@ -29577,7 +29581,7 @@ ${memoryList}`;
                       viaGo<ToolAnalysisResult | null>('tools', cappedToolAnalysis, null, toolAnalysisTimedOut) ?? cappedToolAnalysis()
                   )
                 : Promise.resolve(null),
-            userTextForAnalysis.trim()
+            !liteEnabled() && userTextForAnalysis.trim()
                 ? (viaGo('memory', cappedMemoryRetrieval, noMemories, memoryRetrievalTimedOut) ?? cappedMemoryRetrieval())
                 : Promise.resolve({ context: '', usedMemories: [] as Array<{ id: string; content: string }> }),
             analyzesSkills
@@ -43951,6 +43955,7 @@ ${result.logs}
     }
 
     private initializeTelegramBot(): void {
+        if (liteEnabled()) return;
         if (goTelegramBot()) return; // G39: Go runs the bot (telegrambridge/owned.go)
         try {
             const settingsRow = databaseService.getSettings();
@@ -44639,6 +44644,7 @@ ${result.logs}
     }
 
     private initializeDiscordBot(): void {
+        if (liteEnabled()) return;
         if (goDiscordBot()) return; // G21b: Go runs the bot (discordbridge/owned.go)
         try {
             const settingsRow = databaseService.getSettings();
@@ -44693,6 +44699,7 @@ ${result.logs}
     }
 
     private initializeFeishuBot(brand: FeishuBrand = 'feishu'): void {
+        if (liteEnabled()) return;
         if (goFeishuBot()) return; // G21a: Go runs the bridge (feishubridge/owned.go)
         try {
             // Never create a second bridge for the same brand — a duplicate
@@ -44753,6 +44760,7 @@ ${result.logs}
 
     // ── WeChat (微信) Bot ─────────────────────────────
     private initializeWeixinBot(): void {
+        if (liteEnabled()) return;
         if (goWeixinOwned()) return; // G45: Go's (weixinbridge/owned.go)
         try {
             const settingsRow = databaseService.getSettings();
@@ -44787,6 +44795,7 @@ ${result.logs}
 
     // ── Raft (raft.build) External Agent ─────────────────────────────
     private initializeRaftBot(): void {
+        if (liteEnabled()) return;
         // G284: the Go server owns the agent (server-go/internal/raftbridge).
         if (process.env.ALMA_GO_RAFT_OWNED === '1') return;
         try {

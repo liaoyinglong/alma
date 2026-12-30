@@ -72,7 +72,7 @@ func sidebarAlmaCardOn(card, companion any) bool {
 	if v, ok := card.(bool); ok {
 		return v
 	}
-	return companion != false
+	return os.Getenv("ALMA_LITE") == "0" && companion != false
 }
 
 // persName is the personal agent's name: the card's, and the main

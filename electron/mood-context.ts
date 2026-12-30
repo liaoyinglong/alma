@@ -9,6 +9,7 @@
  * {"fallback": reason}, and on a fallback (or a failed request) this file's
  * own loader runs.
  */
+import { liteEnabled } from './lite-profile';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -57,6 +58,8 @@ export async function loadMoodContextInNode(threadId: string): Promise<MoodConte
         const parentTitle = parentThread?.title || 'Unknown';
         parentThreadPrompt = `\n\nPARENT THREAD — This conversation was forked from thread "${parentTitle}" (${currentThread.parentThreadId}). If you need context from the previous conversation, use: \`alma thread messages ${currentThread.parentThreadId} --limit 20\` to read recent messages from the parent thread.`;
     }
+
+    if (liteEnabled()) return { parentThreadPrompt, emotionPrompt: '', fatiguePrompt: '' };
 
     // Emotion system — load base + context emotions
     let emotionPrompt = '';

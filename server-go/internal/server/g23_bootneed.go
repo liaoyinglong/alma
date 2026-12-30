@@ -54,6 +54,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/botlane"
 	"github.com/yetone/alma/server-go/internal/herdr"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"github.com/yetone/alma/server-go/internal/mcpclient"
 	"github.com/yetone/alma/server-go/internal/secrets"
 )
@@ -554,6 +555,9 @@ func agentSkillsOffStored(ctx context.Context, db *sql.DB) []string {
 // herdrEnabledStored is the herdrEnabled option, herdrEnabledOn of the
 // stored settings, on in the same cases.
 func herdrEnabledStored(ctx context.Context, db *sql.DB) bool {
+	if liteprofile.Enabled() {
+		return false
+	}
 	return storedSettingOn(ctx, db, herdr.Enabled)
 }
 

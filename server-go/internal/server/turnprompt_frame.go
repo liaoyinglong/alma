@@ -24,6 +24,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/contextimages"
 	"github.com/yetone/alma/server-go/internal/embeddings"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/personal"
 	"github.com/yetone/alma/server-go/internal/plugins"
@@ -162,8 +163,8 @@ func (s *Server) turnPromptHead(threadID string, in, out *jsonx.Object) {
 		cancel()
 	}
 	s.prepReqs.Update(id, func(q *turnprep.Request) {
-		q.SkillIDs, q.SkillsWhy, q.SkillName = ids, skillsWhy, name                        // G7 step 4.2c
-		q.SkillsRequired = turnprep.SkillsRequired(out.Val("skills"))                      // group 3
+		q.SkillIDs, q.SkillsWhy, q.SkillName = ids, skillsWhy, name   // G7 step 4.2c
+		q.SkillsRequired = turnprep.SkillsRequired(out.Val("skills")) // group 3
 		q.SkillsAutoTools, q.SkillsPickedTools = turnprep.SkillsAutoTools(out.Val("skills"))
 		if q.Native != nil {
 			q.Native.Skills, q.Native.SkillsWhy = natSkills, natSkillsWhy // G7 part 4
@@ -308,7 +309,7 @@ func (s *Server) turnPromptRequest(threadID, id string, in *jsonx.Object) {
 		PerspectiveBotID: persp.BotID, OwnerName: persp.OwnerName, TagUserSpeaker: persp.TagUser,
 	})
 	tail := &nodebridge.TurnSystemTail{QuickChat: quick}
-	if h.Val("activityRecorder") == true {
+	if !liteprofile.Enabled() && h.Val("activityRecorder") == true {
 		tail.Activity = activityRecorderOn(ctx, db)
 	}
 	// G212: the activity part of the dynamic context, from Go's history.

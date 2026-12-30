@@ -1,3 +1,4 @@
+import { liteBundledSkillAllowed } from '../lite-profile';
 import * as fs from 'fs';
 import * as fsp from 'fs/promises';
 import * as os from 'os';
@@ -777,6 +778,7 @@ class SkillsManager {
     }
 
     private offered(skill: Skill): boolean {
+        if (!liteBundledSkillAllowed(skill.name, skill.source)) return false;
         if (skill.manualOnly) return false; // the user's to run (isManualOnly)
         const gate = this.offerGates.get(skill.name.toLowerCase());
         if (!gate) return true;

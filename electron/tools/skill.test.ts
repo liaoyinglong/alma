@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 const skills = [
+    { id: 'voice', name: 'voice', path: '/s/voice', enabled: true, content: 'VOICE BODY', source: 'bundled' },
     { id: 'img', name: 'image-gen', path: '/s/image-gen', enabled: true, content: 'IMAGE BODY', source: 'bundled' },
     { id: 'ai', name: 'always', path: '/s/always', enabled: true, content: 'ALWAYS BODY', source: 'agents' },
     { id: 'rex', name: 'rex', path: '/Users/me/.agents/skills/rex', enabled: true, content: 'Run `rex __internal skill`', source: 'agents' },
@@ -34,6 +35,16 @@ async function run(skill: string, skillAllow?: string[]): Promise<string> {
 const NOTE = 'Installed on this computer, not on the remote host';
 
 describe('Skill tool', () => {
+    it('rejects bundled Voice in Lite even by an old ID', async () => {
+        vi.stubEnv('ALMA_LITE', '1');
+        try {
+            expect(await run('voice')).toContain('currently disabled');
+            expect(await run('voice')).not.toContain('VOICE BODY');
+            expect(await run('deploy')).toContain('DEPLOY BODY');
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
     it('does not load a skill the chat turned off, even by name (Discord: Lifesign)', async () => {
         const out = await run('image-gen', ['ai']);
         expect(out).not.toContain('IMAGE BODY');

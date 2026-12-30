@@ -24,6 +24,7 @@ import (
 	"github.com/coder/websocket"
 	"github.com/yetone/alma/server-go/internal/chanops"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"github.com/yetone/alma/server-go/internal/threadshttp"
 )
 
@@ -101,6 +102,9 @@ func (s *Service) Owned() bool { return s != nil && s.cfg.Owned }
 
 // Boot is the boot's initializeRaftBot.
 func (s *Service) Boot() {
+	if liteprofile.Enabled() {
+		return
+	}
 	if !s.Owned() {
 		return
 	}
