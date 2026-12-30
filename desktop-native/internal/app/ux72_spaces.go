@@ -168,9 +168,20 @@ func (a *App) ux72Delete(id string) {
 
 // ux72SpaceOf is the workspace project id sits in, "" for none.
 func (a *App) ux72SpaceOf(project string) string {
+	project = a.scopeProjectID(project)
+	// A historical split between two sidebar workspaces can remain stored:
+	// while in a workspace containing either alias the combined group is
+	// checked there. Only an explicit move changes those preferences.
+	if sp := a.ux72Cur(); a.liteUnifiedChats() && sp != nil {
+		for _, p := range sp.Projects {
+			if a.scopeProjectID(p) == project {
+				return sp.ID
+			}
+		}
+	}
 	for _, sp := range a.ux72Spaces() {
 		for _, p := range sp.Projects {
-			if p == project {
+			if a.scopeProjectID(p) == project {
 				return sp.ID
 			}
 		}
@@ -180,11 +191,12 @@ func (a *App) ux72SpaceOf(project string) string {
 
 // ux72Move puts project in workspace to ("" for none), out of any other.
 func (a *App) ux72Move(project, to string) {
+	project = a.scopeProjectID(project)
 	sps := a.ux72Spaces()
 	for i := range sps {
 		ps := sps[i].Projects[:0:0]
 		for _, p := range sps[i].Projects {
-			if p != project {
+			if a.scopeProjectID(p) != project {
 				ps = append(ps, p)
 			}
 		}
@@ -228,10 +240,7 @@ func (a *App) ux72Adopt(t *api.Thread) {
 	if sp == nil || t == nil {
 		return
 	}
-	id := sbUncat
-	if t.WorkspaceID != nil && *t.WorkspaceID != "" && a.sbWorkspace(*t.WorkspaceID) != nil {
-		id = a.ux39Root(*t.WorkspaceID)
-	}
+	id := a.scopeThreadProject(t)
 	if a.ux72SpaceOf(id) == "" {
 		a.ux72Move(id, sp.ID)
 	}
@@ -242,7 +251,7 @@ func (a *App) ux72Adopt(t *api.Thread) {
 // counted.
 func (a *App) ux72Count(sp ux72Space) string {
 	n := 0
-	for _, id := range sp.Projects {
+	for _, id := range a.scopeProjectIDs(sp.Projects) {
 		if a.sbWsLive(id) {
 			n++
 		}

@@ -115,6 +115,7 @@ func TestSidebarDeduplicatesRoomsAndBotDMs(t *testing.T) {
 // horizontally aligned with list headers and push up cleanly above the next
 // project header (diag-test) instead of overlapping it.
 func TestSidebarWholeListScrollsAndStickyNeverOverlaps(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0") // upstream separate Uncategorized view
 	prev := i18n.Language()
 	i18n.SetLanguage("en")
 	defer i18n.SetLanguage(prev)
