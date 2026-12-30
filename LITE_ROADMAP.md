@@ -1,6 +1,6 @@
 # Alma Lite — Roadmap
 
-> Status: first reversible Lite runtime pass merged in #1. See [first-pass evidence](docs/lite-first-pass.md) and [Team/People isolation, screenshots and outstanding gates](docs/lite-collaboration.md). No physical code or user-data deletion yet.
+> Status: reversible isolation for the requested products is implemented across #1–#8, including Android launcher/widget (see [Android acceptance](docs/android-lite-acceptance.md)) and [built-in Memory/Activity](docs/lite-memory-activity.md). PRs may still be stacked or under review. No physical code or user-data deletion yet.
 > Upstream baseline: [yetone/alma@509922b](https://github.com/yetone/alma/commit/509922b33ec40ea54340bf62a1941585cfd9c1cb).
 
 ## 目标
@@ -23,7 +23,7 @@
 | Keep/Review | 基本工具、Skills、Prompt 配置、工具发现 | 保留必要能力与用户主动配置；其他按实际用量逐项设为可选，不默认注入全量工具说明 |
 | Remove | Herdr 集成 | 不再提供 Herdr 工作区/终端 Agent 聚合；不要因此删除普通 Chat 的 cwd/文件交互或 ACP |
 | Remove | Voice | 语音输入、合成、陪伴相关 UI、服务、模型和打包依赖；不影响文本或图片附件 |
-| Remove | Alma MCP Server | 移除 Alma 自身对外提供 MCP Server 的产品入口、路由及相关注入。是否也移除 Alma 的 MCP Client/外部工具连接需另行确认；不要改写外部 ACP Agent 自己的 MCP 配置 |
+| Remove | Alma MCP Server | 移除 Alma 自身对外提供 MCP Server 的产品入口、路由及相关注入。已确认保留 Alma MCP Client/外部工具连接、ACP MCP 配置；未发现独立的 Alma Chat 对外服务入口，不误删 Computer Use helper 或 ACP tool proxy |
 | Remove | Channels | 不再维护聊天渠道机器人、渠道适配器和渠道 Prompt；Android/Relay 不是要删除的 Channels |
 | Remove | People、Team、Personal、Personal Agent、Bot Rooms | 移除这些产品人设/协作/房间功能及绑定的工具、上下文、页面、后台任务；不删除账户配对、普通会话或个人配置 |
 | Remove | 自动长期 Memory、陪伴/人格注入 | 停止默认检索、生成、写入及注入相关记忆；现有数据先留存，可独立导出/迁移 |
@@ -63,7 +63,7 @@ Android ── LAN / E2E Relay ───┼── alma-server (Go + Node sidecar
 
 - [x] P0 — 创建同步后的独立 lite 分支，记录范围和维护约定。
 - [ ] P1 — 建立基线：明确保留路径、模块依赖清单、Go/Node 对应实现、工具与 Prompt 注入清单；先保证原始内置 Chat、ACP、Android Relay 的可复现测试。每一个保留功能都要有验证方式。
-- [ ] P2 — 划定 Lite capability/profile（首轮已有 Prompt、自动 Memory、bundled Skills、渠道 bot boot 和 Chat 默认入口；已隔离 People/Team 和残留的渠道唤醒；已隔离 Voice；已隔离 Channels 和旧设置变更/定时任务/插件渠道的外部发送路径；已隔离 Personal/Personal Agent/Bot Rooms；本轮隔离 Herdr agent 面板及自动安装 skill 的入口，保留同名 remote transport；剩余 Memory 等显式入口待审计）：在统一入口禁用 Voice、渠道、People/Team/Personal/Bot Rooms、长期记忆、Herdr、对外 MCP Server；desktop/Android UI、后台启动、工具注册及 prompt assembly 同步处理。先不改数据库 schema，不改生产 Relay。按模块做小提交。
+- [x] P2 — 已实现明确范围的 runtime/UI/API/profile 隔离：Voice、外部 Channels、People/Team/Personal/Bot Rooms、Herdr agent dashboard、内置长期 Memory 与 Activity recorder，保留普通 Chat、ACP、MCP Client、Relay 和 shared transport。Android launcher/widget 与旧 intent 回退同时接入；真实设备和 off-LAN Relay 仍未验收。未改数据库 schema 或生产 Relay。上游暂未发现独立 Alma Chat outbound MCP 服务；不把内部工具代理误删。
 - [ ] P3 — 实测 Prompt 和工具减量：保证两条 Agent 路径正常流式输出、审批、取消，连续两轮及重启恢复；核实曾禁用的模块不再触发检索、注入、后台任务。记录 full/lite 数据。
 - [ ] P4 — 按依赖图真正删除已隔离的冗余代码、测试、构建项和依赖。清理文档和多语言入口。保留旧数据兼容或明确迁移/导出方案；不把数据删除当作代码精简。
 - [ ] P5 — 维护可持续性：为 Lite 保留必要范围的构建/测试门槛，按固定上游版本同步。仅在明确请求时发布 Lite 安装包或升级 Relay。
@@ -92,4 +92,4 @@ Android ── LAN / E2E Relay ───┼── alma-server (Go + Node sidecar
 
 ## 下一步决策
 
-后续审计 Memory、Activity recorder 等其他可选能力与独立 Boards/Legion/Lead 的范围，再验证 P3 核心链路，再精简实现。Leon 已确认保留 MCP Client（含 ACP 配置）；当前树未找到独立的 Alma Chat 对外 MCP 服务，不将 Computer Use 的内部 helper 或 ACP tool proxy 当成这个产品。真实手机异网 Relay 和锁屏推送仍需独立测试。
+内置 Memory、Activity recorder 已隔离；独立 Boards/Legion/Lead 等仍属于 Review 范围，不能把其代码删减当作已授权。下一步验证 P3 核心链路，再按依赖逐项精简实现。Leon 已确认保留 MCP Client（含 ACP 配置）；当前树未找到独立的 Alma Chat 对外 MCP 服务，不将 Computer Use 的内部 helper 或 ACP tool proxy 当成这个产品。真实手机异网 Relay 和锁屏推送仍需独立测试。

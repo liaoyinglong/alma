@@ -42,7 +42,7 @@ export const liteProductGate: RequestHandler = (req, res, next) => {
         res.json({online:false,host:hostname(),offline_reason:'Herdr is unavailable in Lite'});
         return;
     }
-    if (liteCollaborationPath(req.path) || liteVoicePath(req.path) || liteChannelPath(req.path) || litePersonalPath(req.path) || liteHerdrPath(req.path)) {
+    if (liteCollaborationPath(req.path) || liteVoicePath(req.path) || liteChannelPath(req.path) || litePersonalPath(req.path) || liteHerdrPath(req.path) || liteMemoryActivityPath(req.path)) {
         res.sendStatus(404);
         return;
     }
@@ -87,4 +87,10 @@ export function liteHerdrPath(path: string): boolean {
     if (/^\/ws\/herdr(?:\/|$)/i.test(path)) return true;
     if (!/^\/api\/herdr(?:\/|$)/i.test(path)) return false;
     return !/^\/api\/herdr\/(?:info|sysinfo|computers|file|image|sent|upload|dirs|put|open-url)(?:\/|$)/i.test(path);
+}
+
+/** Only built-in long-term memory and screen recorder, not ordinary chat history,
+ * model and general MCP configuration, remote screen helpers or push. */
+export function liteMemoryActivityPath(path: string): boolean {
+    return liteEnabled() && /^\/(?:api\/(?:memories|activity-recorder|tool-model\/memory)|ws\/memory|__alma_go\/(?:activity|activity-node))(?:\/|$)/i.test(path);
 }

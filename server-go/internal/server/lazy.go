@@ -360,7 +360,7 @@ func (s *Server) lazyBootNeed(ctx context.Context, db *sql.DB) string {
 	}
 	// initializeActivityRecorder upgrades a stored config in place (G24:
 	// Go does, recorderBoot).
-	if _, ok := jsonx.AsObject(field(st, "activityRecorder")); ok && !s.recOwned() {
+	if _, ok := jsonx.AsObject(field(st, "activityRecorder")); !liteprofile.Enabled() && ok && !s.recOwned() {
 		return "activityRecorder settings"
 	}
 	// A recorder from the default-on days with no choice stored: Node's
@@ -480,7 +480,7 @@ func nodeServiceReason(st *jsonx.Object, native, feishuGo, discordGo, relayGo, t
 	}
 	// shouldAutoStartActivityRecorder, for Node's headless entry: opt-in
 	// everywhere (X: @AnderLu29).
-	if native && field(sec("activityRecorder"), "enabled") == true {
+	if !liteprofile.Enabled() && native && field(sec("activityRecorder"), "enabled") == true {
 		return "activityRecorder"
 	}
 	return ""

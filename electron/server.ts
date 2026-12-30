@@ -236,7 +236,7 @@ import {
     TEMPORARY_MEMORY_CLEANUP_PROMPT,
     type ParsedMemory,
 } from './memory-service';
-import { liteEnabled, liteBundledSkillAllowed, liteCollaborationPath, liteProductGate, liteHerdrPath } from './lite-profile';
+import { liteEnabled, liteBundledSkillAllowed, liteCollaborationPath, liteProductGate, liteHerdrPath, liteMemoryActivityPath } from './lite-profile';
 import { LAYER3_MERGE_SYSTEM_PROMPT, memorySleepService } from './memory-sleep-service';
 import { localEmbeddingService } from './local-embedding-service';
 import type { MemoryMetadata, MemoryDurability, MCPServerConfigData } from './database-schema';
@@ -24529,7 +24529,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                 ws.close(4403, 'device_revoked');
                 return;
             }
-            if (liteCollaborationPath(path) || liteHerdrPath(path)) {
+            if (liteCollaborationPath(path) || liteHerdrPath(path) || liteMemoryActivityPath(path)) {
                 ws.close(1008, 'Feature unavailable');
                 return;
             }
@@ -45501,6 +45501,7 @@ ${result.logs}
      * general.language). Cached for 10 minutes per tool model and language.
      */
     private async getActivitySuggestions(opts: { force?: boolean; lang?: string } = {}): Promise<string[]> {
+        if (liteEnabled()) return [];
         try {
             this.ensureActivityServices();
         } catch {
@@ -45600,6 +45601,7 @@ Return a JSON array of 4-5 suggestion strings.`;
      * prime): what the recorder is built from in place of settings.activityRecorder.
      */
     private ensureActivityServices(recorderConfig?: Record<string, unknown>): void {
+        if (liteEnabled()) throw new Error("Activity recorder unavailable in Lite");
         const sqlite = databaseService.getSqlite();
         if (!sqlite) {
             throw new Error('Database not initialized — activity recorder cannot start');
@@ -45638,6 +45640,7 @@ Return a JSON array of 4-5 suggestion strings.`;
      * and the settings pages never showed it.
      */
     private async saveActivityRecorderConfig(partial: Record<string, unknown>): Promise<void> {
+        if (liteEnabled()) return;
         const releaseLock = await this.acquireSettingsLock();
         let section: unknown;
         try {
@@ -45656,6 +45659,7 @@ Return a JSON array of 4-5 suggestion strings.`;
     }
 
     private initializeActivityRecorder(): void {
+        if (liteEnabled()) return;
         // G24: the Go server upgrades the settings and starts the recorder.
         if (process.env.ALMA_GO_ACTIVITY_RECORDER === '1') return;
         try {
