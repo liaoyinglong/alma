@@ -222,37 +222,92 @@ async function run() {
         }
         await chat.tell({ kind: 'testProbe' });
         await until(() => chat.testState?.viewport, 'real sidebar dimensions');
-        // Resize the actual VS Code split in the hosted Xvfb window, not the
-        // DOM or fake screenshot. The Activity Bar is ~48px at this scale.
-        for (const gutter of [51, 48, 54, 45, 57]) {
-            const w = chat.testState.viewport.width;
-            if (w >= 350) break;
-            const x = w + gutter;
-            await exec('xdotool', [
-                'mousemove',
-                String(x),
-                '450',
-                'mousedown',
-                '1',
-                'sleep',
-                '0.1',
-                'mousemove',
-                String(x + 400 - w),
-                '450',
-                'sleep',
-                '0.2',
-                'mouseup',
-                '1',
-            ]);
-            await chat.tell({ kind: 'testProbe' });
-            await pause(250);
+        // Real split drag in the isolated official VS Code Xvfb window.
+        async function resizeSidebar(target) {
+            for (const gutter of [51, 48, 54, 45, 57]) {
+                const w = chat.testState.viewport.width;
+                if (Math.abs(w - target) < 8) break;
+                const x = w + gutter;
+                await exec('xdotool', [
+                    'mousemove',
+                    String(x),
+                    '450',
+                    'mousedown',
+                    '1',
+                    'sleep',
+                    '0.1',
+                    'mousemove',
+                    String(x + target - w),
+                    '450',
+                    'sleep',
+                    '0.2',
+                    'mouseup',
+                    '1',
+                ]);
+                await chat.tell({ kind: 'testProbe' });
+                await pause(250);
+            }
+            assert(Math.abs(chat.testState.viewport.width - target) < 15, 'actual width target ' + target + ' got ' + chat.testState.viewport.width);
         }
+        async function setDraft(value) {
+            await chat.tell({ kind: 'testClick', target: 'setDraft', value });
+            await until(() => chat.testState?.draft === value, 'real editable draft updated');
+        }
+        function assertLayout(label, { long = false, overflow = false } = {}) {
+            const state = chat.testState,
+                layout = state.layout,
+                b = layout.boxes,
+                geo = state.viewport;
+            assert(geo.composerRight <= geo.width && geo.sendRight <= geo.width, label + ' action boundaries ' + JSON.stringify(geo));
+            for (const [name, box] of Object.entries(b)) {
+                if (!box || box.w === 0) continue;
+                assert(box.sw <= box.w + 2, label + ' no horizontal scroll in ' + name + ' ' + JSON.stringify(box));
+                if (!['draft', 'timeline'].includes(name))
+                    assert(box.sh <= box.h + 2, label + ' no nested vertical overflow in ' + name + ' ' + JSON.stringify(box));
+            }
+            if (long) {
+                assert(b.draft.sh > b.draft.h + 2 && b.draft.h <= 282, label + ' long draft capped ' + JSON.stringify(b.draft));
+            } else assert(b.draft.sh <= b.draft.h + 2, label + ' ordinary textarea has no vertical overflow ' + JSON.stringify(b.draft));
+            for (const owner of layout.owners) assert(owner === 'scroll' || (long && owner === 'draft'), label + ' unexpected scroll owner ' + owner);
+            for (const item of layout.longContent || []) assert(item.sw <= item.w + 2, label + ' long Markdown/code must wrap ' + JSON.stringify(item));
+            if (!overflow) assert(!layout.overflowOpen && !layout.previewOpen, label + ' no popup visible');
+            console.log(
+                'Layout ' + label,
+                JSON.stringify({
+                    width: geo.width,
+                    header: geo.header,
+                    body: geo.body,
+                    composer: geo.composer,
+                    input: b.draft,
+                    owners: layout.owners,
+                    theme: layout.theme,
+                })
+            );
+        }
+        await resizeSidebar(400);
         console.log('Actual webview dimensions', JSON.stringify(chat.testState.viewport));
         assert(chat.testState.viewport.width >= 340 && chat.testState.viewport.width <= 460, 'sidebar width ' + chat.testState.viewport.width);
         assert(chat.testState.viewport.header <= 40, 'slim toolbar actual height ' + chat.testState.viewport.header);
         await chat.open(blankThread.id);
         await until(() => chat.testState?.active === blankThread.id && chat.testState?.text.includes('No messages yet.'), 'empty conversation');
+        assertLayout('400 empty dark');
         await shot('vscode-empty-chat');
+        await resizeSidebar(300);
+        await chat.tell({ kind: 'testProbe' });
+        await pause(120);
+        assertLayout('300 empty dark');
+        await shot('vscode-empty-300');
+        await setDraft('One short message.');
+        assertLayout('300 one line dark');
+        await shot('vscode-one-line-300');
+        await setDraft('First line.\nSecond line.\nThird line.');
+        assertLayout('300 three lines dark');
+        await shot('vscode-multiline-300');
+        await setDraft(Array.from({ length: 48 }, (_, i) => 'Long draft line ' + (i + 1) + ' — text for scrolling stress.').join('\n'));
+        assertLayout('300 deliberately long draft', { long: true });
+        await shot('vscode-long-draft-300');
+        await setDraft('');
+        await resizeSidebar(400);
         await chat.tell({ kind: 'testClick', target: 'history' });
         await until(() => chat.testState?.historyOpen, 'native-size history popup');
         await shot('vscode-history');
@@ -397,6 +452,48 @@ async function run() {
         await until(() => chat.testState?.attachments.some(a => a.uploaded), 'real image attachment upload');
         await chat.tell({ kind: 'testClick', target: 'dropImage', value: png.toString('base64') });
         await until(() => chat.testState?.attachments.filter(a => a.uploaded).length === 2, 'real dropped image upload');
+        const originalAttachments = chat.testState.attachments.map(a => a.id);
+        await chat.tell({ kind: 'testClick', target: 'dropImage', value: png.toString('base64') });
+        await chat.tell({ kind: 'testClick', target: 'dropImage', value: png.toString('base64') });
+        await until(() => chat.testState?.attachments.filter(a => a.uploaded).length === 4, 'four actual uploaded attachments');
+        const originalDraft = chat.testState.draft;
+        await setDraft('Please review the existing type.\nKeep the implementation simple.');
+        await resizeSidebar(300);
+        await chat.tell({ kind: 'testProbe' });
+        await pause(150);
+        assertLayout('300 four attachments and selected reviews');
+        assert.equal(chat.testState.layout.attachmentPreviewCount, 2, 'bounded two thumbnails');
+        await shot('vscode-attachments-300');
+        await chat.tell({ kind: 'testClick', target: 'attachmentMore' });
+        await until(() => chat.testState?.layout.overflowOpen && chat.testState.layout.overflowRows === 4, 'all attachments accessible via overflow');
+        await shot('vscode-attachments-overflow');
+        await chat.tell({ kind: 'testClick', target: 'previewHidden' });
+        await until(async () => {
+            await chat.tell({ kind: 'testProbe' });
+            return chat.testState?.layout.previewOpen && chat.testState.layout.previewLoaded;
+        }, 'hidden attachment preview is real loaded image');
+        await shot('vscode-attachment-preview');
+        await chat.tell({ kind: 'testClick', target: 'previewEscape' });
+        await until(() => !chat.testState.layout.previewOpen && chat.testState.layout.overflowOpen, 'Escape returns to attachment list');
+        await chat.tell({ kind: 'testClick', target: 'removeHidden' });
+        await until(() => chat.testState.attachments.length === 3, 'remove hidden attachment');
+        await chat.tell({ kind: 'testClick', target: 'removeHidden' });
+        await until(() => chat.testState.attachments.length === 2 && !chat.testState.layout.overflowOpen, 'remove to visible count closes overflow');
+        assert.deepEqual(
+            chat.testState.attachments.map(a => a.id),
+            originalAttachments,
+            'remaining original attachments preserved'
+        );
+        await chat.tell({ kind: 'testClick', target: 'previewVisible' });
+        await until(async () => {
+            await chat.tell({ kind: 'testProbe' });
+            return chat.testState.layout.previewLoaded;
+        }, 'visible thumbnail also opens preview');
+        await chat.tell({ kind: 'testClick', target: 'previewEscape' });
+        await until(() => !chat.testState.layout.previewOpen, 'close visible preview');
+        await setDraft(originalDraft);
+        await resizeSidebar(400);
+
         await chat.tell({ kind: 'testClick', target: 'pasteFile' });
         await until(() => chat.testState?.draft.includes('review notes.txt'), 'pasted nonimage becomes persisted path');
         await chat.tell({ kind: 'testClick', target: 'modelOpen' });
@@ -464,7 +561,44 @@ async function run() {
                 streamGeometry.reviewRight <= streamGeometry.width,
             'Send/Stop and review remain visible with multiple images ' + JSON.stringify(streamGeometry)
         );
+        const fullDraft = chat.testState.draft;
+        await setDraft('Review the original implementation.\nPreserve the existing shared type.');
+        assertLayout('400 streaming with images and review');
         await shot('vscode-streaming-fixture');
+        // Wide light theme is a real VS Code theme setting in this isolated profile.
+        await resizeSidebar(520);
+        await vscode.workspace.getConfiguration('workbench').update('colorTheme', 'Light Modern', vscode.ConfigurationTarget.Global);
+        await pause(700);
+        await chat.tell({ kind: 'testProbe' });
+        await until(() => chat.testState.layout.theme.includes('vscode-light'), 'actual light theme');
+        assertLayout('520 light with images and review');
+        await shot('vscode-wide-light');
+        await vscode.workspace.getConfiguration('workbench').update('colorTheme', 'Dark Modern', vscode.ConfigurationTarget.Global);
+        await pause(700);
+        await chat.tell({ kind: 'testProbe' });
+        await until(() => chat.testState.layout.theme.includes('vscode-dark'), 'actual dark theme');
+        await resizeSidebar(300);
+        // Long Markdown code/table cells must wrap inside the sole message viewport.
+        const stress = message(
+            'layout-code',
+            'assistant',
+            'Long code layout stress\n\n```ts\n' +
+                'constVeryLongIdentifier'.repeat(20) +
+                '\n```\n\n| Column | Value |\n| --- | --- |\n| long | ' +
+                'longValue'.repeat(20) +
+                ' |',
+            3
+        );
+        messages.push(stress);
+        publish('message_added', stress);
+        await until(() => chat.testState.text.includes('Long code layout stress'), 'real long Markdown rendered');
+        assertLayout('300 wrapped Markdown code/table');
+        await shot('vscode-long-code-300');
+        messages.splice(messages.indexOf(stress), 1);
+        publish('message_deleted', { threadId: thread.id, messageId: stress.id });
+        await setDraft(fullDraft);
+        await resizeSidebar(400);
+
         live.message.parts[0].text = 'Streaming fixture: chunk one; chunk two.';
         live.message.parts.push(reasoning, tool);
         publish('message_updated', live);

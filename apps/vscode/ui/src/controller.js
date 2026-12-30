@@ -83,6 +83,38 @@ export function startChat(mountView) {
         if (effort && !efforts.some(o => o.id === effort)) efforts.push({ id: effort, title: effort });
         view.update({ model, models: opts, effort, efforts, effortDisabled: !active || (!levels.length && !current?.capabilities?.reasoning) });
     }
+    const box = e => (e ? { w: e.clientWidth, sw: e.scrollWidth, h: e.clientHeight, sh: e.scrollHeight, right: e.getBoundingClientRect().right } : null);
+    function layoutState() {
+        const checks = {
+            document: document.documentElement,
+            body: document.body,
+            app: $('app'),
+            header: document.querySelector('header'),
+            footer: document.querySelector('footer'),
+            composer: document.querySelector('.composer'),
+            tray: $('attachments'),
+            draft: $('draft'),
+            timeline: $('scroll'),
+        };
+        const boxes = Object.fromEntries(Object.entries(checks).map(([name, e]) => [name, box(e)]));
+        const owners = [...document.querySelectorAll('#app,header,footer,.composer,#attachments,#draft,#scroll,#handoffs,pre,table')]
+            .filter(e => {
+                const style = getComputedStyle(e);
+                return e.clientHeight > 0 && e.scrollHeight > e.clientHeight + 2 && /auto|scroll/.test(style.overflowY);
+            })
+            .map(e => e.id || e.tagName.toLowerCase());
+        return {
+            boxes,
+            owners,
+            theme: document.body.className,
+            attachmentPreviewCount: document.querySelectorAll('.attachment-tile').length,
+            overflowOpen: !!$('attachmentPopup'),
+            overflowRows: document.querySelectorAll('.attachment-list-row').length,
+            previewOpen: !!$('attachmentPreview'),
+            previewLoaded: !!$('attachmentPreview')?.querySelector('img')?.naturalWidth,
+            longContent: [...document.querySelectorAll('#messages pre,#messages table')].map(box),
+        };
+    }
     let stateTimer = 0;
     function snapshotState() {
         if (test) {
@@ -108,9 +140,10 @@ export function startChat(mountView) {
                                 reviewRight: $('reviewChip')?.getBoundingClientRect().right,
                                 modelPopupRight: $('modelPopup')?.getBoundingClientRect().right,
                             },
+                            layout: layoutState(),
                             historyOpen: !!$('historyPopup'),
                             modelOpen: !!$('modelPopup'),
-                            attachments: draftOf().files.map(f => ({ name: f.name, uploaded: !!f.url })),
+                            attachments: draftOf().files.map(f => ({ id: f.id, name: f.name, uploaded: !!f.url })),
                             text: $('messages').innerText,
                             connected,
                             approvals: $('handoffs').innerText,
@@ -511,6 +544,16 @@ export function startChat(mountView) {
             else if (target === 'copySession') $('copySession').click();
             else if (target === 'reviewPick') $('reviewChip')?.click();
             else if (target === 'reviewClear') $('reviewClear')?.click();
+            else if (target === 'setDraft') {
+                const input = $('draft');
+                input.value = String(m.value || '');
+                input.dispatchEvent(new InputEvent('input', { bubbles: true }));
+            } else if (target === 'attachmentMore') $('attachmentMore')?.click();
+            else if (target === 'previewHidden') document.querySelectorAll('.attachment-list-open')[2]?.click();
+            else if (target === 'previewVisible') document.querySelector('.attachment-open')?.click();
+            else if (target === 'previewEscape')
+                $('attachmentPreviewClose')?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+            else if (target === 'removeHidden') [...document.querySelectorAll('.attachment-list-remove')].at(-1)?.click();
             else if (target === 'allow') $('handoffs').querySelector('button')?.click();
             else if (target === 'latest') $('jumpLatest').click();
             else if (target === 'question') {

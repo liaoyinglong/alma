@@ -349,9 +349,12 @@ function ChatTimeline(props: { state: ViewState; rows: Entry[]; actions: Actions
     let scroll!: HTMLElement;
     const measure = () => setAway(scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight > 70);
     createEffect(
-        () => [props.rows.length, props.state.generating, props.state.changesOpen],
+        () => [props.rows.length, props.state.generating, props.state.changesOpen, props.state.approvals.length, props.state.questions.length],
         () => {
-            const frame = requestAnimationFrame(measure);
+            const frame = requestAnimationFrame(() => {
+                if (props.state.approvals.length || props.state.questions.length) scroll.scrollTop = scroll.scrollHeight;
+                measure();
+            });
             return () => cancelAnimationFrame(frame);
         }
     );
@@ -384,7 +387,11 @@ function ChatTimeline(props: { state: ViewState; rows: Entry[]; actions: Actions
                         </For>
                     </Show>
                 </div>
+                <Handoffs state={props.state} actions={props.actions} />
             </main>
+            <button id="quote" hidden={!props.state.quotation} onMouseDown={e => e.preventDefault()} onClick={() => props.actions.quote()}>
+                Quote selection
+            </button>
             <button
                 id="jumpLatest"
                 class="jump-latest"
@@ -464,20 +471,233 @@ function Handoffs(props: { state: ViewState; actions: Actions }) {
         </section>
     );
 }
-function AttachmentChip(props: { file: Attachment; actions: Actions }) {
+function ReviewChip(props: { state: ViewState; actions: Actions }) {
     return (
-        <div class="chip">
-            <Show when={props.file.preview}>
-                <img src={props.file.preview || ''} alt={props.file.name} />
+        <Show when={props.state.reviewCount > 0}>
+            <div
+                class={['review-chip', { selected: props.state.selectedReviews.length > 0 }]}
+                title={props.state.selectedReviews.map(r => r.label).join(', ') || 'Choose native review comments'}
+            >
+                <button
+                    id="reviewChip"
+                    class="review-pick"
+                    aria-label={props.state.selectedReviews.length + ' selected of ' + props.state.reviewCount + ' pending reviews'}
+                    onClick={() => props.actions.reviewPick()}
+                >
+                    <Icon name="review" />
+                    <span>
+                        {props.state.selectedReviews.length
+                            ? props.state.selectedReviews.length + ' review' + (props.state.selectedReviews.length === 1 ? '' : 's')
+                            : props.state.reviewCount + ' review' + (props.state.reviewCount === 1 ? '' : 's')}
+                    </span>
+                </button>
+                <Show when={props.state.selectedReviews.length > 0}>
+                    <button
+                        id="reviewClear"
+                        class="clear-review"
+                        title="Remove reviews from draft"
+                        aria-label="Remove reviews from draft"
+                        onClick={() => props.actions.reviewClear()}
+                    >
+                        ×
+                    </button>
+                </Show>
+            </div>
+        </Show>
+    );
+}
+function AttachmentTray(props: { state: ViewState; actions: Actions }) {
+    const [overflow, setOverflow] = createSignal(false),
+        [previewId, setPreviewId] = createSignal('');
+    const files = () => props.state.attachments,
+        visible = () => files().slice(0, 2),
+        hidden = () => Math.max(0, files().length - 2);
+    const preview = () => files().find(f => f.id === previewId());
+    let previousFocus: HTMLElement | null = null,
+        previewClose!: HTMLButtonElement,
+        overflowButton!: HTMLButtonElement;
+    function showPreview(file: Attachment) {
+        previousFocus = document.activeElement as HTMLElement;
+        setPreviewId(file.id);
+        requestAnimationFrame(() => previewClose?.focus());
+    }
+    function closePreview() {
+        setPreviewId('');
+        queueMicrotask(() => (previousFocus?.isConnected ? previousFocus.focus() : overflowButton?.focus()));
+    }
+    function closeOverflow() {
+        setOverflow(false);
+        queueMicrotask(() => overflowButton?.isConnected && overflowButton.focus());
+    }
+    createEffect(
+        () => [hidden(), preview()?.id] as const,
+        ([n, id]) => {
+            if (n === 0) setOverflow(false);
+            if (previewId() && !id) setPreviewId('');
+        }
+    );
+    createEffect(
+        () => overflow(),
+        open => {
+            if (!open) return;
+            const onPointer = (e: PointerEvent) => {
+                if (
+                    e.target instanceof Node &&
+                    !document.querySelector('#attachmentPopup')?.contains(e.target) &&
+                    !overflowButton?.contains(e.target) &&
+                    !document.querySelector('#attachmentPreview')?.contains(e.target)
+                )
+                    setOverflow(false);
+            };
+            document.addEventListener('pointerdown', onPointer);
+            const frame = requestAnimationFrame(() => document.querySelector<HTMLElement>('.attachment-list-open')?.focus());
+            return () => {
+                document.removeEventListener('pointerdown', onPointer);
+                cancelAnimationFrame(frame);
+            };
+        }
+    );
+    function thumb(file: Attachment, large = false) {
+        return (
+            <Show when={file.preview} fallback={<span class="file-placeholder">⌑</span>}>
+                <img class={large ? 'preview-img' : 'attachment-thumb'} src={file.preview || ''} alt={file.name} />
             </Show>
-            <span>
-                {props.file.name}
-                {props.file.uploading ? ' …' : ''}
-            </span>
-            <button title="Remove attachment" onClick={() => props.actions.removeAttachment(props.file)}>
-                ×
-            </button>
-        </div>
+        );
+    }
+    return (
+        <>
+            <div id="attachments" class="draft-chips" hidden={!files().length && !props.state.reviewCount}>
+                <ReviewChip state={props.state} actions={props.actions} />
+                <For each={visible()}>
+                    {file => (
+                        <div class="attachment-tile" data-attachment-id={file.id} title={file.name}>
+                            <button class="attachment-open" aria-label={'Preview ' + file.name} onClick={() => showPreview(file)}>
+                                {thumb(file)}
+                                <Show when={file.uploading}>
+                                    <span class="uploading-dot" title="Uploading">
+                                        …
+                                    </span>
+                                </Show>
+                            </button>
+                            <button
+                                class="attachment-remove"
+                                aria-label={'Remove ' + file.name}
+                                title={'Remove ' + file.name}
+                                onClick={() => props.actions.removeAttachment(file)}
+                            >
+                                ×
+                            </button>
+                        </div>
+                    )}
+                </For>
+                <Show when={hidden() > 0}>
+                    <button
+                        id="attachmentMore"
+                        ref={overflowButton}
+                        class="attachment-more"
+                        title={hidden() + ' more attachments'}
+                        aria-label={hidden() + ' more attachments'}
+                        aria-expanded={overflow() ? 'true' : 'false'}
+                        onClick={() => setOverflow(!overflow())}
+                    >
+                        +{hidden()}
+                    </button>
+                </Show>
+            </div>
+            <Show when={overflow()}>
+                <div
+                    id="attachmentPopup"
+                    class="popup attachment-popup"
+                    aria-label="Draft attachments"
+                    onKeyDown={e => {
+                        if (e.key === 'Escape') {
+                            e.stopPropagation();
+                            closeOverflow();
+                        }
+                    }}
+                >
+                    <div class="attachment-panel-title">
+                        <strong>{files().length} attachments</strong>
+                        <button class="icon-btn" title="Close attachments" aria-label="Close attachments" onClick={closeOverflow}>
+                            ×
+                        </button>
+                    </div>
+                    <div class="attachment-list">
+                        <For each={files()}>
+                            {file => (
+                                <div class="attachment-list-row" data-overflow-id={file.id}>
+                                    <button
+                                        class="attachment-list-open"
+                                        title={file.name}
+                                        aria-label={'Preview ' + file.name}
+                                        onClick={() => showPreview(file)}
+                                    >
+                                        {thumb(file)}
+                                        <span>
+                                            {file.name}
+                                            {file.uploading ? ' · Uploading…' : ''}
+                                        </span>
+                                    </button>
+                                    <button
+                                        class="icon-btn attachment-list-remove"
+                                        title={'Remove ' + file.name}
+                                        aria-label={'Remove ' + file.name}
+                                        onClick={() => props.actions.removeAttachment(file)}
+                                    >
+                                        ×
+                                    </button>
+                                </div>
+                            )}
+                        </For>
+                    </div>
+                </div>
+            </Show>
+            <Show when={preview()}>
+                {file => (
+                    <div
+                        id="attachmentPreview"
+                        class="image-preview-backdrop"
+                        role="presentation"
+                        onClick={e => {
+                            if (e.target === e.currentTarget) closePreview();
+                        }}
+                    >
+                        <div
+                            class="image-preview"
+                            role="dialog"
+                            aria-modal="true"
+                            aria-label={'Preview ' + file().name}
+                            onKeyDown={e => {
+                                if (e.key === 'Escape') {
+                                    e.stopPropagation();
+                                    closePreview();
+                                } else if (e.key === 'Tab') {
+                                    e.preventDefault();
+                                    previewClose?.focus();
+                                }
+                            }}
+                        >
+                            <div class="image-preview-title">
+                                <span title={file().name}>{file().name}</span>
+                                <button
+                                    id="attachmentPreviewClose"
+                                    ref={previewClose}
+                                    class="icon-btn"
+                                    title="Close preview"
+                                    aria-label="Close preview"
+                                    onClick={closePreview}
+                                >
+                                    ×
+                                </button>
+                            </div>
+                            <Show when={file().preview} fallback={<div class="preview-unavailable">Preview unavailable.</div>}>
+                                <img src={file().preview || ''} alt={file().name} />
+                            </Show>
+                        </div>
+                    </div>
+                )}
+            </Show>
+        </>
     );
 }
 function Composer(props: { state: ViewState; actions: Actions }) {
@@ -497,10 +717,24 @@ function Composer(props: { state: ViewState; actions: Actions }) {
     );
     const modelLabel = () => props.state.models.find(m => m.id === props.state.model)?.title || 'Model';
     const effortLabel = () => props.state.efforts.find(e => e.id === props.state.effort)?.title || props.state.effort;
+    function growFallback() {
+        if (CSS.supports('field-sizing', 'content')) return;
+        input.style.height = 'auto';
+        const cap = Math.min(window.innerHeight * 0.34, 280);
+        input.style.height = Math.min(input.scrollHeight, cap) + 'px';
+    }
     createEffect(
         () => props.state.draft,
         value => {
             if (input.value !== value) input.value = value;
+            growFallback();
+        }
+    );
+    createEffect(
+        () => true,
+        () => {
+            window.addEventListener('resize', growFallback);
+            return () => window.removeEventListener('resize', growFallback);
         }
     );
     function paste(e: ClipboardEvent) {
@@ -514,43 +748,18 @@ function Composer(props: { state: ViewState; actions: Actions }) {
     return (
         <footer>
             <div class="composer">
-                <div id="attachments" class="draft-chips">
-                    <Show when={props.state.reviewCount > 0}>
-                        <div class="review-chip" title={props.state.selectedReviews.map(r => r.label).join(', ') || 'Choose native review comments'}>
-                            <button
-                                id="reviewChip"
-                                class="review-pick"
-                                aria-label={props.state.selectedReviews.length + ' selected of ' + props.state.reviewCount + ' pending reviews'}
-                                onClick={() => props.actions.reviewPick()}
-                            >
-                                <Icon name="review" />
-                                {props.state.selectedReviews.length
-                                    ? props.state.selectedReviews.length + (props.state.selectedReviews.length === 1 ? ' review selected' : ' reviews selected')
-                                    : props.state.reviewCount + ' review' + (props.state.reviewCount === 1 ? '' : 's')}
-                            </button>
-                            <Show when={props.state.selectedReviews.length > 0}>
-                                <button
-                                    id="reviewClear"
-                                    class="icon-btn clear-review"
-                                    aria-label="Remove reviews from draft"
-                                    title="Remove reviews from draft"
-                                    onClick={() => props.actions.reviewClear()}
-                                >
-                                    ×
-                                </button>
-                            </Show>
-                        </div>
-                    </Show>
-                    <For each={props.state.attachments}>{f => <AttachmentChip file={f} actions={props.actions} />}</For>
-                </div>
+                <AttachmentTray state={props.state} actions={props.actions} />
                 <textarea
                     id="draft"
                     ref={input}
                     aria-label="Message Alma"
-                    rows="2"
+                    rows="1"
                     disabled={!props.state.active}
                     placeholder="Message Alma…"
-                    onInput={e => props.actions.edit(e.currentTarget.value)}
+                    onInput={e => {
+                        props.actions.edit(e.currentTarget.value);
+                        growFallback();
+                    }}
                     onCompositionStart={() => {
                         composing = true;
                     }}
@@ -582,7 +791,7 @@ function Composer(props: { state: ViewState; actions: Actions }) {
                     <button
                         id="modelButton"
                         class="model-trigger"
-                        title="Model and reasoning"
+                        title={modelLabel() + (effortLabel() ? ' · ' + effortLabel() : '') + ' · Model and reasoning'}
                         aria-label="Model and reasoning"
                         aria-expanded={modelOpen() ? 'true' : 'false'}
                         onClick={() => setModelOpen(!modelOpen())}
@@ -632,8 +841,9 @@ function Composer(props: { state: ViewState; actions: Actions }) {
                         </button>
                     </Show>
                     <Show when={props.state.generating}>
-                        <button id="stop" class="icon-btn" title="Stop generation" aria-label="Stop generation" onClick={() => props.actions.stop()}>
+                        <button id="stop" class="stop-action" title="Stop generation" aria-label="Stop generation" onClick={() => props.actions.stop()}>
                             <Icon name="stop" />
+                            <span>Stop</span>
                         </button>
                     </Show>
                     <button
@@ -648,6 +858,7 @@ function Composer(props: { state: ViewState; actions: Actions }) {
                         }}
                     >
                         <Icon name="send" />
+                        <span>{props.state.generating ? 'Steer' : 'Send'}</span>
                     </button>
                 </div>
             </div>
@@ -695,10 +906,6 @@ export function mountView(actions: Actions) {
                     {state().notice}
                 </div>
                 <ChatTimeline state={state()} rows={rows()} actions={actions} />
-                <button id="quote" hidden={!state().quotation} onMouseDown={e => e.preventDefault()} onClick={() => actions.quote()}>
-                    Quote selection
-                </button>
-                <Handoffs state={state()} actions={actions} />
                 <Composer state={state()} actions={actions} />
             </>
         ),
