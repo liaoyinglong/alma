@@ -58,11 +58,11 @@ def main():
         markers=[p for p in manifest if p.split('/')[-1] == 'ALMA_BUILD_PROFILE']
         if len(markers)!=1 or (root/markers[0]).read_text().strip()!=profile: raise SystemExit('Missing/incorrect build marker: '+str(markers))
         resources=(root/markers[0]).parent
+        full = profile == 'full'
         if not a.resources_only:
             server=resources.parent
             required=[server/'lib/server.mjs',server/'lib/jpegEncoder.worker.js',server/'lib/presentationRenderer.worker.js',server/'go/alma-server',resources/'web/index.html']
             required += [root/'bin/alma-server' if a.product=='server' else root/('alma' if full else 'd-alma')]
-            full = profile == 'full'
             for p in ['lib/whisper.worker.js', 'lib/node_modules/discord.js/package.json']:
                 if (server/p).is_file()!=full: raise SystemExit('Wrong server package dependency: '+p)
             if a.product=='desktop':
@@ -72,7 +72,6 @@ def main():
                 if not p.is_file() or not p.stat().st_size: raise SystemExit('Not a complete Linux artifact: '+str(p))
         skillroot=resources/'bundled-skills'
         skillnames={p.name for p in skillroot.iterdir() if p.is_dir()}
-        full=profile=='full'
         expected=all_names if full else retained
         if skillnames!=expected:
             raise SystemExit('Wrong '+profile+' skill inventory: missing='+str(sorted(expected-skillnames))+' unexpected='+str(sorted(skillnames-expected)))

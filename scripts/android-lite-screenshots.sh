@@ -13,17 +13,26 @@ shopt -s nullglob
 app=(android-native/app/build/outputs/apk/debug/*.apk)
 tests=(android-native/app/build/outputs/apk/androidTest/debug/*.apk)
 [[ ${#app[@]} == 1 && ${#tests[@]} == 1 ]]
+# The app package/runner identity is independent of its Kotlin namespace.
+sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK required}}"
+aapt="$(find "$sdk/build-tools" -name aapt -type f | sort -V | tail -1)"
+test -x "$aapt"
+app_package="$("$aapt" dump badging "${app[0]}" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
+test_package="$("$aapt" dump badging "${tests[0]}" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
+[[ "$app_package" == com.liaoyinglong.dalma && "$test_package" == "$app_package.test" ]]
+"$aapt" dump xmltree "${tests[0]}" AndroidManifest.xml > "$RUNNER_TEMP/d-alma-test-manifest.txt"
+grep -F "android:targetPackage" "$RUNNER_TEMP/d-alma-test-manifest.txt" | grep -F "$app_package"
 "${device[@]}" install -r -t "${app[0]}"
 "${device[@]}" install -r -t "${tests[0]}"
 # Don't accept files from a previous test. Only this isolated fixture's two PNGs.
-"${device[@]}" shell run-as me.yetone.alma rm -f files/lite-shots/composer.png files/lite-shots/settings.png
+"${device[@]}" shell run-as "$app_package" rm -f files/lite-shots/composer.png files/lite-shots/settings.png
 result="$RUNNER_TEMP/lite-android-instrumentation.txt"
 "${device[@]}" shell am instrument -w -r -e class me.yetone.alma.LiteSurfaceTest \
-  me.yetone.alma.test/androidx.test.runner.AndroidJUnitRunner | tee "$result"
+  "$test_package/androidx.test.runner.AndroidJUnitRunner" | tee "$result"
 # am instrument may exit 0 after failed assertions: check the runner verdict.
 grep -Eq 'OK \(3 tests\)' "$result"
 for screen in composer settings; do
-  "${device[@]}" exec-out run-as me.yetone.alma cat "files/lite-shots/$screen.png" > "$out/$screen.png"
+  "${device[@]}" exec-out run-as "$app_package" cat "files/lite-shots/$screen.png" > "$out/$screen.png"
 done
 python3 - "$out" <<'PY'
 import binascii, hashlib, pathlib, struct, sys, zlib

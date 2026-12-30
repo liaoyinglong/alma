@@ -24,7 +24,7 @@ $env:D_ALMA_SERVER_VERSION = $Version
 $env:ALMA_VERSION = $Version
 $env:ALMA_LITE = if ($Full) { "0" } else { "1" }
 $env:ALMA_PORT = "$Port"
-if ($Port -ne 23001 -and -not $env:ALMA_DATA_DIR) { throw "A non-default port requires explicit isolated ALMA_DATA_DIR, set it in both terminals." }
+if ($Port -ne 23001 -and (-not $env:ALMA_DATA_DIR -or [IO.Path]::GetFullPath($env:ALMA_DATA_DIR) -eq [IO.Path]::GetFullPath((Join-Path $env:APPDATA "alma")))) { throw "A non-default port requires explicit isolated ALMA_DATA_DIR, set it in both terminals." }
 if (-not $env:ALMA_DATA_DIR) { $env:ALMA_DATA_DIR = Join-Path $env:APPDATA "alma" }
 Push-Location $RepoRoot
 try {
@@ -38,7 +38,9 @@ try {
             try { Invoke-Tool go @("build", "-ldflags=-X main.buildVersion=$Version", "-o", $ServerExe, "./cmd/alma-server") } finally { Pop-Location }
         }
         $env:ALMA_NODE_SERVER = Join-Path $RepoRoot "bin\server.mjs"
-        $env:ALMA_NODE_BIN = (Get-Command node).Source
+        $env:ALMA_NODE_BIN = (Invoke-Tool node @("-p", "process.execPath")).Trim()
+        if ((Invoke-Tool $ServerExe @("--build-version")).Trim() -ne $Version) { throw "Stale Go server binary. Rebuild without -NoBuild." }
+        if (-not (Get-Content $env:ALMA_NODE_SERVER -TotalCount 8 | Select-String -SimpleMatch "// alma-version: $Version")) { throw "Stale Node server bundle. Rebuild without -NoBuild." }
         $env:ALMA_KEYCHAIN_SERVICE = "com.yetone.alma"
         $env:D_ALMA_SERVER = "1"
         $env:ALMA_TOOL_APPROVAL = "ask"

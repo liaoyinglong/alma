@@ -16,6 +16,10 @@ func Gd1DataDir() string {
 	if d := DataDir(); d != "" {
 		return d
 	}
+	return defaultDesktopDataDir()
+}
+
+func defaultDesktopDataDir() string {
 	home, _ := os.UserHomeDir()
 	switch runtime.GOOS {
 	case "darwin":
@@ -26,10 +30,10 @@ func Gd1DataDir() string {
 		}
 		return filepath.Join(home, "AppData", "Roaming", "alma")
 	}
-	if x := os.Getenv("XDG_DATA_HOME"); x != "" {
+	if x := os.Getenv("XDG_CONFIG_HOME"); x != "" {
 		return filepath.Join(x, "alma")
 	}
-	return filepath.Join(home, ".local", "share", "alma")
+	return filepath.Join(home, ".config", "alma")
 }
 
 // Gd1Node is a Node runtime that can load the backend's better-sqlite3,

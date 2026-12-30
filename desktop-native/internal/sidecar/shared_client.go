@@ -76,11 +76,19 @@ func RunSharedBackend(version string) error {
 	if !l.Bundled || !l.GoServer || BundleVersion(l.BundleDir) != version || ServerScriptVersion(l.BundleDir) != version {
 		return fmt.Errorf("a matching bundled Go/Node server is required")
 	}
-	if Port() != DefaultPort && os.Getenv("ALMA_DATA_DIR") == "" {
+	if Port() != DefaultPort && (os.Getenv("ALMA_DATA_DIR") == "" || fa6SamePath(Gd1DataDir(), defaultDesktopDataDir())) {
 		return fmt.Errorf("A non-default port requires an explicit isolated ALMA_DATA_DIR")
 	}
 	if fa6Held(Port()) {
 		return fmt.Errorf("Port %d is already occupied: no server started. Attach to the existing server instead.", Port())
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	versionCmd := exec.CommandContext(ctx, l.Name, "--build-version")
+	versionCmd.Env = sidecarEnv(os.Environ())
+	built, err := versionCmd.Output()
+	if err != nil || strings.TrimSpace(string(built)) != version {
+		return fmt.Errorf("bundled Go server version mismatch; refusing to open data")
 	}
 	cmd := exec.Command(l.Name, "serve", "--daemon", "--port", strconv.Itoa(Port()), "--data-dir", Gd1DataDir())
 	cmd.Env = append(append(sidecarEnv(os.Environ()), l.Env...), "ALMA_LITE=1", "D_ALMA_SERVER=1", "ALMA_VERSION="+version, "ALMA_KEYCHAIN_SERVICE=com.yetone.alma", "ALMA_TOOL_APPROVAL=ask")

@@ -81,3 +81,18 @@ func TestSharedAttachNoOwnership(t *testing.T) {
 		t.Fatal("missing server must not start another")
 	}
 }
+
+func TestSharedDataDirRetainsOriginal(t *testing.T) {
+	t.Setenv("ALMA_DATA_DIR", "")
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("APPDATA", t.TempDir())
+	if dir := Gd1DataDir(); dir != defaultDesktopDataDir() || filepath.Base(dir) != "alma" {
+		t.Fatalf("unexpected server directory %q", dir)
+	}
+	override := t.TempDir()
+	t.Setenv("ALMA_DATA_DIR", override)
+	if Gd1DataDir() != override || defaultDesktopDataDir() == override {
+		t.Fatal("client identity changed shared server path")
+	}
+}

@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/yetone/alma/server-go/internal/mobilerelay"
@@ -65,7 +66,8 @@ func TestDAlmaServerSharedSessions(t *testing.T) {
 			if err != nil || string(id) != h.DeviceID || h.Version != "fixture-version" || h.DataDir != dir || h.DAlmaShared != (mode == "1") {
 				t.Fatalf("unexpected health %+v; %v", h, err)
 			}
-			probe := httptest.NewRequest("POST", "/api/d-alma/capture-fallback", bytes.NewBufferString("{}"))
+			probe := httptest.NewRequest("POST", "http://127.0.0.1/api/d-alma/capture-fallback", bytes.NewBufferString("{}"))
+			probe.RemoteAddr = "127.0.0.1:12345"
 			probe.Header.Set(mobilerelay.PhoneProofHeader, s.Secret)
 			recorder := httptest.NewRecorder()
 			s.ServeHTTP(recorder, probe)
@@ -73,7 +75,7 @@ func TestDAlmaServerSharedSessions(t *testing.T) {
 			if mode == "1" {
 				wantStatus = 403
 			}
-			if recorder.Code != wantStatus {
+			if recorder.Code != wantStatus || (mode == "1" && !strings.Contains(recorder.Body.String(), "local native client only")) {
 				t.Fatalf("phone request to local-only fallback %d want %d", recorder.Code, wantStatus)
 			}
 			if s.ACP == nil || s.MCP == nil || s.Relay == nil {
