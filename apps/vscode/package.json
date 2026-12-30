@@ -1,0 +1,154 @@
+{
+  "name": "alma-lite",
+  "displayName": "Alma Lite",
+  "description": "Your existing Alma conversations in VS Code",
+  "version": "0.1.0",
+  "publisher": "alma-local",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "main": "./extension.cjs",
+  "extensionKind": [
+    "ui"
+  ],
+  "activationEvents": [
+    "onView:alma.chat",
+    "onView:alma.review"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "alma",
+          "title": "Alma",
+          "icon": "icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "alma": [
+        {
+          "type": "webview",
+          "id": "alma.chat",
+          "name": "Alma Chat"
+        },
+        {
+          "id": "alma.review",
+          "name": "Review Center"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Alma",
+      "properties": {
+        "alma.port": {
+          "type": "integer",
+          "minimum": 1024,
+          "maximum": 65535,
+          "default": 23001,
+          "description": "Alma's existing local HTTP server port. No server is started by this extension."
+        }
+      }
+    },
+    "commands": [
+      {
+        "command": "alma.addSelection",
+        "title": "Alma: Add Selection to Chat"
+      },
+      {
+        "command": "alma.addFile",
+        "title": "Alma: Add File to Chat"
+      },
+      {
+        "command": "alma.review.add",
+        "title": "Alma: Add Review Comment"
+      },
+      {
+        "command": "alma.review.insert",
+        "title": "Alma: Insert Review Comment into Draft",
+        "icon": "$(add)"
+      },
+      {
+        "command": "alma.review.insertAll",
+        "title": "Alma: Insert All Reviews into Draft",
+        "icon": "$(comment-discussion)"
+      },
+      {
+        "command": "alma.review.edit",
+        "title": "Alma: Edit Review Comment",
+        "icon": "$(edit)"
+      },
+      {
+        "command": "alma.review.remove",
+        "title": "Alma: Remove Review Comment",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "alma.diff",
+        "title": "Alma: Open File Changes"
+      },
+      {
+        "command": "alma.review.reply",
+        "title": "Add review comment"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "alma.addSelection",
+          "when": "editorTextFocus",
+          "group": "alma@1"
+        },
+        {
+          "command": "alma.review.add",
+          "when": "editorTextFocus",
+          "group": "alma@2"
+        },
+        {
+          "command": "alma.diff",
+          "when": "editorTextFocus",
+          "group": "alma@3"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "alma.addFile",
+          "when": "resourceScheme == file",
+          "group": "alma@1"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "alma.review.insertAll",
+          "when": "view == alma.review",
+          "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "alma.review.insert",
+          "when": "view == alma.review && viewItem == almaComment",
+          "group": "inline"
+        },
+        {
+          "command": "alma.review.edit",
+          "when": "view == alma.review && viewItem == almaComment",
+          "group": "inline"
+        },
+        {
+          "command": "alma.review.remove",
+          "when": "view == alma.review && viewItem == almaComment",
+          "group": "inline"
+        }
+      ],
+      "comments/commentThread/context": [
+        {
+          "command": "alma.review.reply",
+          "when": "commentController == almaReview",
+          "group": "navigation"
+        }
+      ]
+    }
+  }
+}

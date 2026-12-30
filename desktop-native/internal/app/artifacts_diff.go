@@ -447,6 +447,9 @@ func (a *App) artDiffItem(c *ui.Context, p *theme.Palette, s *artState, f *artDi
 			}
 		})
 		if b.Clicked() {
+			if a.vscodeOpen("diff", f.path) {
+				return
+			}
 			if open {
 				delete(st.expanded, k)
 			} else {

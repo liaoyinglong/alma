@@ -23,6 +23,8 @@ func main() {
 		mygo.App.SetVersion(version)
 	}
 	a := app.New()
+	base := js.Global().Get("location").Get("origin").String()
+	embedded := js.Global().Get("almaVSCode")
 	webfiles.Arrived = a.WebFileArrived
 	mygo.App.WhenReady(func() {
 		win := mygo.NewWindow(mygo.WindowOptions{
@@ -31,7 +33,10 @@ func main() {
 			Content:         ui.View(a.View),
 		})
 		a.Attach(win)
-		a.Connect(js.Global().Get("location").Get("origin").String())
+		if embedded.Type() == js.TypeObject {
+			base = bindVSCode(a, base, embedded)
+		}
+		a.Connect(base)
 	})
 	mygo.App.OnQuit(a.Close)
 	if err := mygo.App.Run(); err != nil {

@@ -1,0 +1,12 @@
+// Build a VSIX through vsce. Compiled Web resources are copied, not committed.
+const fs=require('node:fs');
+const path=require('node:path');
+const cp=require('node:child_process');
+const here=__dirname;
+const web=path.resolve(here,'../../desktop-native/build/web');
+if(!fs.existsSync(path.join(web,'index.html')))throw Error('Run pnpm build:web first');
+fs.cpSync(web,path.join(here,'web'),{recursive:true});
+fs.copyFileSync(path.resolve(here,'../../LICENSE'),path.join(here,'LICENSE'));
+const args=['dlx','@vscode/vsce','package','--no-dependencies','--allow-missing-repository','--out',path.join(here,'alma-lite.vsix')];
+const r=cp.spawnSync(process.platform==='win32'?'pnpm.cmd':'pnpm',args,{cwd:here,stdio:'inherit',shell:process.platform==='win32'});
+process.exit(r.status??1);

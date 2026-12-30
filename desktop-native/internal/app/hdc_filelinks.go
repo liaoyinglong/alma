@@ -740,6 +740,9 @@ func (a *App) hdcOpenRemoteFile(sel *hdcSel, abs string, line int) {
 // program is shown in its folder. Cmd/Ctrl-click always takes a local file to
 // the editor. Right-click offers the rest (hdc_linkmenu.go).
 func (a *App) hdcOpenFileLink(link string, mods ui.Modifiers) bool {
+	if a.vscodeOpen("file", link) {
+		return true
+	}
 	sel := a.hdcFileSelection()
 	if sel == nil {
 		return false

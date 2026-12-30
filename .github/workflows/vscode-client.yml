@@ -1,0 +1,63 @@
+name: Alma VS Code client
+on:
+  pull_request:
+    paths:
+      - 'apps/vscode/**'
+      - 'desktop-native/main_js.go'
+      - 'desktop-native/vscode_embed_js.go'
+      - 'desktop-native/internal/app/vscode_embed*'
+      - '.github/workflows/vscode-client.yml'
+permissions:
+  contents: read
+jobs:
+  vscode-webview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop-native/go.mod
+          cache-dependency-path: desktop-native/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v4
+      - name: Unit contracts
+        run: node --test apps/vscode/test/core.test.cjs
+      - name: Build native WASM chat renderer
+        run: pnpm build:web
+      - name: VSIX and isolated extension test dependencies
+        run: |
+          node apps/vscode/package.cjs
+          mkdir -p "$RUNNER_TEMP/alma-vscode-deps"
+          npm install --prefix "$RUNNER_TEMP/alma-vscode-deps" ws@8
+      - name: Download VS Code and virtual display
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb imagemagick fonts-noto-cjk libgtk-3-0t64 libnss3 libasound2t64
+          mkdir -p "$RUNNER_TEMP/alma-code"
+          curl -fL --retry 2 https://update.code.visualstudio.com/latest/linux-x64/stable | tar xzf - -C "$RUNNER_TEMP/alma-code"
+      - name: Actual VS Code Webview and Review Center
+        env:
+          ALMA_VSCODE_SHOTS: ${{ runner.temp }}/alma-vscode-shots
+          NODE_PATH: ${{ runner.temp }}/alma-vscode-deps/node_modules
+        run: |
+          mkdir -p "$ALMA_VSCODE_SHOTS" "$RUNNER_TEMP/alma-test-repo/src"
+          cd "$RUNNER_TEMP/alma-test-repo"
+          git init
+          git config user.name fixture
+          git config user.email fixture@example.invalid
+          printf 'export const demo = true;\nconst count = 0;\n' > src/App.tsx
+          git add .
+          git commit -m before
+          printf 'export const demo = true;\nconst count = 1;\n' > src/App.tsx
+          cd "$GITHUB_WORKSPACE"
+          xvfb-run -a -s '-screen 0 1440x960x24' "$RUNNER_TEMP/alma-code/VSCode-linux-x64/code" --no-sandbox --disable-gpu --disable-workspace-trust --skip-welcome --skip-release-notes --user-data-dir "$RUNNER_TEMP/alma-code-data" --extensions-dir "$RUNNER_TEMP/alma-code-extensions" --extensionDevelopmentPath "$GITHUB_WORKSPACE/apps/vscode" --extensionTestsPath "$GITHUB_WORKSPACE/apps/vscode/test/integration.cjs" "$RUNNER_TEMP/alma-test-repo"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: alma-vscode-ui
+          path: |
+            ${{ runner.temp }}/alma-vscode-shots
+            apps/vscode/alma-lite.vsix

@@ -253,6 +253,9 @@ func (a *App) tsEffectiveWS(s *artState, triggerBind bool) (wsID, wsPath string,
 }
 
 func (a *App) tsOpenFileRef(raw string) {
+	if a.vscodeOpen("file", raw) {
+		return
+	}
 	defer pathsPatient()() // slow_paths.go
 	s := a.artS()
 	name := raw
