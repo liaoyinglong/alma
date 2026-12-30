@@ -10,7 +10,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -106,7 +110,26 @@ class LiteSurfaceTest {
         rule.onNodeWithText("Start Voice Chat", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithText("Read Alma's replies aloud", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithText("Use", useUnmergedTree = true).assertDoesNotExist()
-        shot("settings")
+        // The settings sheet has its own Compose root. A global screenshot
+        // may capture its empty underlying activity on a slow emulator even
+        // when the semantic assertions have passed. Capture the root that
+        // actually contains the visible device row and reject blank frames.
+        rule.onNodeWithText("Add a device", useUnmergedTree = true).assertIsDisplayed()
+        val root = rule.onNode(
+            isRoot() and hasAnyDescendant(hasText("Add a device")),
+            useUnmergedTree = true
+        )
+        val dir = File(context.filesDir, "lite-shots").apply { mkdirs() }
+        rule.waitForIdle()
+        val bitmap = root.captureToImage().asAndroidBitmap()
+        val colors = mutableSetOf<Int>()
+        for (y in 0 until bitmap.height step 4) {
+            for (x in 0 until bitmap.width step 4) {
+                colors += bitmap.getPixel(x, y)
+            }
+        }
+        assertTrue("Settings screenshot must contain actual rendered content", colors.size > 20)
+        File(dir, "settings.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     @Test fun oldWidgetActionsResolveToChatAndNewWidgetHasOneAction() {
