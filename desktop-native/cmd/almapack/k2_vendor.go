@@ -445,6 +445,9 @@ func (p *packer) k2EnsureCLI() error {
 		{"bin/tui.mjs", "build:tui"},
 		{"bin/alma-computer-use-mcp.mjs", "build:computer-use-mcp"},
 	} {
+		if p.profile == "lite" && b.script == "build:computer-use-mcp" {
+			continue
+		}
 		if exists(filepath.Join(p.repo, b.out)) {
 			continue
 		}

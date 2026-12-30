@@ -25,6 +25,7 @@ import (
 
 type packer struct {
 	wt       string // desktop-native module root
+	profile  string // physical resource package: lite or full (compatibility default)
 	repo     string // the Alma repo: bin/server.mjs, node_modules, resources
 	goos     string
 	goarch   string
@@ -61,6 +62,7 @@ func main() {
 func run() error {
 	p := &packer{}
 	var target, notesFile, webOnly string
+	flag.StringVar(&p.profile, "profile", envOr("ALMA_BUILD_PROFILE", "full"), "physical resource profile: lite or full")
 	flag.StringVar(&p.repo, "repo", os.Getenv("ALMA_REPO"), "the Alma repo with bin/server.mjs and node_modules (default $ALMA_REPO, else the parent of desktop-native)")
 	flag.StringVar(&target, "target", runtime.GOOS+"/"+runtime.GOARCH, "GOOS/GOARCH to package")
 	flag.StringVar(&p.node, "node", os.Getenv("ALMA_NODE"), "the Node binary to bundle (default $ALMA_NODE, else node on PATH); its ABI is the one the native modules are built for")
@@ -81,6 +83,9 @@ func run() error {
 	p.gs1Flags()
 	p.m12Flags()
 	flag.Parse()
+	if p.profile != "lite" && p.profile != "full" {
+		return fmt.Errorf("unknown build profile %q: expected lite or full", p.profile)
+	}
 	if done, err := p.k2Parsed(); done {
 		return err
 	}
@@ -111,6 +116,9 @@ func run() error {
 	}
 	if p.out == "" {
 		p.out = filepath.Join(wt, "build", "package")
+		if p.profile == "lite" {
+			p.out += "-lite"
+		}
 	}
 	if p.out, err = filepath.Abs(p.out); err != nil {
 		return err

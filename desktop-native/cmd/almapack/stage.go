@@ -331,6 +331,9 @@ func npmFor(node string) []string {
 func (p *packer) stage() error {
 	target := p.goos + "-" + p.goarch
 	p.proj = filepath.Join(p.wt, "build", ".pack", target)
+	if p.profile == "lite" {
+		p.proj += "-lite"
+	}
 	if err := os.RemoveAll(p.proj); err != nil {
 		return err
 	}
@@ -514,13 +517,10 @@ func (p *packer) stage() error {
 			logf("Not bundling %s: not in the repo", from)
 		}
 	}
-	optional("electron/skills/bundled", "bundled-skills")
-	optional("bin/alma", "cli/alma")
-	optional("bin/tui.mjs", "cli/tui.mjs")
-	optional("bin/alma-computer-use-mcp.mjs", "cli/alma-computer-use-mcp.mjs")
-	optional("electron/tts", "tts")
-	optional("electron/chrome-extension", "chrome-extension")
-	optional("public/AppIcons", "AppIcons")
+	// Always use the host Node (not the target binary when cross-packaging).
+	if err := command(p.repo, nil, "node", filepath.Join(p.wt, "..", "scripts", "stage-profile-resources.mjs"), p.repo, rs, "desktop", p.profile); err != nil {
+		return err
+	}
 	if err := buildWeb(p.wt, filepath.Join(rs, "web"), p.version); err != nil { // web.go: the Web UI alma-server serves
 		return err
 	}

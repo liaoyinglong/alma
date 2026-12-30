@@ -114,3 +114,8 @@ Android ── LAN / E2E Relay ───┼── alma-server (Go + Node sidecar
 
 ### Model-facing schema budget
 Compare [actual request fixtures in both profiles](docs/lite-tool-wire.md), including plain, Auto, PTC, explicit picker, mock MCP and discoverable optional tools. This is independent from removal from the distribution archive.
+
+### P4a — actual staged resource filtering
+- Both standalone and native builds can now omit 23 confirmed built-in skills, the packaged Chrome extension and TTS resources. Desktop additionally skips building/staging the managed Computer Use MCP launcher. The native shared screen helper, general browser engine, third-party MCP, retained skills and historical data are not deleted.
+- See `desktop-native/PACKAGING.md` for a full/lite artifact comparison and rollback procedure. Build choice is independent of the runtime gate; scoped resource savings are not an installer-size estimate.
+- Next: audit dedicated Voice workers/native modules, channels and memory dependencies before dropping any shared component. Keep the fork's eventual update channel separate from upstream.

@@ -28,6 +28,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { packageProfile, stageProfileResources } from './stage-profile-resources.mjs';
 import { SERVER_WORKERS } from './server-workers';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -50,7 +51,8 @@ if (!arch) {
 }
 
 const { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { version: string };
-const name = `alma-server-${version}-linux-${arch}`;
+const profile = packageProfile();
+const name = `alma-server-${version}-linux-${arch}${profile === 'lite' ? '-lite' : ''}`;
 const stage = path.join(outDir, name);
 
 /** Packages the bundle imports at runtime (see the externals in scripts/build-server.ts). */
@@ -178,10 +180,7 @@ for (const worker of workers) {
 
 // Resources, laid out like the desktop app's Resources dir.
 const resources = path.join(stage, 'resources');
-copy(path.join(root, 'electron/skills/bundled'), path.join(resources, 'bundled-skills'));
-copy(path.join(root, 'bin/alma'), path.join(resources, 'cli', 'alma'));
-copy(path.join(root, 'electron/tts'), path.join(resources, 'tts'));
-copy(path.join(root, 'electron/chrome-extension'), path.join(resources, 'chrome-extension'));
+stageProfileResources(root, resources, 'server', profile);
 for (const { tool, dir } of vendorTools) copy(dir, path.join(resources, tool));
 copy(path.dirname(webDist), path.join(resources, 'web'));
 

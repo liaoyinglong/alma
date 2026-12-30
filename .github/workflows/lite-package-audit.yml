@@ -1,0 +1,79 @@
+name: Lite package audit
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/lite-package-audit.yml'
+      - 'scripts/audit-package-profile.py'
+      - 'scripts/stage-profile-resources.mjs'
+      - 'scripts/build-server-package.ts'
+      - 'server-go/internal/liteprofile/excluded-skills.json'
+      - 'desktop-native/cmd/almapack/**'
+permissions:
+  contents: read
+concurrency:
+  group: lite-package-audit-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  package:
+    name: Linux ${{ matrix.product }} Full vs Lite
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      matrix:
+        product: [server, desktop]
+    env:
+      PRODUCT: ${{ matrix.product }}
+      ALMA_AUTO_UPDATE: '0'
+      ALMA_UPDATE_URL: 'http://127.0.0.1:9'
+      ALMA_UPDATE_CHANNEL: 'local-audit'
+      ONNXRUNTIME_NODE_INSTALL_CUDA: 'skip'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop-native/go.mod
+          cache-dependency-path: |
+            desktop-native/go.sum
+            server-go/go.sum
+      - name: Build from pinned sources; no account, signing or release
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          node scripts/patch-ai-clone.mjs
+          pnpm build:server
+          pnpm build:tui
+          pnpm build:computer-use-mcp
+          node --test scripts/profile-resources.test.mjs
+      - name: Build and run both packaged servers with temporary data
+        if: matrix.product == 'server'
+        run: |
+          pnpm build:web
+          pnpm download-vendors
+          for profile in full lite; do
+            runtime=1; if [ "$profile" = full ]; then runtime=0; fi
+            ALMA_BUILD_PROFILE="$profile" ALMA_LITE="$runtime" pnpm package:server --out "$RUNNER_TEMP/$profile" --skip-tarball
+          done
+          python3 scripts/audit-package-profile.py server "$RUNNER_TEMP/full/"alma-server-* "$RUNNER_TEMP/lite/"alma-server-* "$RUNNER_TEMP/audit"
+      - name: Build and self-test both unpacked native apps
+        if: matrix.product == 'desktop'
+        run: |
+          for profile in full lite; do
+            runtime=1; if [ "$profile" = full ]; then runtime=0; fi
+            (cd desktop-native && ALMA_LITE="$runtime" xvfb-run -a go run ./cmd/almapack -profile "$profile" -out "$RUNNER_TEMP/$profile" -skip-feed -self-test)
+          done
+          python3 scripts/audit-package-profile.py desktop "$RUNNER_TEMP/full/app/linux-amd64" "$RUNNER_TEMP/lite/app/linux-amd64" "$RUNNER_TEMP/audit"
+      - name: Save verified inventories, not release assets
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.product }}-profile-manifests
+          path: ${{ runner.temp }}/audit/*.json
+          if-no-files-found: error
+          retention-days: 14
