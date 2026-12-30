@@ -334,10 +334,28 @@ jobs:
           adb shell input keyevent 82
           adb shell cmd connectivity airplane-mode enable
           adb shell svc wifi disable
-          adb shell svc data disable
+          # API 35 may report boot complete before the optional telephony
+          # service is available. A Wi-Fi-only emulator has no modem at all.
+          # Do not fail or proceed online: always recheck airplane mode.
+          if adb shell service check phone | tr -d '\r' | grep -Fxq 'Service phone: found'; then
+            adb shell svc data disable
+          fi
+          test "$(adb shell settings get global airplane_mode_on | tr -d '\r')" = 1
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
+
+      - name: Capture both real Compose screens before APK cleanup
+        # The connected test runner owns its app lifecycle, including uninstall.
+        # Reinstall these exact CI-built debug APKs on the isolated AVD
+        # and run the real fixture directly: files stay available until export.
+        run: bash scripts/android-lite-screenshots.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lite-android-native-screenshots
+          path: ${{ runner.temp }}/lite-android-shots/*.png
+          if-no-files-found: error
 
       - name: Real Android Lite UI, attachments, approval and local relay reconnect
         working-directory: android-native
@@ -345,23 +363,12 @@ jobs:
           ./gradlew --no-daemon :app:connectedDebugAndroidTest \
             -Pandroid.testInstrumentationRunnerArguments.class=me.yetone.alma.LiteSurfaceTest,me.yetone.alma.chat.AttachmentChipsTest,me.yetone.alma.app.ApprovalActionsTest,me.yetone.alma.relay.ResumeTunnelTest
 
-      - name: Collect native screenshots
-        if: always()
-        run: |
-          if [ -f "$RUNNER_TEMP/alma-emulator.log" ]; then tail -n 100 "$RUNNER_TEMP/alma-emulator.log"; fi
-          mkdir -p "$RUNNER_TEMP/lite-android-shots"
-          for f in composer settings; do
-            out="$RUNNER_TEMP/lite-android-shots/$f.png"
-            if ! adb exec-out run-as me.yetone.alma cat "files/lite-shots/$f.png" >"$out" || ! head -c 8 "$out" | od -An -tx1 | grep -q "89 50 4e 47"; then
-              rm -f "$out"
-            fi
-          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: lite-android-native-screenshots
+          name: lite-android-test-diagnostics
           path: |
-            ${{ runner.temp }}/lite-android-shots/*.png
+            ${{ runner.temp }}/lite-android-instrumentation.txt
             ${{ runner.temp }}/alma-emulator.log
             android-native/app/build/outputs/androidTest-results/connected/
-          if-no-files-found: ignore
+          if-no-files-found: warn

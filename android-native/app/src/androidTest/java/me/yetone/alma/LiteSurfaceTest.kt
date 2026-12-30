@@ -1,6 +1,8 @@
 package me.yetone.alma
 
 import android.graphics.Bitmap
+import android.net.ConnectivityManager
+import android.os.SystemClock
 import android.view.View
 import android.widget.FrameLayout
 import androidx.compose.foundation.background
@@ -51,6 +53,14 @@ class LiteSurfaceTest {
 
     @Before fun isolate() {
         assumeTrue(BuildConfig.LITE_PROFILE)
+        // Airplane-mode settings alone do not prove that the OS disconnected.
+        // This fixture creates no socket and must never exercise an online device.
+        val connectivity = requireNotNull(context.getSystemService(ConnectivityManager::class.java))
+        val deadline = SystemClock.elapsedRealtime() + 15_000L
+        while (connectivity.activeNetwork != null && SystemClock.elapsedRealtime() < deadline) {
+            SystemClock.sleep(125L)
+        }
+        check(connectivity.activeNetwork == null) { "Use an offline emulator with no active network" }
         check(PairingStore.loadAll().isEmpty()) { "Run this fixture on a fresh unpaired emulator only" }
         rule.runOnUiThread { L10n.set(L10n.EN) }
     }
