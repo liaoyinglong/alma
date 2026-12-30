@@ -67,7 +67,7 @@ func (a *App) settingsAppshots(c *ui.Context, p *theme.Palette) {
 		sGroup(c, p, "", func() {
 			if !supported {
 				sRow(c.Key("as-needs"), p, T("settings.appshots.unsupportedTitle", "Permissions needed"), T("settings.appshots.unsupportedNotice", ""), func() {
-					if sButton(c.Key("as-open-cu"), p, btnOutlineSm, T("settings.appshots.openComputerUse", "Open computer use"), false).Clicked() {
+					if liteSectionAvailable("computer-use") && sButton(c.Key("as-open-cu"), p, btnOutlineSm, T("settings.appshots.openComputerUse", "Open computer use"), false).Clicked() {
 						a.openSettingsTab("computer-use", "")
 					}
 				})

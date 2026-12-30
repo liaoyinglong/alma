@@ -306,3 +306,46 @@ func TestIndentMatchesJSONStringify(t *testing.T) {
 		t.Errorf("Indent:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+func TestLiteManagedComputerUseRuntime(t *testing.T) {
+	// Both records invoke only this test binary's fake MCP. No desktop helper,
+	// browser, production settings or external service is touched.
+	const cfg = `{"mcpServers":{
+        "old-alias":{"command":$EXE,"args":["/previous-install/cli/alma-computer-use-mcp.mjs"],"env":{"MCP_TEST_SERVER":"ok"}},
+        "computer-use":{"command":$EXE,"args":["other-alma-computer-use-mcp.mjs"],"env":{"MCP_TEST_SERVER":"ok"}}
+    }}`
+	ctx := context.Background()
+	for _, mode := range []string{"1", "0"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Setenv("ALMA_LITE", mode)
+			m, _, _ := newTestManager(t, cfg)
+			before, err := os.ReadFile(m.configPath())
+			if err != nil {
+				t.Fatal(err)
+			}
+			m.Initialize(ctx)
+			if ok, _ := m.Reconnect(ctx, "old-alias"); ok != (mode == "0") {
+				t.Fatal("managed reconnect", ok)
+			}
+			if err := m.Refresh(ctx); err != nil {
+				t.Fatal(err)
+			}
+			status := jsonx.MarshalString(m.View().Status())
+			if strings.Contains(status, `"name":"old-alias"`) != (mode == "0") {
+				t.Fatal(status)
+			}
+			if !strings.Contains(status, `"name":"computer-use","initialized":true,"toolCount":3`) {
+				t.Fatal(status)
+			}
+			args := jsonx.NewObject()
+			args.Set("text", "independent")
+			if res, err := m.CallTool(ctx, "computer-use", "echo", args, true); err != nil || !strings.Contains(jsonx.MarshalString(res), "independent") {
+				t.Fatal("independent MCP", res, err)
+			}
+			after, err := os.ReadFile(m.configPath())
+			if err != nil || string(after) != string(before) {
+				t.Fatal("persisted config changed")
+			}
+		})
+	}
+}

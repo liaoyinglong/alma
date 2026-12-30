@@ -101,3 +101,8 @@ Android ── LAN / E2E Relay ───┼── alma-server (Go + Node sidecar
 ## 下一步决策
 
 内置 Memory、Activity recorder 已隔离；独立 Boards/Legion/Lead 等仍属于 Review 范围，不能把其代码删减当作已授权。P3 本地回归已建立；依赖清理须保留核心能力并持续运行该门槛。Leon 已确认保留 MCP Client（含 ACP 配置）；当前树未找到独立的 Alma Chat 对外 MCP 服务，不将 Computer Use 的内部 helper 或 ACP tool proxy 当成这个产品。真实手机异网 Relay 和锁屏推送仍需独立测试。
+
+### Computer Use: gate the product, keep screen transport
+- Lite does not auto-register the bundled macOS Computer Use MCP. A previously saved stdio entry pointing at Alma's launcher stays on disk but is not started, reconnected or passed to an ACP agent. An independent MCP named `computer-use` is not filtered by name.
+- Automation routes and the desktop Computer Use settings tab are unavailable. This is **not** a claim that the macOS helper is physically removed: manual desktop sharing and open-url use shared driver code. No permissions, approvals, history or saved MCP config are erased.
+- Verification: isolated stdio MCP echo and saved config byte comparison, local/remote ACP config serialization, Go and Express route gates. Real macOS accessibility and real-phone pairing are not exercised. Browser/Chrome extension, model-facing schemas and final packaging remain separate work.

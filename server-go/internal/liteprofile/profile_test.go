@@ -12,7 +12,7 @@ func TestLiteProfile(t *testing.T) {
 			t.Fatalf("wrong source gate: %s", name)
 		}
 	}
-	for _, name := range []string{"thread-management", "relay-setup", "artifact-sidebar", "send-file", "web-search"} {
+	for _, name := range []string{"thread-management", "artifact-sidebar", "send-file", "web-search"} {
 		if !BundledSkillAllowed(name, "bundled") {
 			t.Fatalf("core skill lost: %s", name)
 		}

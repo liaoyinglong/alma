@@ -182,3 +182,19 @@ func TestProviderSettingsSystemPromptAppend(t *testing.T) {
 		}
 	}
 }
+
+func TestLiteManagedComputerUseACP(t *testing.T) {
+	for _, mode := range []string{"1", "0"} {
+		t.Setenv("ALMA_LITE", mode)
+		configs := []MCPServer{
+			{Name: "old-alias", Enabled: true, Config: map[string]any{"command": "node", "args": []any{`C:\Alma\cli\alma-computer-use-mcp.mjs`}}},
+			{Name: "computer-use", Enabled: true, Config: map[string]any{"url": "https://example.invalid/mcp"}},
+		}
+		for _, out := range [][]any{ConvertMCPServers(configs), (Host{}).ConvertMCPServersLocal(configs)} {
+			s := jsjson.MarshalString(out)
+			if strings.Contains(s, "old-alias") != (mode == "0") || !strings.Contains(s, "example.invalid") {
+				t.Fatal(mode, s)
+			}
+		}
+	}
+}

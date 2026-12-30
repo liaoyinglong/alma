@@ -1,7 +1,7 @@
 import express from 'express';
 import { once } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { liteEnabled, liteBundledSkillAllowed, liteCollaborationPath, liteProductGate, liteVoicePath, liteChannelPath, litePersonalPath, litePersonalJob, liteHerdrPath, liteMemoryActivityPath } from './lite-profile';
+import { liteEnabled, liteManagedComputerUse, liteComputerUsePath, liteBundledSkillAllowed, liteCollaborationPath, liteProductGate, liteVoicePath, liteChannelPath, litePersonalPath, litePersonalJob, liteHerdrPath, liteMemoryActivityPath } from './lite-profile';
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -16,6 +16,19 @@ describe('Lite runtime profile', () => {
         }
         for (const name of ['thread-management', 'artifact-sidebar', 'send-file', 'web-search', 'web-fetch', 'references']) {
             expect(liteBundledSkillAllowed(name, 'bundled')).toBe(true);
+        }
+    });
+
+    it('recognizes only the shipped stdio helper, independent of its configured name', () => {
+        for (const mode of ['1', '0']) {
+            vi.stubEnv('ALMA_LITE', mode);
+            for (const file of ['/old/app/cli/alma-computer-use-mcp.mjs', String.raw`C:\Alma\cli\alma-computer-use-mcp.mjs`]) {
+                expect(liteManagedComputerUse({command: 'node', args: [file]})).toBe(mode === '1');
+            }
+            expect(liteManagedComputerUse({command: 'node', args: ['my-alma-computer-use-mcp.mjs']})).toBe(false);
+            expect(liteManagedComputerUse({url: 'https://example.invalid/mcp'})).toBe(false);
+            expect(liteComputerUsePath('/api/pip/computer-use-activity')).toBe(mode === '1');
+            expect(liteComputerUsePath('/ws/screen')).toBe(false);
         }
     });
 
@@ -44,6 +57,7 @@ describe('Lite runtime profile', () => {
             vi.stubEnv('ALMA_LITE', '1');
             expect((await fetch(url + '/api/team/host/enable?old=1', { method: 'POST' })).status).toBe(404);
             expect((await fetch(url + '/api/people/Ada/avatar')).status).toBe(404);
+            expect((await fetch(url + '/api/computer-use/ping')).status).toBe(404);
             expect((await fetch(url + '/api/mobile-relay/status')).status).toBe(204);
             for (const path of ['/api/tts/generate','/api/voice-notes','/api/speech/transcribe','/api/whisper/models','/api/dictation/polish','/api/threads/id/send-voice','/api/chat/id/send-voice']) {
                 expect(liteVoicePath(path)).toBe(true);
