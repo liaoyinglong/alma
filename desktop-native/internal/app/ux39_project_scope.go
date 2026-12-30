@@ -36,6 +36,9 @@ var (
 
 // ux39Root is the project a workspace files under: a worktree's parent.
 func (a *App) ux39Root(id string) string {
+	if b, ok := a.sb.discovery.branches[id]; ok {
+		return b.Root
+	}
 	if ws := a.sbWorkspace(id); ws != nil && ws.IsWorktree && ws.ParentWorkspaceID != nil && *ws.ParentWorkspaceID != "" {
 		return *ws.ParentWorkspaceID
 	}

@@ -1,0 +1,298 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"net"
+	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
+	inv "github.com/yetone/alma/desktop-native/internal/projectinventory"
+	"github.com/yetone/alma/desktop-native/internal/sidecar"
+	"github.com/yetone/alma/desktop-native/internal/theme"
+)
+
+type projectBranch struct {
+	ID, Root, Label, Path string
+	Main                  bool
+}
+type projectDiscovery struct {
+	busy, again, visible bool
+	next                 time.Time
+	client               *api.Client
+	branches             map[string]projectBranch // ID -> read-only Git metadata, never workspace ownership
+	closed               map[string]bool
+}
+
+func localProjectAPI(c *api.Client) bool {
+	if c == nil || c.Remote || runtime.GOOS == "js" || runtime.GOOS == "android" || runtime.GOOS == "ios" || os.Getenv("ALMA_LITE") == "0" {
+		return false
+	}
+	u, e := url.Parse(c.Base)
+	if e != nil || u.Scheme != "http" && u.Scheme != "https" {
+		return false
+	}
+	return strings.EqualFold(u.Hostname(), "localhost") || net.ParseIP(u.Hostname()).IsLoopback()
+}
+func (a *App) discoverProjects(force bool) {
+	d := &a.sb.discovery
+	c := a.client
+	if !localProjectAPI(c) || a.rcRemote() {
+		if len(d.branches) > 0 {
+			d.branches = nil
+			a.sbTouch()
+		}
+		return
+	}
+	if d.client != c {
+		d.client = c
+		d.next = time.Time{}
+		d.branches = nil
+	}
+	if d.busy {
+		d.again = d.again || force
+		return
+	}
+	if !force && time.Now().Before(d.next) {
+		return
+	}
+	d.busy = true
+	d.next = time.Now().Add(30 * time.Second)
+	rows := append([]api.Workspace(nil), a.sb.workspaces...)
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
+		defer cancel()
+		branches, added := discoverLocal(ctx, rows, inv.HerdrFolders(), filepath.Join(sidecar.Gd1DataDir(), "project-imports-v1.json"), c.CreateWorkspace)
+		a.update(func() {
+			d.busy = false
+			if a.client != c {
+				if d.again {
+					d.again = false
+					a.discoverProjects(false)
+				}
+				return
+			}
+			d.branches = branches
+			a.sb.proj.rev++
+			a.sbTouch()
+			if added {
+				a.sbFetchWorkspaces()
+			}
+			if d.again {
+				d.again = false
+				a.discoverProjects(true)
+			}
+		})
+	}()
+}
+
+// Check the stable workspace IDs first, including archives. The private ledger
+// prevents a project the user removed from being silently imported on restart.
+func discoverLocal(ctx context.Context, rows []api.Workspace, folders []inv.Folder, ledger string, create func(context.Context, string, string) (*api.Workspace, error)) (map[string]projectBranch, bool) {
+	seen := map[string]bool{}
+	old, err := os.ReadFile(ledger)
+	writable := os.IsNotExist(err) || err == nil
+	if err == nil && (json.Unmarshal(old, &seen) != nil || seen == nil) {
+		writable = false
+		seen = map[string]bool{}
+	}
+	byPath := map[string]api.Workspace{}
+	var roots []inv.Folder
+	for _, w := range rows {
+		if w.RemoteHostID != nil {
+			continue
+		}
+		k := inv.Key(w.Path)
+		if k == "" {
+			continue
+		}
+		byPath[k] = w
+		if w.ArchivedAt == nil && !w.IsTemporary && !w.IsDefault && (w.ShowInList || w.IsWorktree) {
+			roots = append(roots, inv.Folder{Path: w.Path})
+		}
+	}
+	snap := inv.Scan(ctx, roots, folders)
+	added, dirty := false, false
+	for _, f := range snap.Folders {
+		if ctx.Err() != nil {
+			break
+		}
+		k := inv.Key(f.Path)
+		w, exists := byPath[k]
+		if !exists && !seen[k] && writable {
+			// Do not resurrect the children of a removed/archived primary project.
+			if wt, ok := snap.Trees[k]; ok && !wt.Main {
+				rk := inv.Key(wt.Root)
+				r, ok := byPath[rk]
+				if ok && r.ArchivedAt != nil || !ok && seen[rk] {
+					continue
+				}
+			}
+			made, e := create(ctx, f.Path, f.Name)
+			if e != nil || made == nil || made.ID == "" {
+				continue
+			}
+			byPath[k] = *made
+			added = true
+		} else if exists && (w.ArchivedAt != nil || w.IsTemporary) {
+			continue
+		}
+		if !seen[k] {
+			seen[k] = true
+			dirty = true
+		}
+	}
+	if writable && dirty {
+		saveSeen(ledger, seen)
+	}
+	branches := map[string]projectBranch{}
+	for k, wt := range snap.Trees {
+		w, ok := byPath[k]
+		r, has := byPath[inv.Key(wt.Root)]
+		if !ok || !has || w.IsTemporary || r.IsTemporary || r.ArchivedAt != nil || w.ArchivedAt != nil {
+			continue
+		}
+		branches[w.ID] = projectBranch{w.ID, r.ID, wt.Branch, w.Path, wt.Main}
+	}
+	return branches, added
+}
+func saveSeen(path string, seen map[string]bool) {
+	b, e := json.Marshal(seen)
+	if e != nil {
+		return
+	}
+	if e = os.MkdirAll(filepath.Dir(path), 0700); e != nil {
+		return
+	}
+	f, e := os.CreateTemp(filepath.Dir(path), ".project-imports-*")
+	if e != nil {
+		return
+	}
+	defer os.Remove(f.Name())
+	_, e = f.Write(b)
+	ce := f.Close()
+	if e == nil && ce == nil {
+		_ = os.Rename(f.Name(), path)
+	}
+}
+func (a *App) treeBranches(ws map[string]*api.Workspace) map[string][]projectBranch {
+	groups := map[string][]projectBranch{}
+	for _, b := range a.sb.discovery.branches {
+		w := ws[b.ID]
+		root := ws[b.Root]
+		if w != nil && root != nil && w.ArchivedAt == nil && root.ArchivedAt == nil {
+			groups[b.Root] = append(groups[b.Root], b)
+		}
+	}
+	for _, rows := range groups {
+		sort.Slice(rows, func(i, j int) bool {
+			if rows[i].Main != rows[j].Main {
+				return rows[i].Main
+			}
+			if rows[i].Label != rows[j].Label {
+				return rows[i].Label < rows[j].Label
+			}
+			return rows[i].Path < rows[j].Path
+		})
+	}
+	return groups
+}
+
+// Worktrees own their chats. A checkout is a view over its existing workspace,
+// not an Alma-managed worktree: ordinary removal must not delete Git files.
+func (a *App) appendCheckoutRows(items []sbProjItem, gi int, root string, branches []projectBranch, threads []int, recentN int, row func(int, int, int) sbProjItem) []sbProjItem {
+	s := &a.sb
+	members := map[string][]int{}
+	for _, ti := range threads {
+		id := root
+		if w := a.sbThread(ti).WorkspaceID; w != nil {
+			if b, ok := s.discovery.branches[*w]; ok && b.Root == root {
+				id = *w
+			}
+		}
+		members[id] = append(members[id], ti)
+	}
+	for _, b := range branches {
+		items = append(items, sbProjItem{key: sbProjItemKey{sbPKCheckout, b.ID}, kind: sbPKCheckout, g: gi, branch: b})
+		marks := map[int]sbNestMark{}
+		list := members[b.ID][:0]
+		for _, fr := range a.sbExpandTree(members[b.ID], true, false) {
+			if fr.kind == lgFlatThread {
+				list = append(list, fr.rowIdx)
+				marks[fr.rowIdx] = sbNestMark{depth: fr.depth, kids: fr.kids, isLgLeaf: fr.isLeaf, lgLeaf: fr.leaf}
+			}
+		}
+		nrow := func(ti, k int) sbProjItem { it := row(gi, ti, k); it.branch = b; it.nest = marks[ti]; return it }
+		if s.discovery.closed[b.ID] {
+			for k, ti := range list {
+				if a.sbThread(ti).ID == a.current {
+					items = append(items, nrow(ti, k))
+					break
+				}
+			}
+			continue
+		}
+		start := len(items)
+		key := "wt:" + b.ID
+		items = a.sbProjEmitGrouped(items, gi, key, b.ID, list, recentN, s.projRevealed[key], nrow)
+		for i := start; i < len(items); i++ {
+			items[i].branch = b
+		}
+	}
+	return items
+}
+func (a *App) sbWorktreeView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
+	b := it.branch
+	d := &a.sb.discovery
+	label := b.Label
+	if b.Main {
+		label += " · " + i18n.T("sidebar.project.primaryCheckout", "primary")
+	}
+	active := false
+	if t := a.threadByID(a.current); t != nil && t.WorkspaceID != nil {
+		active = *t.WorkspaceID == b.ID
+	}
+	ui.Row(c.Key(it.key)).Padding(0, 6, 0, sbNavSubInset).Height(26).AlignItems(ui.Center).Gap(3).Children(func() {
+		row := ui.ButtonBase(c.Key("checkout")).Grow(1).MinWidth(0).Height(24).Radius(radiusMd).Padding(0, 5).Gap(5).AlignItems(ui.Center).Label(label).Tooltip(b.Path)
+		if active || row.Hovered() {
+			row.Background(sbHoverFill(p))
+		}
+		row.Children(func() {
+			icon := sbIChevronDown
+			if d.closed[b.ID] {
+				icon = sbIChevronRight
+			}
+			ui.Icon(c, icon).Size(10, 10).Shrink(0).TextColor(p.MutedForeground)
+			ui.Text(c, label).FontSize(12).MaxLines(1).Ellipsis("…").TextColor(p.Foreground)
+		})
+		if row.RightClicked() {
+			rect := row.Bounds()
+			x, y, _ := row.PointerPosition()
+			a.sb.wsMenu = &sbWsMenuState{wsID: b.ID, x: rect.X + x, y: rect.Y + y}
+		}
+		if row.Clicked() {
+			if d.closed == nil {
+				d.closed = map[string]bool{}
+			}
+			d.closed[b.ID] = !d.closed[b.ID]
+			a.sb.proj.rev++
+		}
+		add := ui.ButtonBase(c.Key("checkout-new")).Size(20, 20).Radius(radiusMd).AlignItems(ui.Center).Justify(ui.Center).Label(i18n.T("sidebar.project.newCheckoutChat", "New chat in {{name}}", "name", b.Label)).Tooltip(b.Path)
+		if add.Hovered() {
+			add.Background(sbHoverFill(p))
+		}
+		add.Children(func() { ui.Icon(c, sbIPlus).Size(12, 12).TextColor(p.MutedForeground) })
+		if add.Clicked() {
+			delete(d.closed, b.ID)
+			a.sbNewThreadIn(b.ID)
+		}
+	})
+}
