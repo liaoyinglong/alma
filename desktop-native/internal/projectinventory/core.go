@@ -31,14 +31,12 @@ func HerdrFolders() []Folder {
 }
 
 type layoutNode struct {
-	Title    string
 	Content  struct{ Terminal string }
 	Children []layoutNode
 	Floating []layoutNode
 }
 type coreTab struct {
-	ID, Name string
-	Root     layoutNode
+	Root layoutNode
 }
 type coreSpace struct {
 	ID, Name, Folder, Machine string
@@ -56,7 +54,6 @@ type coreSnapshot struct {
 type appSpace struct {
 	ID, Name, Folder, Machine string
 	Tabs                      []struct {
-		ID, Name  string
 		Terminals []struct{ Terminal string }
 	}
 }
@@ -121,17 +118,6 @@ func (n layoutNode) addresses(out *[]string) {
 	}
 	for _, c := range n.Floating {
 		c.addresses(out)
-	}
-}
-func (n layoutNode) names(out *[]string) {
-	if n.Content.Terminal != "" && strings.TrimSpace(n.Title) != "" {
-		*out = append(*out, strings.TrimSpace(n.Title))
-	}
-	for _, c := range n.Children {
-		c.names(out)
-	}
-	for _, c := range n.Floating {
-		c.names(out)
 	}
 }
 func (s coreSpace) local() bool {
@@ -381,23 +367,8 @@ func snapshotFolders(ctx context.Context, s coreSnapshot, app []appSpace, home s
 			continue
 		}
 		var addresses []string
-		var panels []string
 		for _, t := range d.Tabs {
 			t.Root.addresses(&addresses)
-			label := strings.TrimSpace(t.Name)
-			var names []string
-			t.Root.names(&names)
-			if len(names) == 0 && label != "" && !slices.Contains(panels, label) {
-				panels = append(panels, label)
-			}
-			for _, n := range names {
-				if label != "" && label != n {
-					n = label + " / " + n
-				}
-				if !slices.Contains(panels, n) {
-					panels = append(panels, n)
-				}
-			}
 		}
 		// The raw doc can have only a tab's starting folder. App addresses
 		// are the ordered live window metadata, when available.
@@ -427,7 +398,7 @@ func snapshotFolders(ctx context.Context, s coreSnapshot, app []appSpace, home s
 		if name == "" || name == "~" {
 			name = filepath.Base(p)
 		}
-		out = append(out, Folder{Path: p, Name: name, Panels: panels})
+		out = append(out, Folder{Path: p, Name: name})
 	}
 	return out
 }

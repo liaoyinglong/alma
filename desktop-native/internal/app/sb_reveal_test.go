@@ -74,6 +74,7 @@ func TestSbRevealShowInProject(t *testing.T) {
 // In Projects, the Archived list keeps the tree: each archived chat under
 // its project's header, which folds.
 func TestUx38ArchivedGrouped(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0") // upstream separate Uncategorized view
 	s := func(v string) *string { return &v }
 	arch, _ := json.Marshal(map[string]any{"gtdStatus": "archived"})
 	for _, dark := range []bool{false, true} {

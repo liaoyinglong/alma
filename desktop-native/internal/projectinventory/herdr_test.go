@@ -70,16 +70,13 @@ func TestOnlyOpenLocalHerdrFolders(t *testing.T) {
 		if e = <-done; e != nil {
 			t.Fatal(e)
 		}
-		if core && len(got) == 1 && (len(got[0].Panels) != 1 || got[0].Panels[0] != "Design / Review UI") {
-			t.Fatalf("missing old explicit pane name: %+v", got)
-		}
 		if len(got) != 1 || got[0].Path != base || got[0].Name != "project" {
 			t.Fatalf("core=%v: %+v", core, got)
 		}
 	}
 }
 
-func TestLegacyExplicitPanelNamesAndWorkspaceFolder(t *testing.T) {
+func TestLegacyWorkspaceFolderWithoutTabListing(t *testing.T) {
 	dir := t.TempDir()
 	var called []string
 	rows := readLegacy(func(method string, out any) bool {
@@ -88,8 +85,6 @@ func TestLegacyExplicitPanelNamesAndWorkspaceFolder(t *testing.T) {
 		switch method {
 		case "workspace.list":
 			body = `{"workspaces":[{"workspace_id":"w1","label":"My editor"}]}`
-		case "tab.list":
-			body = `{"tabs":[{"tab_id":"t1","workspace_id":"w1","label":"Review"}]}`
 		case "pane.list":
 			body = fmt.Sprintf(`{"panes":[{"workspace_id":"w1","tab_id":"t1","label":"Sidebar","cwd":%q,"terminal_title":"ignored runtime output"}]}`, dir)
 		default:
@@ -97,7 +92,7 @@ func TestLegacyExplicitPanelNamesAndWorkspaceFolder(t *testing.T) {
 		}
 		return json.Unmarshal([]byte(body), out) == nil
 	})
-	if len(called) != 3 || len(rows) != 1 || rows[0].Path != dir || len(rows[0].Panels) != 1 || rows[0].Panels[0] != "Review / Sidebar" {
+	if !slices.Equal(called, []string{"workspace.list", "pane.list"}) || len(rows) != 1 || rows[0].Path != dir || rows[0].Name != "My editor" {
 		t.Fatalf("%v %+v", called, rows)
 	}
 }
@@ -171,7 +166,7 @@ func TestCoreUsesLiveFoldersAndAppSpaceNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := snapshotFolders(context.Background(), s, app, home)
-	if len(got) != 2 || Key(got[0].Path) != Key(a) || Key(got[1].Path) != Key(b) || got[0].Name != "same label" || got[1].Name != "same label" || !slices.Equal(got[0].Panels, []string{"Build / Editor"}) || !slices.Equal(got[1].Panels, []string{"Review"}) {
+	if len(got) != 2 || Key(got[0].Path) != Key(a) || Key(got[1].Path) != Key(b) || got[0].Name != "same label" || got[1].Name != "same label" {
 		t.Fatalf("wrong import: %+v", got)
 	}
 	inventory := Scan(context.Background(), nil, got)

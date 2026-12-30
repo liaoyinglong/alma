@@ -219,6 +219,7 @@ func quotaTestReply(now time.Time) string {
 // click lists every account, a pin there puts one in the foot, and hiding
 // the feature stops the asking.
 func TestQuotaGlance(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0") // verifies the full Herdr comparator too
 	prev := i18n.Language()
 	i18n.SetLanguage("en")
 	t.Cleanup(func() { i18n.SetLanguage(prev) })
@@ -520,5 +521,177 @@ func TestQuotaOldServer(t *testing.T) {
 	f.at = time.Time{}
 	if f = a.quotaHere(); !f.off || f.busy || f.armed || asked.Load() != 1 {
 		t.Errorf("asked %d times, off %v busy %v armed %v", asked.Load(), f.off, f.busy, f.armed)
+	}
+}
+
+// Fresh/empty quota discovery must not hide the only way to refresh. This
+// is the real native quota footer/panel, with an isolated loopback server;
+// neither hover nor rendering asks a vendor or an external coding agent.
+func TestQuotaEmptyRefreshNative(t *testing.T) {
+	t.Setenv("ALMA_LITE", "1")
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+	prev := i18n.Language()
+	i18n.SetLanguage("en")
+	t.Cleanup(func() { i18n.SetLanguage(prev) })
+	var gets, refreshes atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/quotas":
+			gets.Add(1)
+			w.Write([]byte(`{"accounts":[]}`))
+		case "/api/quotas/refresh":
+			if refreshes.Add(1) == 1 {
+				http.Error(w, "fixture offline", http.StatusServiceUnavailable)
+				return
+			}
+			w.Write([]byte(`{"accounts":[{"id":"codex:1","provider":"codex","name":"Codex","windows":[{"name":"5 hours","used":31},{"name":"7 days","used":42}]},{"id":"agy:1","provider":"agy","name":"Antigravity","windows":[{"group":"Gemini Models","name":"Weekly","used":17}]}]}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	a := New()
+	t.Cleanup(a.Close)
+	a.sb.quota.read = true // synthetic empty pins, not someone else's preferences
+	a.client = api.NewClient(srv.URL)
+	posts := make(chan func(), 32)
+	a.post = func(fn func()) { posts <- fn }
+	var taken float32 = 95
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).Width(420).Height(500).Children(func() {
+			ui.Spacer(c)
+			row := ui.Row(c).Width(420).Height(40)
+			row.Children(func() { a.quotaMarks(c, a.palette(c), a.quotaHere(), row.LayoutBounds().W, taken) })
+		})
+	}, 460, 520)
+	frame := func() {
+		for {
+			select {
+			case fn := <-posts:
+				fn()
+			default:
+				tt.Advance(16 * time.Millisecond)
+				tt.Frame()
+				return
+			}
+		}
+	}
+	wait := func(what string, ok func() bool) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+			frame()
+			if ok() {
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+		t.Fatalf("missing %s: %q", what, tt.Texts())
+	}
+	shot := func(name string) {
+		dir := os.Getenv("ALMA_LITE_UI_SHOTS")
+		if dir == "" {
+			return
+		}
+		tt.SetRendering(true)
+		tt.Frame()
+		f, err := os.Create(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := png.Encode(f, tt.Image()); err != nil {
+			f.Close()
+			t.Fatal(err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wait("empty result and quota entrance", func() bool { f := a.sb.quota.from[""]; return f != nil && !f.busy && tt.HasText("Quota left") })
+	if err := tt.Click("Quota left"); err != nil {
+		t.Fatal(err)
+	}
+	wait("no account message", func() bool { return tt.HasText("No data available") })
+	shot("quota-empty-native.png")
+	if err := tt.Click("Refresh"); err != nil {
+		t.Fatal(err)
+	}
+	wait("failure with retry", func() bool { return tt.HasText("Couldn't read the quotas") })
+	if err := tt.Click("Refresh"); err != nil {
+		t.Fatal(err)
+	}
+	wait("actual mock quotas", func() bool {
+		return tt.HasText("Antigravity") && tt.HasText("Codex") && tt.HasText("58%") && tt.HasText("83%")
+	})
+	shot("quota-loaded-native.png")
+	tt.Key(0, ui.KeyEscape)
+	wait("panel closes", func() bool { return !a.sb.quota.open })
+	// Only an icon fits; the tooltip still shows cached figures and a click
+	// opens the full panel, without an additional provider call from hover.
+	taken = 390
+	wait("compact entry", func() bool { return tt.HasText("Quota left: ") })
+	var entrance string
+	for _, label := range tt.Texts() {
+		if strings.HasPrefix(label, "Quota left: ") {
+			entrance = label
+			break
+		}
+	}
+	if !strings.Contains(entrance, "Codex") || !strings.Contains(entrance, "Antigravity") || !strings.Contains(entrance, "58%") || !strings.Contains(entrance, "83%") {
+		t.Fatalf("compact hover summary missing cached figures: %q", entrance)
+	}
+	at, ok := tt.Find(entrance)
+	if !ok || at.W > 30 {
+		t.Fatalf("icon-only entrance %+v", at)
+	}
+	tt.Move(at.X+at.W/2, at.Y+at.H/2)
+	for range 60 {
+		frame()
+	}
+	shot("quota-hover-native.png")
+	if gets.Load() != 1 || refreshes.Load() != 2 {
+		t.Fatalf("hover caused calls: GET %d refresh %d", gets.Load(), refreshes.Load())
+	}
+}
+
+// The new upstream computer footer must give way to the quota entrance
+// even before we have a single account/percentage. Otherwise #25's cold
+// Codex recovery is lost again at narrow widths.
+func TestQuotaHostYieldsForEmptyRefresh(t *testing.T) {
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
+	prev := i18n.Language()
+	i18n.SetLanguage("en")
+	t.Cleanup(func() { i18n.SetLanguage(prev) })
+	a := New()
+	t.Cleanup(a.Close)
+	a.sb.quota.read = true
+	q := &quotaFrom{}
+	var evaluated bool
+	tt := ui.NewTester(func(c *ui.Context) {
+		f := footHost{}
+		whole := f.width(c)
+		f.tight = true
+		bare := f.width(c)
+		if whole <= bare+1 {
+			t.Fatalf("fixture must have a longer host label: whole %v, bare %v", whole, bare)
+		}
+		room := bare + quotaCompactW + 1
+		a.footHostYield(c, &f, q, room)
+		if !f.tight || a.quotaRoomFor(c, q, room-f.width(c)) != 1 {
+			t.Fatalf("host did not make room for the empty quota entrance: whole %v bare %v tight %v", whole, bare, f.tight)
+		}
+		a.footHostYield(c, &f, q, whole+quotaCompactW+1)
+		if f.tight {
+			t.Fatal("host label contracted when the quota entrance fits")
+		}
+		a.footHostYield(c, &f, &quotaFrom{off: true}, room)
+		if f.tight {
+			t.Fatal("missing server route should not reserve quota room")
+		}
+		evaluated = true
+		ui.Box(c).Size(300, 100)
+	}, 300, 100)
+	tt.Frame()
+	if !evaluated {
+		t.Fatal("native footer measurement never ran")
 	}
 }

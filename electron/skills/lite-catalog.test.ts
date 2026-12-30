@@ -14,6 +14,7 @@ vi.mock('../tools/utils', () => ({ getWorkspaceHostId: () => undefined }));
 vi.mock('../skills/manualSkills', () => ({ userNamedSkill: () => false }));
 vi.mock('../tools/nativeTool', () => ({ tagNativeTool: () => {} }));
 
+const { ALMA_MANAGED_SKILL_MARKER, liteLegacyBundledSkillDigest, liteLegacyBundledSkillCopy } = await import('../lite-profile');
 const { skillsManager, compactSkillPath } = await import('./skillsManager');
 const { skillTool } = await import('../tools/skill');
 const runSkill = (skill: string) => (skillTool as unknown as { execute: (a: { skill: string }, b: unknown) => Promise<string> }).execute({ skill }, { toolCallId: 'fixture', messages: [] });
@@ -51,6 +52,33 @@ describe('Lite bundled skill catalog and execution', () => {
             expect(await runSkill(name)).toContain('not found');
             expect(await runSkill(oldIds.get(name)!)).toContain('not found');
         }
+        // Former Alma installations copied the bundled skills into ACP
+        // agents' folders. The display name may differ from the folder.
+        const oldLead=path.join(home,'.claude','skills','alma-lead','SKILL.md');
+        const oldMemory=path.join(home,'.agents','skills','memory-management','SKILL.md');
+        const legacyVoice=path.join(home,'.config','alma','skills','voice','SKILL.md');
+        const independent=path.join(home,'.codex','skills','reactions','SKILL.md');
+        const put=(file:string,body:string)=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,body)};
+        put(oldLead,`---\nname: lead\ndescription: old managed export\n---\n${ALMA_MANAGED_SKILL_MARKER}\nLEAD FIXTURE\n`);
+        put(oldMemory,`---\nname: memory-management\ndescription: old managed export\n---\n${ALMA_MANAGED_SKILL_MARKER}\nMEMORY FIXTURE\n`);
+        const voice=fullBundled.find(s=>s.name==='voice')!;
+        const board=fullBundled.find(s=>s.name==='board')!;
+        const legacyBoard=path.join(home,'.config','alma','skills','board','SKILL.md');
+        const priorBoardHash='abefe7d7ffbbf38e1c90d7c35ea18128b06f8a165460f369b8add06cf07c8b54';
+        expect(liteLegacyBundledSkillDigest('board',priorBoardHash)).toBe(true);
+        expect(liteLegacyBundledSkillCopy('board',board.fullContent)).toBe(true);
+        expect(liteLegacyBundledSkillCopy('board',board.fullContent+'\ncustom edit')).toBe(false);
+        expect(liteLegacyBundledSkillDigest('voice',priorBoardHash)).toBe(false);
+        put(legacyVoice,voice.fullContent);
+        put(legacyBoard,board.fullContent);
+        put(independent,'---\nname: reactions\ndescription: my own independent skill\n---\nUSER REACTIONS\n');
+        await skillsManager.goSkillsEnv(); // old migration must not delete
+        const imported=await skillsManager.refresh();
+        expect(imported.some(s=>['lead','memory-management','voice','board'].includes(s.name))).toBe(false);
+        expect(await runSkill('lead')).toContain('not found');
+        expect(await runSkill('voice')).toContain('not found');
+        expect(await runSkill('reactions')).toContain('USER REACTIONS');
+        for(const file of [oldLead,oldMemory,legacyVoice,legacyBoard,independent]) expect(fs.existsSync(file)).toBe(true);
         const defaults = skillsManager.getEnabledSkills().filter(s => s.source === 'bundled').map(s => s.name).sort();
         expect(defaults).toEqual(['alma-guide','programmatic-tools','references','system-info','todo','web-fetch','web-search']);
         const optional = lite.find(s => s.name === 'scheduler')!;
@@ -59,10 +87,12 @@ describe('Lite bundled skill catalog and execution', () => {
         await skillsManager.refresh();
         expect(saved.size).toBe(0);
         expect(optional.enabled).toBe(false);
+        expect(optional.enabledExplicit).toBe(false);
         await skillsManager.updateSkillEnabled(optional.id,true);
         expect(skillsManager.buildSkillsContext()).toContain('"scheduler"');
         await skillsManager.refresh();
         expect(skillsManager.getSkillByName("scheduler")?.enabled).toBe(true);
+        expect(skillsManager.getSkillByName("scheduler")?.enabledExplicit).toBe(true);
         await skillsManager.updateSkillEnabled(optional.id,false);
         const text = skillsManager.buildSkillsContext();
         expect(text).toContain('"web-search"');

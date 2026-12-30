@@ -13,11 +13,15 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/herdr"
 	"github.com/yetone/alma/server-go/internal/herdrtranscript"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 )
 
 // herdrSyncSkills is syncAgentSkills(on): the skills in every agent's
 // folder, then pi and omp's live extension. The files written or removed.
 func herdrSyncSkills(on bool, off []string, home string, getenv func(string) string) []string {
+	if liteprofile.Enabled() {
+		return nil
+	}
 	out := herdr.SyncAgentSkills(on, off, herdr.BootSkillDirs(home, getenv))
 	out = append(out, herdrtranscript.SyncPiLiveExtensions(on, home)...)
 	return out

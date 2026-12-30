@@ -95,7 +95,7 @@ func (f *footHost) bare() *ui.SVG {
 }
 
 // footHostYield decides whether the name gives way, in a foot with room for
-// that much besides: only where one more figure of the quota fits for it.
+// that much besides: where a quota entrance or one more figure fits.
 func (a *App) footHostYield(c *ui.Context, f *footHost, q *quotaFrom, room float32) {
 	f.tight = false
 	whole := a.quotaRoomFor(c, q, room-f.width(c))

@@ -96,6 +96,7 @@ type cmpState struct {
 	prompts      []api.Prompt
 	listsLoading bool
 	listsAt      time.Time
+	listsGen     uint64                 // prevents an old response restoring stale skill choices
 	listsWs      string                 // the project path skillList was read from
 	listsBy      map[string]cmpWsSkills // the skills of each project read so far, by its path
 
@@ -450,6 +451,7 @@ func (a *App) cmpLoadListsWithin(fresh time.Duration) {
 		return
 	}
 	s.listsLoading = true
+	gen := s.listsGen
 	cl := a.client
 	go func() {
 		ms, errM := cl.MCList(a.ctx)
@@ -457,11 +459,17 @@ func (a *App) cmpLoadListsWithin(fresh time.Duration) {
 		// are offered to the model on every turn, so the pickers list them
 		// too (useSkills(workspacePath)).
 		sk, errS := cl.SzSkillsIn(a.ctx, ws)
+		if errS == nil {
+			sk = liteInstalledSkills(sk)
+		}
 		pr, errP := cl.Prompts(a.ctx)
 		mt, errT := cl.CmpMCPTools(a.ctx)
 		a.updateIf(func() bool {
 			first := s.listsAt.IsZero()
 			s.listsLoading = false
+			if gen != s.listsGen {
+				return true
+			} // an intervening settings event invalidated this reply
 			changed := first
 			if errM == nil && !reflect.DeepEqual(s.mcpServers, ms) {
 				s.mcpServers, changed = ms, true
@@ -635,7 +643,7 @@ func (a *App) cmpNewChatSkillIDs() (ids any, ok bool) {
 	if a.cmp.skills[""] == nil && a.settingAt("chat.defaultSkillSelection") == "all" {
 		return nil, false
 	}
-	return cmpSkillSelJSON(a.cmpSkills("")), true
+	return cmpSkillSelJSON(a.cmpRemoveBlockedSkillIDs(a.cmpSkills(""))), true
 }
 
 func (a *App) cmpSetTools(key string, s cmpSel) {
@@ -655,6 +663,7 @@ func (a *App) cmpSetTools(key string, s cmpSel) {
 }
 
 func (a *App) cmpSetSkills(key string, s cmpSel) {
+	s = a.cmpRemoveBlockedSkillIDs(s)
 	a.cmp.skills[key] = &s
 	a.cmpPatchThread(key, map[string]any{"skillIds": cmpSkillSelJSON(s)})
 }
@@ -900,7 +909,7 @@ func (a *App) cmpSlashSkills(text string) []map[string]any {
 			continue
 		}
 		for _, sk := range a.cmp.skillList {
-			if sk.Enabled && sk.Name == name {
+			if cmpSkillOffered(sk) && sk.Name == name {
 				out = append(out, map[string]any{"id": sk.ID, "name": sk.Name})
 				seen[name] = true
 				break

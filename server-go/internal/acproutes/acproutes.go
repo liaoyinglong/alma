@@ -93,9 +93,11 @@ func resetTime(s string) (t time.Time, ok bool) {
 	return time.Time{}, false
 }
 
-// ParseAgyUsage is parseAgyUsage: one window per tab-separated row with a
-// percentage; ok=false when a reset time is in a form Go does not read.
-func ParseAgyUsage(out string) (rows []Window, ok bool) {
+// ParseAgyUsage reads one window per tab-separated percentage row. A reset
+// in an unfamiliar local date format is optional; retain the real percentage
+// rather than discarding every window (the Go-only quota route has no Node
+// fallback). Count-only rows do not imply a percentage.
+func ParseAgyUsage(out string) (rows []Window) {
 	rows = []Window{}
 	for _, line := range strings.Split(out, "\n") {
 		line = strings.TrimSuffix(line, "\r")
@@ -122,16 +124,13 @@ func ParseAgyUsage(out string) (rows []Window, ok bool) {
 		row := Window{Group: cols[0], Window: win, Remaining: math.Max(0, math.Min(100, pct))}
 		if len(cols) > 3 {
 			t, good := resetTime(cols[3])
-			if !good {
-				return nil, false
-			}
-			if !t.IsZero() && t.UnixMilli() > 0 {
+			if good && !t.IsZero() && t.UnixMilli() > 0 {
 				row.ResetsAt = t.UTC().Format("2006-01-02T15:04:05.000Z")
 			}
 		}
 		rows = append(rows, row)
 	}
-	return rows, true
+	return rows
 }
 
 // withEnv is {...process.env, [key]: value}.
@@ -164,10 +163,6 @@ func runCommand(ctx context.Context, bin string, args, env []string) (string, st
 // flashed a window (X: @Xezn_w). Chat sessions (`agy acp`) still update.
 const agyNoUpdateEnv = "AGY_CLI_DISABLE_AUTO_UPDATE"
 
-type deferErr struct{}
-
-func (deferErr) Error() string { return "left to Node" }
-
 // ReadAgyUsage is readAgyUsage: `agy usage`'s windows, or why there are
 // none.
 func (s *Service) ReadAgyUsage(ctx context.Context) ([]Window, error) {
@@ -195,11 +190,12 @@ func (s *Service) ReadAgyUsage(ctx context.Context) ([]Window, error) {
 		run = runCommand
 	}
 	win := s.Host.GOOS == "windows"
-	stdout, stderr, err := run(ctx, bin, []string{"usage"}, withEnv(withEnv(environ, key, value, win), agyNoUpdateEnv, "true", win))
-	rows, ok := ParseAgyUsage(stdout)
-	if !ok {
-		return nil, deferErr{}
-	}
+	// A pinned AGY_BIN may be a Windows batch wrapper, just as the
+	// Codex quota probe can be an npm .cmd shim. Use the established
+	// ACP spawn resolution instead of executing .cmd directly.
+	spawn := s.Host.ResolveSpawnable(bin, []string{"usage"})
+	stdout, stderr, err := run(ctx, spawn.Command, spawn.Args, withEnv(withEnv(environ, key, value, win), agyNoUpdateEnv, "true", win))
+	rows := ParseAgyUsage(stdout)
 	if len(rows) > 0 {
 		return rows, nil
 	}
@@ -224,9 +220,6 @@ func (e errString) Error() string { return string(e) }
 // GET /api/acp/agy-usage → {windows}, or 500 {error}.
 func (s *Service) agyUsage(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	rows, err := s.ReadAgyUsage(r.Context())
-	if _, ok := err.(deferErr); ok {
-		return httpx.ErrDefer
-	}
 	if err != nil {
 		httpx.Error(w, r, http.StatusInternalServerError, err.Error())
 		return nil

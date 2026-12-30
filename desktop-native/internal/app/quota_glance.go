@@ -56,6 +56,7 @@ type quotaFrom struct {
 	spin     bool // asked by the refresh button
 	off      bool // a server from before the route
 	pending  bool
+	failed   bool // last request failed, not a zero quota
 	armed    bool
 	accounts []api.QuotaAccount
 	ask      func(ctx context.Context, refresh bool) (api.QuotaReply, bool, error)
@@ -160,18 +161,20 @@ func (a *App) quotaFetch(f *quotaFrom, refresh bool) {
 		defer cancel()
 		r, off, err := ask(ctx, refresh)
 		a.updateIf(func() bool {
-			spun := f.spin
+			spun, wasOff, wasPending, wasFailed := f.spin, f.off, f.pending, f.failed
 			f.busy, f.spin, f.at, f.off = false, false, time.Now(), off
 			f.pending = err == nil && r.Pending
+			f.failed = err != nil && !off
+			changed := wasOff != f.off || wasPending != f.pending || wasFailed != f.failed
 			if off {
 				r.Accounts = nil
 			} else if err != nil {
-				return spun // the figures known stay
+				return spun || changed || len(f.accounts) == 0 // the figures known stay
 			}
 			same := reflect.DeepEqual(f.accounts, r.Accounts)
 			f.accounts = r.Accounts
 			// Pending needs a frame too: it arms the next ask.
-			return !same || spun || f.pending
+			return !same || spun || f.pending || changed || len(f.accounts) == 0
 		})
 	}()
 }
@@ -470,11 +473,12 @@ func quotaBrand(q *api.QuotaAccount) *ui.SVG {
 // ---- the foot ----
 
 const (
-	quotaMarkBox = 12
-	quotaMarkGap = 3.5
-	quotaMarkFig = 5 // between two figures of one account
-	quotaMarkSep = 8
-	quotaMarkPad = 5.6875
+	quotaMarkBox  = 12
+	quotaMarkGap  = 3.5
+	quotaMarkFig  = 5 // between two figures of one account
+	quotaMarkSep  = 8
+	quotaMarkPad  = 5.6875
+	quotaCompactW = quotaMarkBox + 2*quotaMarkPad
 )
 
 // quotaShown is an account in the foot with its figures.
@@ -535,12 +539,18 @@ func quotaWide(c *ui.Context) func(text string) float32 {
 	}
 }
 
-// quotaRoomFor is how many figures a foot with room for that much shows.
+// quotaRoomFor ranks the quota affordance for footHostYield: no button
+// (0), the compact refresh entrance (1), or real figures (one plus their
+// number). The new upstream host label may give way to the empty entrance
+// just as it gives way to the reported figures; don't hide Refresh again.
 func (a *App) quotaRoomFor(c *ui.Context, f *quotaFrom, room float32) int {
-	if f == nil || len(f.accounts) == 0 {
+	if f == nil || f.off {
 		return 0
 	}
-	n := 0
+	if room < quotaCompactW {
+		return 0
+	}
+	n := 1
 	for _, m := range quotaFit(a.sb.quota.listed(quotaOrder(f.accounts)), room-2*quotaMarkPad, quotaWide(c)) {
 		n += len(m.figs)
 	}
@@ -551,15 +561,22 @@ func (a *App) quotaRoomFor(c *ui.Context, f *quotaFrom, room float32) int {
 // with taken of it in use.
 func (a *App) quotaMarks(c *ui.Context, p *theme.Palette, f *quotaFrom, w, taken float32) {
 	g := &a.sb.quota
-	if f == nil || len(f.accounts) == 0 {
+	if f == nil || f.off {
 		g.open = false
 		return
 	}
 	list := quotaOrder(f.accounts)
-	marks := quotaFit(g.listed(list), w-taken-2*quotaMarkPad, quotaWide(c))
+	allMarks := g.listed(list)
+	marks := quotaFit(allMarks, w-taken-2*quotaMarkPad, quotaWide(c))
 	var tips []string
 	now := time.Now()
-	for _, m := range marks {
+	// When only the compact entrance fits, its hover still reports the
+	// chosen accounts, not a fabricated zero or an empty tooltip.
+	tipMarks := marks
+	if len(tipMarks) == 0 {
+		tipMarks = allMarks
+	}
+	for _, m := range tipMarks {
 		for _, f := range m.figs {
 			tips = append(tips, quotaTip(m.q, f, now))
 		}
@@ -569,12 +586,21 @@ func (a *App) quotaMarks(c *ui.Context, p *theme.Palette, f *quotaFrom, w, taken
 		if w == 0 {
 			c.AnimationFrame() // the row's first layout: no width to go by yet
 		}
-		if !g.open {
+		// First-time discovery (especially a fresh Codex home) may have
+		// no figures until Refresh is requested. Keep an accessible icon
+		// rather than stranding the refresh inside an unreachable card.
+		if w-taken < quotaCompactW && !g.open {
 			return
 		}
 	}
+	label := title
+	if len(tips) > 0 {
+		label += ": " + strings.Join(tips, ", ")
+	} else {
+		tips = []string{title, quotaStateText(f)}
+	}
 	b := ui.ButtonBase(c.Key("quota")).Shrink(0).Height(iconBtn).Padding(0, quotaMarkPad).Gap(quotaMarkSep).Radius(8.125).
-		AlignItems(ui.Center).Label(title + ": " + strings.Join(tips, ", "))
+		AlignItems(ui.Center).Label(label)
 	if !g.open {
 		b.Tooltip(strings.Join(tips, "\n"))
 	}
@@ -583,6 +609,9 @@ func (a *App) quotaMarks(c *ui.Context, p *theme.Palette, f *quotaFrom, w, taken
 	}
 	b.Transition(colorFade(hoverDuration))
 	b.Children(func() {
+		if len(marks) == 0 {
+			ui.Icon(c, snChartColumn).Size(quotaMarkBox, quotaMarkBox).TextColor(p.MutedForeground)
+		}
 		for _, m := range marks {
 			ui.Row(c.Key(m.q.ID)).Gap(quotaMarkGap).AlignItems(ui.Center).Shrink(0).Children(func() {
 				quotaIcon(c, p, m.q, quotaMarkBox)
@@ -609,6 +638,17 @@ func (a *App) quotaMarks(c *ui.Context, p *theme.Palette, f *quotaFrom, w, taken
 		}
 	}
 	a.quotaPanel(c, p, b, f, list, title)
+}
+
+func quotaStateText(f *quotaFrom) string {
+	switch {
+	case f.busy || f.pending:
+		return i18n.T("common.loading", "Loading…")
+	case f.failed:
+		return i18n.T("settings.magpieQuota.failed", "Couldn't read the quotas. Refresh to try again.")
+	default:
+		return i18n.T("common.noData", "No data available") + " · " + i18n.T("settings.providersUi.refreshQuotasTitle", "Refresh quotas")
+	}
 }
 
 // quotaPanel is every account with its windows, over the foot.
@@ -663,6 +703,9 @@ func (a *App) quotaPanel(c *ui.Context, p *theme.Palette, b ui.Element, f *quota
 			})
 			ui.Scroll(c.Key("quota-list")).Grow(1).Shrink(1).Children(func() {
 				ui.Column(c).Children(func() {
+					if len(list) == 0 {
+						ui.Text(c, quotaStateText(f)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).FillWidth().Margin(6.5)
+					}
 					for i, q := range list {
 						if i > 0 {
 							ui.Box(c.Key("line-"+q.ID)).Height(1).Shrink(0).Margin(0, 6.5).Background(p.Border.Alpha(0.6))

@@ -47,6 +47,7 @@ func TestResolveBundledDirOrder(t *testing.T) {
 }
 
 func TestCleanupLegacyBundled(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0") // destructive migration is Full-only
 	home := t.TempDir()
 	bundled := filepath.Join(t.TempDir(), "bundled")
 	personal := filepath.Join(home, ".config", "alma", "skills")

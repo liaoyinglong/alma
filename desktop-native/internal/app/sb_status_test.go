@@ -16,6 +16,8 @@ import (
 // sbStatusApp is a project sidebar with two projects of four chats each.
 func sbStatusApp(t *testing.T) (*App, *ui.Tester) {
 	t.Helper()
+	// Preserve upstream behavior tests; Lite has its own active-chat fixture.
+	t.Setenv("ALMA_LITE", "0")
 	// The unread marks are saved as they change: into the test's own
 	// file, not the host's, or one run's leftovers show in the next.
 	old := cvLocalPath

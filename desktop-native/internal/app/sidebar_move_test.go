@@ -293,6 +293,7 @@ func TestMoveToProjectSelection(t *testing.T) {
 // from Move to project's Uncategorized — PUT {workspaceId: null} — and a
 // thread in no project is not offered it.
 func TestMoveToUncategorizedMenu(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0") // upstream separate Uncategorized view
 	a, puts := mvSeed(t)
 	tt := ui.NewTester(a.View, 1200, 800)
 	tt.SetScale(2)
@@ -335,6 +336,7 @@ func TestMoveToUncategorizedMenu(t *testing.T) {
 // TestMoveToUncategorizedSelection: a selection's Uncategorized takes the
 // picked threads that are in a project out of it, and leaves the others.
 func TestMoveToUncategorizedSelection(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0") // upstream separate Uncategorized view
 	for _, mode := range []string{"", "project"} {
 		a, puts := mvSeed(t)
 		if mode != "" {

@@ -255,7 +255,11 @@ func (a *App) ux38ProjectThreads(wsID string) []string {
 	held := a.ux38Held()
 	for i := range a.threads {
 		t := &a.threads[i]
-		if t.WorkspaceID == nil || *t.WorkspaceID != wsID || hiddenFromThreadList(*t) ||
+		matches := t.WorkspaceID != nil && *t.WorkspaceID == wsID
+		if a.isLiteChatsProject(wsID) {
+			matches = a.scopeThreadProject(t) == a.scopeProjectID(wsID)
+		}
+		if !matches || hiddenFromThreadList(*t) ||
 			bgRunTucked(t) || !a.ux38CanArchiveBut(t, held) {
 			continue
 		}
