@@ -3,7 +3,7 @@
 ## Branch and package roles
 
 - Leave the upstream mirror alone. `lite` is the review/integration branch. Every change lands through Leon’s review; merging the next stacked PR into its predecessor is **not** merging it into `lite`.
-- Build scope is explicit. `ALMA_LITE` selects runtime behavior; `ALMA_BUILD_PROFILE=lite|full` selects bytes. The packaging default is Full for upstream compatibility. Verify the installed payload’s `resources/ALMA_BUILD_PROFILE` rather than guessing from hidden controls.
+- Build scope is explicit. `ALMA_LITE` selects runtime behavior; `ALMA_BUILD_PROFILE=lite|full` selects bytes. The packaging default is Full for upstream compatibility. The physical Lite Go server uses the `alma_lite` build tag to drop unreachable features; see [compiled and residual code](lite-code-boundaries.md). Verify the installed payload’s `resources/ALMA_BUILD_PROFILE` rather than guessing from hidden controls.
 - Lite builds in this phase are **local/manual updates**. A native Lite build will not check/download/prewarm from an inherited upstream feed. A packaged standalone Lite server runs its own binaries, not a potentially newer Full version left in the shared updater cache. The latter cache and all application data remain untouched. Use a separate Full archive to roll back. There is no fork release server, signing identity, auto-deploy or new mobile pairing service.
 
 ## On your machine

@@ -4,12 +4,8 @@ package liteprofile
 import (
 	_ "embed"
 	"encoding/json"
-	"os"
 	"strings"
 )
-
-// Enabled is on by default. ALMA_LITE=0 restores upstream behavior for comparison.
-func Enabled() bool { return os.Getenv("ALMA_LITE") != "0" }
 
 //go:embed excluded-skills.json
 var excludedJSON []byte

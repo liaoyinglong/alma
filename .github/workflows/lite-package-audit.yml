@@ -5,9 +5,10 @@ on:
     paths:
       - '.github/workflows/lite-package-audit.yml'
       - 'scripts/audit-package-profile.py'
+      - 'scripts/audit-go-profile.go'
       - 'scripts/stage-profile-resources.mjs'
       - 'scripts/build-server-package.ts'
-      - 'server-go/internal/liteprofile/excluded-skills.json'
+      - 'server-go/internal/liteprofile/**'
       - 'desktop-native/cmd/almapack/**'
       - 'electron/headless/alma-server-launcher.sh'
       - 'desktop-native/internal/nupdate/config.go'
@@ -73,6 +74,16 @@ jobs:
             (cd desktop-native && ALMA_LITE="$runtime" xvfb-run -a go run ./cmd/almapack -profile "$profile" -out "$RUNNER_TEMP/$profile" -skip-feed -self-test)
           done
           python3 scripts/audit-package-profile.py desktop "$RUNNER_TEMP/full/app/linux-amd64" "$RUNNER_TEMP/lite/app/linux-amd64" "$RUNNER_TEMP/audit"
+      - name: Inspect the actual stripped Go executables from both packages
+        run: |
+          if [ "$PRODUCT" = server ]; then
+            full=("$RUNNER_TEMP/full/"alma-server-*/go/alma-server)
+            lite=("$RUNNER_TEMP/lite/"alma-server-*/go/alma-server)
+          else
+            full=("$RUNNER_TEMP/full/app/linux-amd64/alma-server/go/alma-server")
+            lite=("$RUNNER_TEMP/lite/app/linux-amd64/alma-server/go/alma-server")
+          fi
+          go run scripts/audit-go-profile.go "${full[0]}" "${lite[0]}" > "$RUNNER_TEMP/audit/go-functions.json"
       - name: Save verified inventories, not release assets
         uses: actions/upload-artifact@v4
         with:

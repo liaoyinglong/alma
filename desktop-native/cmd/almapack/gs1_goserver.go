@@ -69,7 +69,12 @@ func (p *packer) gs1Stage(res string) error {
 	// server-go's older go line: the -macos link flag is Go 1.27's.
 	env := []string{"GOOS=" + p.goos, "GOARCH=" + p.goarch, "CGO_ENABLED=0", "GOTOOLCHAIN=" + runtime.Version()}
 	ldflags := gs1Ldflags(p.goos, p.version)
-	if err := command(src, env, "go", "build", "-trimpath", "-ldflags="+ldflags, "-o", out, "./cmd/alma-server"); err != nil {
+	args := []string{"build", "-trimpath", "-ldflags=" + ldflags, "-o", out}
+	if p.profile == "lite" {
+		args = append(args, "-tags=alma_lite")
+	}
+	args = append(args, "./cmd/alma-server")
+	if err := command(src, env, "go", args...); err != nil {
 		return err
 	}
 	return p.fa6SignServer(out) // fa6_win.go: as the bundled Node

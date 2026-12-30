@@ -1,3 +1,5 @@
+//go:build !alma_lite
+
 package liteprofile
 
 import "testing"
