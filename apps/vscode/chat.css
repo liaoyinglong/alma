@@ -699,3 +699,29 @@ footer {
     height: 20px;
     padding: 0;
 }
+
+/* Grid's auto min-content track must not let a row of review + image chips
+   expand the footer beyond the actual sidebar. Only the chip row scrolls. */
+footer {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+}
+.composer,
+.composer-toolbar,
+.composer #attachments {
+    min-width: 0;
+    width: 100%;
+    max-width: 100%;
+}
+.composer .draft-chips {
+    align-self: stretch;
+}
+.composer .chip {
+    max-width: 116px;
+}
+.toolbar-spacer {
+    min-width: 0;
+}

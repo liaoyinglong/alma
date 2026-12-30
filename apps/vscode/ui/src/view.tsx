@@ -515,7 +515,6 @@ function Composer(props: { state: ViewState; actions: Actions }) {
         <footer>
             <div class="composer">
                 <div id="attachments" class="draft-chips">
-                    <For each={props.state.attachments}>{f => <AttachmentChip file={f} actions={props.actions} />}</For>
                     <Show when={props.state.reviewCount > 0}>
                         <div class="review-chip" title={props.state.selectedReviews.map(r => r.label).join(', ') || 'Choose native review comments'}>
                             <button
@@ -542,6 +541,7 @@ function Composer(props: { state: ViewState; actions: Actions }) {
                             </Show>
                         </div>
                     </Show>
+                    <For each={props.state.attachments}>{f => <AttachmentChip file={f} actions={props.actions} />}</For>
                 </div>
                 <textarea
                     id="draft"
