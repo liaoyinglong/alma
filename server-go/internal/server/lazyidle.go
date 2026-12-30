@@ -46,6 +46,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/health"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"github.com/yetone/alma/server-go/internal/mobilepush"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/router"
@@ -177,8 +178,10 @@ func (s *Server) registerLazyIdle(r *router.Registry) {
 	s.registerLeadLinksIdle(r)  // g156_leadlinks.go
 	s.registerSubagentsIdle(r)  // g188_subagents.go
 	s.registerRaftIdle(r)       // g189_raft.go
-	s.registerPluginChannels(r) // plugin_channels.go
-	s.registerNodeWakes(r)      // g342_nodewakes.go
+	if !liteprofile.Enabled() {
+		s.registerPluginChannels(r) // plugin_channels.go
+	}
+	s.registerNodeWakes(r) // g342_nodewakes.go
 }
 
 // g22IdleGroup is the router group of the G22 idle answers that have no Go

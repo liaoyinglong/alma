@@ -1601,7 +1601,7 @@ private fun BotDetailPage(
             BotRoutinesSection(app, bot, channels) { nav?.push(it) }
             BotMemorySection(app, bot) { nav?.push(it) }
 
-            IosSection(
+            if (me.yetone.alma.LiteProfile.channelsAvailable) IosSection(
                 header = "Channels",
                 footer = "Chats here continue this bot's conversation in Alma — one context everywhere.",
             ) {
@@ -1636,7 +1636,7 @@ private fun BotDetailPage(
                 }
             }
 
-            IosSection(
+            if (me.yetone.alma.LiteProfile.channelsAvailable) IosSection(
                 header = "Group Chat Memberships",
                 footer = "Join this bot to Alma Team channels or external Telegram, Discord, Feishu, or WeChat groups.",
             ) {

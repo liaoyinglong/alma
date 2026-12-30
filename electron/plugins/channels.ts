@@ -3,6 +3,7 @@
 // bot, in which conversation, is the Go server's (server-go/internal/
 // pluginchannels), from what the user allowed in Settings.
 
+import { liteEnabled } from '../lite-profile';
 import { describeFiles, dropFiles, fetchFiles, outgoingFiles } from './channel-files';
 import type { ChannelAttachment, ChannelFileKind, ChannelOutgoingAttachment } from './channel-files';
 
@@ -122,6 +123,9 @@ function wire(m: ChannelMessage): Record<string, unknown> {
 }
 
 export function registerPluginChannel(pluginId: string, def: ChannelDefinition): PluginChannel {
+    // Preserve a plugin's unrelated capabilities without registering a chat
+    // bridge or fetching files for disabled channel messages.
+    if (liteEnabled()) return { async receive() { return 'ignored'; }, dispose() {} };
     if (!def || !/^[A-Za-z0-9_-]{1,64}$/.test(def.id ?? '')) throw new Error('A channel id is 1–64 letters, digits, "-" or "_"');
     if (typeof def.send !== 'function') throw new Error(`Channel ${def.id} has no send()`);
     const key = `plugin:${pluginId}:${def.id}`;
@@ -201,6 +205,7 @@ export function closePluginChannels(pluginId: string): void {
 
 /** The server's side: has the plugin send one message. */
 export async function sendToPluginChannel(body: Record<string, unknown>): Promise<{ ok: boolean; error?: string }> {
+    if (liteEnabled()) return { ok: false, error: 'Channels are unavailable in Lite' };
     const c = channels.get(text(body.channel));
     if (!c) return { ok: false, error: 'the plugin is not running' };
     try {

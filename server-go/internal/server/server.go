@@ -1634,10 +1634,12 @@ func New(cfg Config) *Server {
 			return providers.NetRequestAbortable(ctx, s.DB, s.systemProxy, method, u, headers, body)
 		},
 	})
-	s.Telegram.Register(r)
+	if !liteprofile.Enabled() {
+		s.Telegram.Register(r)
+	}
 	// The bot's brain (MessageBridge) runs here too unless ALMA_NODE_TELEGRAM=1
 	// (internal/telegrambridge; ownership is fixed at startup by the child env).
-	if telegrambridge.Enabled() {
+	if !liteprofile.Enabled() && telegrambridge.Enabled() {
 		s.TelegramBrain = telegrambridge.New(telegrambridge.Config{
 			DB:       s.DB,
 			Settings: s.Settings.Stored,
@@ -1724,10 +1726,12 @@ func New(cfg Config) *Server {
 	}
 	s.Discord = discord.New(dcCfg)
 	// B91: the /api/discord/* routes run here; Node keeps discord.js's caches.
-	s.Discord.Register(r)
+	if !liteprofile.Enabled() {
+		s.Discord.Register(r)
+	}
 	// The bot's brain (DiscordBridge) runs here too unless ALMA_NODE_DISCORD=1
 	// (internal/discordbridge; ownership is fixed at startup by the child env).
-	if discordbridge.Enabled() {
+	if !liteprofile.Enabled() && discordbridge.Enabled() {
 		s.DiscordBrain = discordbridge.New(discordbridge.Config{
 			DB:       s.DB,
 			Settings: s.Settings.Stored,
@@ -1930,7 +1934,9 @@ func New(cfg Config) *Server {
 		s.Copilot = copilotSvc
 	}
 	copilotSvc.Register(r)
-	channels.Register(r, s.DB)
+	if !liteprofile.Enabled() {
+		channels.Register(r, s.DB)
+	}
 	// yetone/alma-releases#960: the DingTalk robot (Stream mode). Node has
 	// none, so its routes always answer.
 	s.Dingtalk = dingtalk.New(dingtalk.Config{
@@ -1941,7 +1947,9 @@ func New(cfg Config) *Server {
 		HTTP:     func() *http.Client { return providers.GlobalClient(s.DB) },
 		Logf:     log.Printf,
 	})
-	s.Dingtalk.Register(r)
+	if !liteprofile.Enabled() {
+		s.Dingtalk.Register(r)
+	}
 	{
 		prev := s.Settings.AfterWrite
 		s.Settings.AfterWrite = func(previous, current *jsonx.Object) {
@@ -1962,11 +1970,13 @@ func New(cfg Config) *Server {
 	nodeUp := func() bool { return s.Child.Addr() != "" }
 	larkCLI := &feishu.CLI{} // shared with the brain's sends (G20b)
 	feishuSvc := feishu.New(s.DB, s.Bridge.Feishu, nodeUp, larkCLI)
-	feishuSvc.Register(r)
+	if !liteprofile.Enabled() {
+		feishuSvc.Register(r)
+	}
 	// The Feishu / Lark bot's brain (FeishuBridge) runs here unless
 	// ALMA_NODE_FEISHU=1; Node keeps the lark-cli transport
 	// (internal/feishubridge; ownership is fixed at startup by the child env).
-	if feishubridge.Enabled() {
+	if !liteprofile.Enabled() && feishubridge.Enabled() {
 		s.FeishuBrain = feishubridge.New(feishubridge.Config{
 			DB:       s.DB,
 			Settings: s.Settings.Stored,
@@ -2132,7 +2142,7 @@ func New(cfg Config) *Server {
 	// ALMA_NODE_WEIXIN=1, and its WeixinBot transport too (G13b) unless
 	// ALMA_NODE_CHANNEL_WEIXIN=1 (internal/weixinbridge; ownership is fixed
 	// at startup by the child env).
-	if weixinbridge.Enabled() {
+	if !liteprofile.Enabled() && weixinbridge.Enabled() {
 		s.WeixinBrain = weixinbridge.New(weixinbridge.Config{
 			DB:        s.DB,
 			Settings:  s.Settings.Stored,
@@ -2169,9 +2179,11 @@ func New(cfg Config) *Server {
 			}
 		}
 	}
-	s.PluginChats = s.newPluginChannels()
+	if !liteprofile.Enabled() {
+		s.PluginChats = s.newPluginChannels()
+	}
 	// G284: the raft.build agent (RaftBridge) is Go's; Node makes none.
-	if raftOwned(r) {
+	if !liteprofile.Enabled() && raftOwned(r) {
 		home, _ := os.UserHomeDir()
 		s.Raft = raftbridge.New(raftbridge.Config{
 			DB:       s.DB,
@@ -3256,7 +3268,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	originguard.Seal(w.Header(), r)
 	// Do not wake the Node fallback, start a socket, or serve a cached
 	// full-profile response for an unavailable local product.
-	if liteprofile.CollaborationPath(r.URL.Path) || liteprofile.VoicePath(r.URL.Path) {
+	if liteprofile.CollaborationPath(r.URL.Path) || liteprofile.VoicePath(r.URL.Path) || liteprofile.ChannelPath(r.URL.Path) || (liteprofile.Enabled() && r.URL.Path == pluginchannels.Path) {
 		http.NotFound(w, r)
 		return
 	}

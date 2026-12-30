@@ -11,6 +11,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { Cron } from 'croner';
+import { liteEnabled } from '../lite-profile';
 import { databaseService } from '../database-sqlite';
 import { getAssistantResponseText, getFinalResponseText, getRoutineCardParts } from '../assistantOutput';
 import { WebSocket } from 'ws';
@@ -853,6 +854,7 @@ export class CronService {
     }
 
     private deliveryFn(platform: DeliveryPlatform): ((target: string, text: string) => Promise<void>) | null {
+        if (liteEnabled()) return null;
         switch (platform) {
             case 'discord':
                 return this.sendToDiscord;

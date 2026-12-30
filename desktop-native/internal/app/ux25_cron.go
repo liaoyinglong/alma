@@ -731,6 +731,9 @@ func (a *App) cronDeliverOpen(st *cronState, j api.CronJob) {
 }
 
 func (a *App) cronLoadPlugs(st *cronState) {
+	if !liteSectionAvailable("channels") {
+		return
+	}
 	client, ctx := a.client, a.ctx
 	if client == nil {
 		return
@@ -745,7 +748,7 @@ func (a *App) cronLoadPlugs(st *cronState) {
 }
 
 func (a *App) cronLoadKnown(st *cronState, plat string) {
-	if a.client == nil || cronPluginPlat(plat) {
+	if !liteSectionAvailable("channels") || a.client == nil || cronPluginPlat(plat) {
 		return
 	}
 	client, ctx := a.client, a.ctx
@@ -810,10 +813,12 @@ func (a *App) cronDeliverDialog(c *ui.Context, p *theme.Palette, st *cronState) 
 		open := st.deliver.open
 		g4AlertHeader(c, p, T("settings.cron.deliver", "Deliver results to"), nil)
 		opts := []selOpt{{"alma", "Alma"}}
-		for _, pl := range cronPlatforms {
-			opts = append(opts, selOpt{pl, cronPlatformName(pl)})
+		if liteSectionAvailable("channels") {
+			for _, pl := range cronPlatforms {
+				opts = append(opts, selOpt{pl, cronPlatformName(pl)})
+			}
+			opts = append(opts, cronPlugOpts(st.plugs, st.dPlat)...)
 		}
-		opts = append(opts, cronPlugOpts(st.plugs, st.dPlat)...)
 		plug := cronPluginPlat(st.dPlat)
 		cur := st.dPlat
 		if cur == "" {
@@ -827,7 +832,9 @@ func (a *App) cronDeliverDialog(c *ui.Context, p *theme.Palette, st *cronState) 
 				a.cronLoadKnown(st, v)
 			}
 		}
-		if st.dPlat == "" {
+		if !liteSectionAvailable("channels") && st.dPlat != "" {
+			g4Sm(c, "Saved external destination is disabled in Lite. Select Alma to keep results in the task chat.", p.MutedForeground)
+		} else if st.dPlat == "" {
 			g4Sm(c, T("settings.cron.deliverAlma", "Results stay in the task's chat."), p.MutedForeground)
 		} else {
 			chats, loaded := st.known[st.dPlat]
@@ -874,7 +881,7 @@ func (a *App) cronDeliverDialog(c *ui.Context, p *theme.Palette, st *cronState) 
 			if g4Btn(c.Key("cron-deliver-cancel"), p, g4B{v: g4Outline, px: 13, label: T("common.cancel", "Cancel")}).Clicked() {
 				st.deliver.open = false
 			}
-			ok := st.dPlat == "" || strings.TrimSpace(st.dTo) != ""
+			ok := st.dPlat == "" || (liteSectionAvailable("channels") && strings.TrimSpace(st.dTo) != "")
 			if g4Btn(c.Key("cron-deliver-ok"), p, g4B{v: g4Primary, px: 13, label: T("common.save", "Save"), disabled: !ok}).Clicked() && open && ok {
 				a.cronDeliverSave(st)
 			}

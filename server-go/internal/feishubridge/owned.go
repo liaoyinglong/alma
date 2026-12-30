@@ -100,6 +100,9 @@ func (s *Service) Boot() {
 // SettingsWritten is restartSettingsDependents' Feishu and Lark lines: a
 // brand whose section changed is restarted.
 func (s *Service) SettingsWritten(previous, current *jsonx.Object) {
+	if liteprofile.Enabled() {
+		return
+	}
 	if !s.cfg.BotInGo {
 		return
 	}
@@ -118,6 +121,9 @@ func (s *Service) SettingsWritten(previous, current *jsonx.Object) {
 // Restart is restartFeishuBot: stop, then initialize, after any step
 // already running (fire-and-forget, as Node's callers treat it).
 func (s *Service) Restart(brand string) {
+	if liteprofile.Enabled() {
+		return
+	}
 	if !s.cfg.BotInGo {
 		return
 	}

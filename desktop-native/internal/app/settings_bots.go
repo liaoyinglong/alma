@@ -209,8 +209,10 @@ func (a *App) settingsBots(c *ui.Context, p *theme.Palette) {
 			a.botsUserSection(c.Key("user"), p, st, bot)
 			a.botsRoutinesSection(c.Key("routines"), p, st, bot)
 			a.botsMemorySection(c.Key("memory"), p, st, bot)
-			a.botsChannelSection(c.Key("channels"), p, st, bot)
-			a.botsGroupSection(c.Key("groups"), p, st, bot)
+			if liteSectionAvailable("channels") {
+				a.botsChannelSection(c.Key("channels"), p, st, bot)
+				a.botsGroupSection(c.Key("groups"), p, st, bot)
+			}
 		}
 		a.botsRoomsSection(c.Key("rooms"), p, st)
 	})

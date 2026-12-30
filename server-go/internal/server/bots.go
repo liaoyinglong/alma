@@ -467,6 +467,9 @@ func (s *Server) askBotDispatch(ctx context.Context, req bots.AskBotRequest) (*b
 }
 
 func (s *Server) listBotGroupTargets(ctx context.Context) []bots.GroupTargetView {
+	if liteprofile.Enabled() {
+		return []bots.GroupTargetView{}
+	}
 	s.openDB()
 	db := s.DB()
 	out := []bots.GroupTargetView{}

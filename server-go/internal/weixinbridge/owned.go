@@ -66,6 +66,9 @@ func (s *Service) initialize() {
 // SettingsWritten is restartSettingsDependents' WeChat line: a weixin
 // section that is truthy and changed restarts the bot.
 func (s *Service) SettingsWritten(previous, current *jsonx.Object) {
+	if liteprofile.Enabled() {
+		return
+	}
 	if !s.Owned() || current == nil {
 		return
 	}
@@ -82,6 +85,9 @@ func (s *Service) SettingsWritten(previous, current *jsonx.Object) {
 // Restart is restartWeixinBot: stop, then initialize (fire-and-forget, as
 // Node's caller treats it).
 func (s *Service) Restart() {
+	if liteprofile.Enabled() {
+		return
+	}
 	if !s.Owned() {
 		return
 	}

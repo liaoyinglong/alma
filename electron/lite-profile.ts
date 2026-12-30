@@ -35,7 +35,7 @@ export function liteCollaborationPath(path: string): boolean {
 
 /** Install before idempotency so a reply cached in full mode cannot leak through. */
 export const liteProductGate: RequestHandler = (req, res, next) => {
-    if (liteCollaborationPath(req.path) || liteVoicePath(req.path)) {
+    if (liteCollaborationPath(req.path) || liteVoicePath(req.path) || liteChannelPath(req.path)) {
         res.sendStatus(404);
         return;
     }
@@ -47,5 +47,15 @@ export function liteVoicePath(path: string): boolean {
     return liteEnabled() && (
         /^\/api\/(?:tts|whisper|speech|dictation|voice|voice-notes)(?:\/|$)/i.test(path) ||
         /^\/api\/(?:chat|threads)\/[^/]+\/send-voice\/?$/i.test(path)
+    );
+}
+
+/** External messaging products, not the chat completion API or mobile Relay. */
+export function liteChannelPath(path: string): boolean {
+    return liteEnabled() && (
+        /^\/api\/(?:channels|telegram|discord|feishu|lark|weixin|raft|dingtalk|plugin-channels)(?:\/|$)/i.test(path) ||
+        /^\/api\/settings\/(?:test-telegram|detect-telegram-users|test-dingtalk)\/?$/i.test(path) ||
+        /^\/api\/bots\/[^/]+\/channels\/?$/i.test(path) ||
+        /^\/api\/chat\/[^/]+\/send-(?:audio|document|photo|text|video|voice)\/?$/i.test(path)
     );
 }

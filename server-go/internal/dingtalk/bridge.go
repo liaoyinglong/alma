@@ -217,6 +217,9 @@ func (s *Service) initialize() {
 
 // SettingsWritten restarts the robot when the dingtalk section changed.
 func (s *Service) SettingsWritten(previous, current *jsonx.Object) {
+	if liteprofile.Enabled() {
+		return
+	}
 	if s == nil || current == nil {
 		return
 	}
@@ -231,6 +234,9 @@ func (s *Service) SettingsWritten(previous, current *jsonx.Object) {
 
 // Restart stops the robot and starts it again from the settings.
 func (s *Service) Restart() {
+	if liteprofile.Enabled() {
+		return
+	}
 	if s == nil {
 		return
 	}
