@@ -21,17 +21,20 @@ function request(method,route,body){
 const localFolders=()=>vscode.env.remoteName?[]:(vscode.workspace.workspaceFolders||[]).filter(w=>w.uri.scheme==='file');
 const text=s=>String(s??'');
 class Chat {
-  constructor(context){this.context=context;this.projects=[];this.threads=[];this.active='';this.project='';this.waiters=new Map();this.ready=false;this.proxy=null}
+  constructor(context){this.context=context;this.projects=[];this.threads=[];this.active='';this.project='';this.waiters=new Map();this.ready=false;this.proxy=null;this.refreshTimer=null}
   async resolveWebviewView(view){
     this.view=view;view.webview.options={enableScripts:true,localResourceRoots:[]};
-    view.onDidDispose(()=>{this.proxy?.close();this.proxy=null;this.view=null;this.ready=false;for(const w of this.waiters.values())w(false);this.waiters.clear()});
+    view.onDidDispose(()=>{clearInterval(this.refreshTimer);this.proxy?.close();this.proxy=null;this.view=null;this.ready=false;for(const w of this.waiters.values())w(false);this.waiters.clear()});
     view.webview.onDidReceiveMessage(m=>this.receive(m).catch(e=>vscode.window.showErrorMessage('Alma: '+e.message)));
     try{
       const dir=path.join(this.context.extensionPath,'web');
       await fs.access(path.join(dir,'index.html'));
       this.proxy=await proxyStart(configuredPort(),dir);
       view.webview.html=html(this.proxy);
-      await this.refresh();
+      const refresh=()=>this.refresh().catch(()=>this.tell({kind:'offline'}));
+      view.onDidChangeVisibility(()=>{if(view.visible)void refresh()});
+      this.refreshTimer=setInterval(()=>{if(view.visible)void refresh()},15000);
+      await refresh();
     }catch(e){view.webview.html='<p style="font:13px sans-serif">Alma Web assets or server are unavailable. Run Alma, then use the build/install instructions in the extension README.</p>';vscode.window.showErrorMessage('Alma: '+e.message);}
   }
   tell(m){return this.view?.webview.postMessage(m)}
@@ -42,6 +45,7 @@ class Chat {
     const matched=[];
     for(const w of this.projects){if(w.remoteHostId||!w.path)continue;const real=await fs.realpath(w.path).catch(()=>null);if(real&&roots.includes(real))matched.push(w.id)}
     if(!this.projects.some(w=>w.id===this.project))this.project=matched[0]||'';
+    if(this.active&&!this.threads.some(t=>t.id===this.active)){this.active='';}
     this.tell({kind:'catalog',projects:this.projects.filter(w=>!w.remoteHostId).map(w=>({id:w.id,name:w.name,path:w.path,branch:w.worktreeBranch,parent:w.parentWorkspaceId})),threads:this.threads.map(t=>({id:t.id,title:t.title,workspaceId:t.workspaceId||'',busy:!!t.isGenerating})),project:this.project,active:this.active,remote:!!vscode.env.remoteName});
   }
   async receive(m){
@@ -57,7 +61,7 @@ class Chat {
         const w=this.projects.find(w=>w.id===this.project&&!w.remoteHostId);if(!w)throw Error('Choose a local Alma project first');
         const t=await request('POST','/api/threads',{title:'New Chat',workspaceId:w.id});await this.refresh();await this.open(t.id);break;
       }
-      case 'ready':this.ready=true;await this.refresh();if(this.active)await this.open(this.active);break;
+      case 'ready':this.ready=true;try{await this.refresh();if(this.active)await this.open(this.active)}catch{this.tell({kind:'offline'})}break;
       case 'ack':if(typeof m.id==='string'){const resolve=this.waiters.get(m.id);if(resolve){this.waiters.delete(m.id);resolve(m.ok===true)}}break;
       case 'file':case 'diff':if(m.threadId===this.active&&typeof m.value==='string'&&m.value.length<4096)await openLink(this,m.value,m.kind==='diff');break;
     }
@@ -98,7 +102,7 @@ function html(proxy){
   function options(select,items,value,empty){select.replaceChildren();if(empty){const opt=new Option(empty,'');select.add(opt)}for(const i of items)select.add(new Option(i.title,i.id));select.value=value||''}
   function draw(){const p=catalog.project||'';options($('projects'),(catalog.projects||[]).map(w=>({id:w.id,title:w.name+(w.branch?' · '+w.branch:''),path:w.path})),p,'Choose project');options($('threads'),(catalog.threads||[]).filter(t=>!p||t.workspaceId===p).map(t=>({id:t.id,title:(t.busy?'• ':'')+t.title})),catalog.active,'Select existing chat');$('new').disabled=!p||!ready;$('status').textContent=ready?(catalog.remote?'Connected · remote editor paths disabled':'Connected to existing Alma'):'Loading Alma renderer…'}
   $('projects').onchange=()=>host.postMessage({kind:'project',id:$('projects').value});$('threads').onchange=()=>{if($('threads').value)host.postMessage({kind:'open',id:$('threads').value})};$('new').onclick=()=>host.postMessage({kind:'new'});$('addProject').onclick=()=>host.postMessage({kind:'addProject'});$('refresh').onclick=()=>host.postMessage({kind:'refresh'});
-  window.addEventListener('message',e=>{const m=e.data;if(e.source===frame.contentWindow && e.origin===origin && m?.alma===true){if(m.kind==='ready'){ready=true;draw()}if(['ready','ack','file','diff'].includes(m.kind))host.postMessage(m);return}if(e.source===frame.contentWindow)return;if(m?.kind==='catalog'){catalog=m;draw()}if(m?.kind==='active'){catalog.active=m.id;catalog.project=m.project;draw()}if(m?.kind==='bridge')frame.contentWindow.postMessage({...m.payload,alma:true},origin)});
+  window.addEventListener('message',e=>{const m=e.data;if(e.source===frame.contentWindow && e.origin===origin && m?.alma===true){if(m.kind==='ready'){ready=true;draw()}if(['ready','ack','file','diff'].includes(m.kind))host.postMessage(m);return}if(e.source===frame.contentWindow)return;if(m?.kind==='offline')$('status').textContent='Alma unavailable — start it, then refresh';if(m?.kind==='catalog'){catalog=m;draw()}if(m?.kind==='active'){catalog.active=m.id;catalog.project=m.project;draw()}if(m?.kind==='bridge')frame.contentWindow.postMessage({...m.payload,alma:true},origin)});
   host.postMessage({kind:'refresh'});
   </script></body></html>`
 }
@@ -160,7 +164,7 @@ function activate(ctx){
   cmd('alma.review.jump',async c=>{if(c.threadId!==chat.active)throw Error('Select the original Alma conversation');await openLink(chat,c.path+':'+c.line,c.side==='before')});
   cmd('alma.review.insert',async c=>{await chat.insert(formatReview([c]),c.threadId)});
   cmd('alma.review.insertAll',async()=>{const all=reviews.items.filter(c=>c.threadId===chat.active);if(!all.length)throw Error('No review comments for this conversation');await chat.insert(formatReview(all))});
-  ctx.subscriptions.push({dispose:()=>chat.proxy?.close()});
+  ctx.subscriptions.push({dispose:()=>{clearInterval(chat.refreshTimer);chat.proxy?.close()}});
   if(ctx.extensionMode===vscode.ExtensionMode.Test)return {chat,reviews};
 }
 module.exports={activate,deactivate(){}};
