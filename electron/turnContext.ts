@@ -65,7 +65,8 @@ export function newOnceBlocks(once: readonly string[], earlier: readonly TurnCon
     return once.filter(block => {
         const tag = block.slice(0, block.indexOf('>') + 1);
         for (let i = earlier.length - 1; i >= 0; i--) {
-            if (earlier[i].dynamic.includes(`\n\n${tag}`)) return !earlier[i].dynamic.includes(`\n\n${block}`);
+            const at=earlier[i].dynamic.lastIndexOf(`\n\n${tag}`);
+            if(at>=0) return !earlier[i].dynamic.startsWith(`\n\n${block}`,at);
         }
         return block !== NO_TASKS_BLOCK || earlier.some(c => c.dynamic.includes(INLINE_TASKS_HEAD));
     });
@@ -143,6 +144,15 @@ export function placeTurnContexts(
     let context: TurnContext;
     if (kept) {
         context = kept;
+        // A fork may regenerate the copied last user row. Keep that row's
+        // saved text intact, but give the *current* request its new identity.
+        const identity = fresh.once.filter(b => b.startsWith('<thread_identity>'));
+        const changed = newOnceBlocks(identity,[...earlier,kept]);
+        const now = fresh.dynamic.match(/^\[Now: [^\]]+\]/)?.[0];
+        // On retry/resume the original sent-at remains historical. A fresh
+        // execution clock is transient, not an edit of that stored row.
+        if (now && !kept.dynamic.includes(now)) changed.push(now);
+        if (changed.length) context = {...kept,dynamic:kept.dynamic+'\n\n'+changed.join('\n\n')};
     } else {
         let { memory, dynamic } = fresh;
         if (fileMemoryStands(fresh.fileMemory, earlier)) dynamic = dynamic.replace(fresh.fileMemory, '');

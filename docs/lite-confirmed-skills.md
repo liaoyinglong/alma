@@ -6,7 +6,7 @@ Remove these nine **bundled** entries from the Lite runtime catalog:
 `image-gen`, `google-drive`, `notebook`, `computer-use`.
 
 The previous fourteen opt-outs remain. The measured maximum bundled catalog
-is now **52 Full → 29 Lite** (23 exclusions). A real user can disable more or add
+at that phase was **52 Full → 29 Lite** (23 exclusions). The subsequent [context budget change](lite-context-budget.md) keeps 12 installed, with 7 enabled by default. A real user can disable more or add
 independent skills. This is a count of bundled discovery candidates, not the
 number of skills injected into one request.
 

@@ -31,15 +31,20 @@ func TestLitePromptReduction(t *testing.T) {
 		f.Lite = true
 		light := Assemble(&f)
 		t.Run(c.Name, func(t *testing.T) {
-			if light.FileMemoryContext != "" || len(light.Once) != 0 {
+			if light.FileMemoryContext != "" {
 				t.Fatal("memory or companion context still injected")
+			}
+			for _, b := range light.Once {
+				if !strings.HasPrefix(b, "<thread_identity>") {
+					t.Fatal(b)
+				}
 			}
 			for _, marker := range []string{"PERSONALITY EVOLUTION", "EMOTION SYSTEM", "SETUP NEEDED", "FILE-BASED MEMORY", "PEOPLE PROFILE FORMAT", "alma memory search", "LIVE CODING MUSIC", "CHRISTMAS EASTER EGG"} {
 				if strings.Contains(light.SystemPrompt+light.DynamicContext, marker) {
 					t.Errorf("still injected: %s", marker)
 				}
 			}
-			if !strings.Contains(light.SystemPrompt, f.Persona.SecurityContext) || !strings.Contains(light.DynamicContext, "Authoritative Local DateTime") {
+			if !strings.Contains(light.SystemPrompt, f.Persona.SecurityContext) || !strings.Contains(light.DynamicContext, "[Now:") {
 				t.Fatal("lost security or date context")
 			}
 			if !f.ACP && !f.PlainChat && !strings.Contains(light.SystemPrompt, "<notification_protocol>") {

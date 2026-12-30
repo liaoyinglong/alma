@@ -554,3 +554,19 @@ func TestB49ACPContextUsageOverridesEstimateAndCumulativeOutput(t *testing.T) {
 		t.Fatalf("inflight post-compact overrides stale stored: got %v (%v%%), want 65261 (25.3%%)", got, pct)
 	}
 }
+
+func TestLiteSentAt(t *testing.T) {
+	t.Setenv("ALMA_LITE", "1")
+	at := "2026-09-12T23:30:00.000Z"
+	for _, tc := range []struct{ zone, host, want string }{
+		{"Asia/Shanghai", "UTC", "2026-09-13 07:30:00 (Asia/Shanghai, UTC+08:00)"},
+		{"America/New_York", "UTC", "2026-09-12 19:30:00 (America/New_York, UTC-04:00)"},
+		{"", "America/New_York", at + " (sender zone unknown)"},
+		{"unknown", "Asia/Tokyo", at + " (sender zone unknown)"},
+	} {
+		got, err := sentAtLocal(at, tc.zone, tc.host)
+		if err != nil || got != tc.want {
+			t.Fatalf("%q %v want %q", got, err, tc.want)
+		}
+	}
+}

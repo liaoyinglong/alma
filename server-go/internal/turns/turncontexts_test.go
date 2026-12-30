@@ -1,7 +1,10 @@
 package turns
 
 import (
+	"fmt"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/yetone/alma/server-go/ai"
@@ -226,4 +229,44 @@ func TestTurnContextsChildEnv(t *testing.T) {
 	if env := TurnContextsChildEnv(nil, false); len(env) != 0 {
 		t.Fatalf("no go turns: %v", env)
 	}
+}
+
+func TestLiteThreadIdentityAcrossTwentyTurns(t *testing.T) {
+	saved := map[string]turnContext{}
+	var ids []string
+	run := func(id, thread string, prior []string) []ai.ModelMessage {
+		var msgs []ai.ModelMessage
+		for range prior {
+			msgs = append(msgs, tcUser("q"), ai.ModelMessage{Role: "assistant", Content: "ok"})
+		}
+		msgs = append(msgs, tcUser("q"))
+		c, _, ok := placeTurnContexts(msgs, append(slices.Clone(prior), id), saved, turnContext{dynamic: "[Now: 2026-12-30 UTC]"}, "", []string{"<thread_identity>Thread ID: " + thread + "</thread_identity>"})
+		if !ok {
+			t.Fatal("no context")
+		}
+		saved[id] = c
+		return msgs
+	}
+	for i := 1; i <= 20; i++ {
+		id := fmt.Sprintf("u%d", i)
+		run(id, "parent", ids)
+		ids = append(ids, id)
+		if got := strings.Contains(saved[id].dynamic, "Thread ID: parent"); got != (i == 1) {
+			t.Fatalf("turn %d: %s", i, saved[id].dynamic)
+		}
+	}
+	run("branch", "child", ids)
+	if !strings.Contains(saved["branch"].dynamic, "Thread ID: child") {
+		t.Fatal("fork lost identity")
+	}
+	run("compacted", "parent", ids[10:])
+	if !strings.Contains(saved["compacted"].dynamic, "Thread ID: parent") {
+		t.Fatal("compaction lost identity")
+	}
+	stored := saved["u1"]
+	retry, isNew, ok := placeTurnContexts([]ai.ModelMessage{tcUser("q")}, []string{"u1"}, saved, turnContext{dynamic: "[Now: 2026-12-31 UTC]"}, "", []string{"<thread_identity>Thread ID: fork</thread_identity>"})
+	if !ok || isNew || !strings.Contains(retry.dynamic, "Thread ID: fork") || !strings.Contains(retry.dynamic, "2026-12-31") || saved["u1"] != stored {
+		t.Fatal("regenerated fork identity/clock or history wrong")
+	}
+
 }

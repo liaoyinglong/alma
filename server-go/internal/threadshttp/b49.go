@@ -34,6 +34,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -427,6 +428,9 @@ func pushRow(row effRow, parts []any, hasParts bool, hostZone string) (*effMsg, 
 		return nil, err
 	}
 	line := "[Message sent-at: " + local + " (= " + row.createdAt + "); message time is not event/due/completion time.]"
+	if liteprofile.Enabled() {
+		line = "[Message sent-at: " + local + "]"
+	}
 	return &effMsg{parts: append([]any{textPart(line)}, parts...), hasParts: true, role: row.role, id: row.msgID, meta: row.msgMeta, sentAt: row.createdAt, zone: zone, src: row.msg, others: othersWords(row), notes: len(notes) > 0}, nil
 }
 
@@ -469,7 +473,13 @@ func sentAtLocal(iso, zone, hostZone string) (string, error) {
 		if !ok {
 			return "", deferWhy("sender zone Go cannot read") // ICU may still read it
 		}
+		if liteprofile.Enabled() {
+			return local[:19] + local[23:], nil
+		}
 		return local + " sender local time", nil
+	}
+	if liteprofile.Enabled() {
+		return iso + " (sender zone unknown)", nil
 	}
 	local, ok := localIn(at, hostZone)
 	if !ok {

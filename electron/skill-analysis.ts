@@ -3,6 +3,7 @@ import { getEffectiveToolModel } from './tool-model';
 import { parseModelString } from './model-utils';
 import { getAIModelByProviderId } from './ai-model';
 import { type Skill } from './skills/skillsManager';
+import { liteEnabled } from './lite-profile';
 import { goSkillAnalysisOn, runSkillAnalysisInGo } from './go-skill-analysis';
 
 export interface SkillAnalysisResult {
@@ -234,7 +235,9 @@ Analyze this message and return the appropriate skills as JSON.`;
  * Convert Skill objects to SkillInfo for analysis
  */
 export function skillsToSkillInfo(skills: Skill[]): SkillInfo[] {
-    return skills.map(skill => ({
+    // Programmatic-tools is always injected only when the actual turn's
+    // built-in executor is present. Its analysis-model pick cannot add it.
+    return skills.filter(sk => !liteEnabled() || sk.source !== 'bundled' || sk.name !== 'programmatic-tools').map(skill => ({
         id: skill.id,
         name: skill.name,
         description: skill.description,

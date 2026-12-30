@@ -20,7 +20,7 @@ for (const product of ['server', 'desktop']) test(product + ' stages the real re
         assert.equal(fs.readFileSync(path.join(dest, 'ALMA_BUILD_PROFILE'), 'utf8').trim(), profile);
         assert.deepEqual(list(path.join(dest, 'bundled-skills')), all.filter(n => full || !excluded.includes(n)));
         for (const name of excluded) assert.ok(all.includes(name), 'obsolete exclusion ' + name);
-        for (const name of ['web-fetch', 'web-search', 'send-file', 'references', 'thread-management', 'artifact-sidebar']) {
+        for (const name of ['web-fetch', 'web-search',  'references']) {
             assert.deepEqual(fs.readFileSync(path.join(dest, 'bundled-skills', name, 'SKILL.md')), fs.readFileSync(path.join(repo, 'electron/skills/bundled', name, 'SKILL.md')));
         }
         assert.ok(has('cli/alma'));

@@ -51,6 +51,31 @@ describe('placeTurnContexts', () => {
         expect(messages[0]).toEqual(user('one'));
     });
 
+    it('retains exactly one thread identity in a 20-turn context, adds it for forks and restores after compaction', () => {
+        const saved=new Map<string,TurnContext>();
+        const ids:string[]=[];
+        const run=(id:string,thread:string,prior:string[])=>{
+            const messages=[...prior.flatMap(()=>[user('q'),assistant('ok')]),user('q')];
+            const r=placeTurnContexts(messages,[...prior,id],saved,{memory:'',dynamic:'[Now: 2026-12-30 UTC]',fileMemory:'',once:[`<thread_identity>Thread ID: ${thread}</thread_identity>`]})!;
+            saved.set(id,r.context);
+            return JSON.stringify(messages);
+        };
+        let previous='';
+        for(let i=1;i<=20;i++){
+            const id='u'+i;const wire=run(id,'parent',ids);
+            expect(wire.match(/Thread ID: parent/g)).toHaveLength(1);
+            if(previous) expect(wire.startsWith(previous.slice(0,-1)+',')).toBe(true);
+            previous=wire;ids.push(id);
+        }
+        expect(run('child1','child',ids)).toContain('Thread ID: child');
+        expect(run('afterCompact','parent',ids.slice(10))).toContain('Thread ID: parent');
+        const stored=saved.get('u1')!;
+        const retry=placeTurnContexts([user('q')],['u1'],saved,{memory:'',dynamic:'[Now: 2026-12-31 UTC]',fileMemory:'',once:['<thread_identity>Thread ID: fork</thread_identity>']});
+        expect(retry?.isNew).toBe(false);
+        expect(retry?.context.dynamic).toContain('Thread ID: fork');
+        expect(retry?.context.dynamic).toContain('2026-12-31');
+        expect(saved.get('u1')).toBe(stored);
+    });
     it('says a once block again only when it changes or the message that said it is gone', () => {
         const [a, a2, r] = ['<a>\n1\n</a>', '<a>\n1\n2\n</a>', '<r>\nrules\n</r>'];
         const saved = new Map<string, TurnContext>();

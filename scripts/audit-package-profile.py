@@ -58,7 +58,7 @@ def main():
             for p in required:
                 if not p.is_file() or not p.stat().st_size: raise SystemExit('Not a complete Linux artifact: '+str(p))
         skillnames={p.name for p in (resources/'bundled-skills').iterdir() if p.is_dir()}
-        for name in ['references','web-fetch','web-search','send-file','artifact-sidebar','thread-management']:
+        for name in ['references','web-fetch','web-search','thread-management']:
             if name not in skillnames: raise SystemExit('Required skill lost: '+name)
         full=profile=='full'
         for name in excluded:

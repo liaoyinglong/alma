@@ -14,7 +14,7 @@ vi.mock('../tools/utils', () => ({ getWorkspaceHostId: () => undefined }));
 vi.mock('../skills/manualSkills', () => ({ userNamedSkill: () => false }));
 vi.mock('../tools/nativeTool', () => ({ tagNativeTool: () => {} }));
 
-const { skillsManager } = await import('./skillsManager');
+const { skillsManager, compactSkillPath } = await import('./skillsManager');
 const { skillTool } = await import('../tools/skill');
 const runSkill = (skill: string) => (skillTool as unknown as { execute: (a: { skill: string }, b: unknown) => Promise<string> }).execute({ skill }, { toolCallId: 'fixture', messages: [] });
 const removed = ['browser','computer-use','google-drive','image-gen','notebook','plan-mode','relay-setup','skill-hub','skill-search'];
@@ -22,6 +22,12 @@ const removed = ['browser','computer-use','google-drive','image-gen','notebook',
 afterAll(() => {
     vi.unstubAllEnvs();
     fs.rmSync(home, { recursive: true, force: true });
+});
+
+it('uses exact POSIX roots, Windows drives and UNC shares independent of the local host OS', () => {
+    expect(compactSkillPath('/remote/a b/folder')).toEqual({root:'/remote/a b',relative:'folder/SKILL.md'});
+    expect(compactSkillPath(String.raw`C:\Users\a b\folder`)).toEqual({root:String.raw`C:\Users\a b`,relative:String.raw`folder\SKILL.md`});
+    expect(compactSkillPath(String.raw`\\server\share\a b`)).toEqual({root:String.raw`\\server\share`+String.fromCharCode(92),relative:String.raw`a b\SKILL.md`});
 });
 
 describe('Lite bundled skill catalog and execution', () => {
@@ -38,17 +44,36 @@ describe('Lite bundled skill catalog and execution', () => {
         vi.stubEnv('ALMA_LITE','1');
         // Profile is part of the cache key; no manual refresh is needed.
         const lite = await skillsManager.loadSkills();
-        expect(lite.filter(s => s.source === 'bundled')).toHaveLength(29);
+        expect(lite.filter(s => s.source === 'bundled')).toHaveLength(12);
         expect(skillsManager.getAlwaysInjectSkills().map(s => s.name)).not.toContain('image-gen');
         for (const name of removed) {
             expect(lite.some(s => s.name === name && s.source === 'bundled')).toBe(false);
             expect(await runSkill(name)).toContain('not found');
             expect(await runSkill(oldIds.get(name)!)).toContain('not found');
         }
+        const defaults = skillsManager.getEnabledSkills().filter(s => s.source === 'bundled').map(s => s.name).sort();
+        expect(defaults).toEqual(['alma-guide','programmatic-tools','references','system-info','todo','web-fetch','web-search']);
+        const optional = lite.find(s => s.name === 'scheduler')!;
+        const saved = new Map<string,any>();
+        skillsManager.setDBCallbacks(async()=>Array.from(saved.values()),async state=>{saved.set(state.id,state)});
+        await skillsManager.refresh();
+        expect(saved.size).toBe(0);
+        expect(optional.enabled).toBe(false);
+        await skillsManager.updateSkillEnabled(optional.id,true);
+        expect(skillsManager.buildSkillsContext()).toContain('"scheduler"');
+        await skillsManager.refresh();
+        expect(skillsManager.getSkillByName("scheduler")?.enabled).toBe(true);
+        await skillsManager.updateSkillEnabled(optional.id,false);
         const text = skillsManager.buildSkillsContext();
         expect(text).toContain('"web-search"');
         expect(text).toContain('"web-fetch"');
         expect(text).not.toMatch(/^- "image-gen":/m);
+        const acpText = skillsManager.buildSkillsContext(undefined,{withPaths:true,brief:true});
+        expect(acpText).toContain('Root (bundled): ');
+        expect(acpText.match(/Root \(bundled\):/g)).toHaveLength(1);
+        expect(acpText).toContain(JSON.stringify(path.join('references','SKILL.md')));
+        expect(acpText).not.toContain('artifact-sidebar');
+        expect(acpText).not.toContain('scheduler');
 
         const copy = path.join(home,'.config','alma','skills','browser','SKILL.md');
         const project = path.join(home,'workspace','.alma','skills','plan-mode','SKILL.md');
@@ -61,6 +86,11 @@ describe('Lite bundled skill catalog and execution', () => {
         expect(skillsManager.getSkillByName('plan-mode')?.source).toBe('project');
         expect(await runSkill('browser')).toContain('USER BROWSER BODY');
         expect(await runSkill('plan-mode')).toContain('PROJECT PLAN BODY');
+        const paths = skillsManager.buildSkillsContext(undefined,{withPaths:true,brief:true});
+        expect(paths).toContain('Root (personal): '+JSON.stringify(path.dirname(path.dirname(copy))));
+        expect(paths).toContain('Root (project): '+JSON.stringify(path.dirname(path.dirname(project))));
+        expect(paths).toContain(JSON.stringify(path.join('browser','SKILL.md')));
+        expect(paths).toContain(JSON.stringify(path.join('plan-mode','SKILL.md')));
         expect(await runSkill(oldIds.get('browser')!)).toContain('not found');
 
         vi.stubEnv('ALMA_LITE','0');

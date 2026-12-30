@@ -521,7 +521,11 @@ func (s *Server) turnSkillsBody(ctx context.Context, db *sql.DB, threadID, prepa
 	if err != nil {
 		return turnprep.Body{Why: "settings: " + err.Error()}
 	}
+	ptc := true
 	if st != nil {
+		if adv, ok := jsonx.AsObject(st.Val("advanced")); ok && adv.Val("programmaticToolCalling") == false {
+			ptc = false
+		}
 		if chat, ok := jsonx.AsObject(st.Val("chat")); ok {
 			in.DefaultSelection = chat.Val("defaultSkillSelection")
 			in.HideOthers = chat.Val("listUnpickedSkills") == false
@@ -576,6 +580,9 @@ func (s *Server) turnSkillsBody(ctx context.Context, db *sql.DB, threadID, prepa
 		name, _ := sk.Val("name").(string)
 		source, _ := sk.Val("source").(string)
 		o := turnprep.OfferedSkill{ID: id, Name: name, Offered: liteprofile.BundledSkillAllowed(name, source)}
+		if liteprofile.Enabled() && source == "bundled" && name == "programmatic-tools" && (in.ACP || !ptc) {
+			o.Offered = false
+		}
 		if !o.Offered {
 			in.Enabled = append(in.Enabled, o)
 			continue
