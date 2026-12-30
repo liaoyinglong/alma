@@ -32,5 +32,8 @@ func bindVSCode(a *app.App, origin string, bridge js.Value) string {
 		return nil
 	})
 	bridge.Call("register", receiver)
+	if bridge.Get("base").Type() == js.TypeString && bridge.Get("base").String() == "https://alma.invalid/session/direct" {
+		return bridge.Get("base").String()
+	}
 	return origin + strings.TrimSuffix(prefix, "/")
 }

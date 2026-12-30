@@ -22,9 +22,16 @@ func main() {
 	if version != "" {
 		mygo.App.SetVersion(version)
 	}
-	a := app.New()
-	base := js.Global().Get("location").Get("origin").String()
 	embedded := js.Global().Get("almaVSCode")
+	stage := func(value string) {
+		if embedded.Type() == js.TypeObject {
+			embedded.Call("emit", map[string]any{"kind": "stage", "value": value})
+		}
+	}
+	stage("main-started")
+	a := app.New()
+	stage("app-created")
+	base := js.Global().Get("location").Get("origin").String()
 	webfiles.Arrived = a.WebFileArrived
 	mygo.App.WhenReady(func() {
 		win := mygo.NewWindow(mygo.WindowOptions{
@@ -33,6 +40,7 @@ func main() {
 			Content:         ui.View(a.View),
 		})
 		a.Attach(win)
+		stage("window-created")
 		if embedded.Type() == js.TypeObject {
 			base = bindVSCode(a, base, embedded)
 		}

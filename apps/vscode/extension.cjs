@@ -6,6 +6,8 @@ const http=require('node:http');
 const {execFile}=require('node:child_process');
 const {promisify}=require('node:util');
 const {proxyStart}=require('./proxy.cjs');
+const {HostTransport}=require('./transport.cjs');
+const {directHTML}=require('./direct.cjs');
 const {formatReview,splitLocation,contained}=require('./review.cjs');
 const git=promisify(execFile);
 function configuredPort(){const p=vscode.workspace.getConfiguration('alma').get('port',23001);if(!Number.isInteger(p)||p<1024||p>65535)throw Error('Invalid Alma port');return p}
@@ -21,17 +23,16 @@ function request(method,route,body){
 const localFolders=()=>vscode.env.remoteName?[]:(vscode.workspace.workspaceFolders||[]).filter(w=>w.uri.scheme==='file');
 const text=s=>String(s??'');
 class Chat {
-  constructor(context){this.context=context;this.projects=[];this.threads=[];this.active='';this.project='';this.waiters=new Map();this.ready=false;this.proxy=null;this.refreshTimer=null;this.stages=[]}
+  constructor(context){this.context=context;this.projects=[];this.threads=[];this.active='';this.project='';this.waiters=new Map();this.ready=false;this.proxy=null;this.transport=null;this.refreshTimer=null;this.stages=[]}
   async resolveWebviewView(view){
-    this.view=view;view.webview.options={enableScripts:true,localResourceRoots:[]};
-    view.onDidDispose(()=>{clearInterval(this.refreshTimer);this.proxy?.close();this.proxy=null;this.view=null;this.ready=false;for(const w of this.waiters.values())w(false);this.waiters.clear()});
+    this.view=view;view.webview.options={enableScripts:true,localResourceRoots:[vscode.Uri.file(this.context.extensionPath)]};
+    view.onDidDispose(()=>{clearInterval(this.refreshTimer);this.transport?.dispose();this.proxy?.close();this.proxy=null;this.view=null;this.ready=false;for(const w of this.waiters.values())w(false);this.waiters.clear()});
     view.webview.onDidReceiveMessage(m=>this.receive(m).catch(e=>vscode.window.showErrorMessage('Alma: '+e.message)));
     try{
       const dir=path.join(this.context.extensionPath,'web');
       await fs.access(path.join(dir,'index.html'));
-      this.proxy=await proxyStart(configuredPort(),dir);
-      view.webview.options={...view.webview.options,portMapping:[{webviewPort:Number(new URL(this.proxy.origin).port),extensionHostPort:Number(new URL(this.proxy.origin).port)}]};
-      view.webview.html=html(this.proxy);
+      this.transport=new HostTransport(configuredPort(),m=>this.tell(m));
+      view.webview.html=directHTML(view.webview,dir,p=>view.webview.asWebviewUri(vscode.Uri.file(p)).toString());
       const refresh=()=>this.refresh().catch(()=>this.tell({kind:'offline'}));
       view.onDidChangeVisibility(()=>{if(view.visible)void refresh()});
       this.refreshTimer=setInterval(()=>{if(view.visible)void refresh()},15000);
@@ -52,6 +53,7 @@ class Chat {
   async receive(m){
     if(!m||typeof m!=='object')return;
     switch(m.kind){
+      case 'transport':this.transport?.receive(m);break;
       case 'refresh':await this.refresh();break;
       case 'project':if(m.id===''||this.projects.some(w=>w.id===m.id&&!w.remoteHostId)){this.project=m.id;await this.refresh()}break;
       case 'open':if(typeof m.id==='string'&&this.threads.some(t=>t.id===m.id))await this.open(m.id);break;
@@ -62,7 +64,7 @@ class Chat {
         const w=this.projects.find(w=>w.id===this.project&&!w.remoteHostId);if(!w)throw Error('Choose a local Alma project first');
         const t=await request('POST','/api/threads',{title:'New Chat',workspaceId:w.id});await this.refresh();await this.open(t.id);break;
       }
-      case 'stage':if(['document-loaded','script-error','promise-rejection'].includes(m.value))this.stages.push(m.value);break;
+      case 'stage':if(['document-loaded','script-error','promise-rejection','wasm-loaded','wasm-instantiated','main-started','app-created','window-created'].includes(m.value))this.stages.push(m.value);break;
       case 'ready':this.ready=true;try{await this.refresh();if(this.active)await this.open(this.active)}catch{this.tell({kind:'offline'})}break;
       case 'ack':if(typeof m.id==='string'){const resolve=this.waiters.get(m.id);if(resolve){this.waiters.delete(m.id);resolve(m.ok===true)}}break;
       case 'toolDiff':if(m.threadId===this.active&&typeof m.value==='string'&&m.value.length<=2*1024*1024)await openToolChange(this,JSON.parse(m.value));break;
@@ -178,7 +180,7 @@ function activate(ctx){
   cmd('alma.review.jump',async c=>{if(c.threadId!==chat.active)throw Error('Select the original Alma conversation');if(c.side?.startsWith('tool '))throw Error('Historical excerpt line numbers are not whole-file line numbers; reopen the tool change to review it');await openLink(chat,c.path+':'+c.line,c.side==='before')});
   cmd('alma.review.insert',async c=>{await chat.insert(formatReview([c]),c.threadId)});
   cmd('alma.review.insertAll',async()=>{const all=reviews.items.filter(c=>c.threadId===chat.active);if(!all.length)throw Error('No review comments for this conversation');await chat.insert(formatReview(all))});
-  ctx.subscriptions.push({dispose:()=>{clearInterval(chat.refreshTimer);chat.proxy?.close()}});
+  ctx.subscriptions.push({dispose:()=>{clearInterval(chat.refreshTimer);chat.transport?.dispose();chat.proxy?.close()}});
   if(ctx.extensionMode===vscode.ExtensionMode.Test)return {chat,reviews};
 }
 module.exports={activate,deactivate(){}};

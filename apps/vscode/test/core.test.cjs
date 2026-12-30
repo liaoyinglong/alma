@@ -58,3 +58,33 @@ test('websocket bridge requires both capability and exact origin',async()=>{
   assert.deepEqual(seen,['/ws/threads']);
  }finally{proxy?.close();upstream.close();await fs.rm(dir,{recursive:true,force:true})}
 });
+test('direct host message transport forwards bounded requests; no network authority for Webview',async()=>{
+ const {HostTransport,decodeChunk}=require('../transport.cjs');
+ const seen=[],out=[];const server=http.createServer((r,s)=>{seen.push([r.method,r.url]);s.end('fixture')});
+ let pipe;
+ try{
+  await new Promise((r,j)=>{server.once('error',j);server.listen(0,'127.0.0.1',r)});
+  pipe=new HostTransport(server.address().port,m=>out.push(m));
+  pipe.receive({id:'1',op:'http-start',path:'/api/threads',method:'GET'});pipe.receive({id:'1',op:'http-end'});
+  const start=Date.now();while(!out.some(m=>m.op==='http-done')){if(Date.now()-start>2000)throw Error('transport timeout');await new Promise(r=>setTimeout(r,10))}
+  assert.equal(Buffer.from(out.find(m=>m.op==='http-data').data,'base64').toString(),'fixture');
+  for(const bad of ['http://elsewhere.invalid/api/threads','/api/../settings','/api/terminal/create','/api/providers/key'])pipe.receive({id:'2',op:'http-start',path:bad,method:'POST'});
+  assert.deepEqual(seen,[['GET','/api/threads']]);
+  assert.equal(out.filter(m=>m.id==='2'&&m.op==='http-error').length,4);
+  assert.throws(()=>decodeChunk(Buffer.alloc(300000).toString('base64')));
+ }finally{pipe?.dispose();server.close()}
+});
+test('direct transport opens only chat WS and preserves message boundaries',async()=>{
+ const {HostTransport}=require('../transport.cjs'),crypto=require('node:crypto');
+ const events=[],seen=[];const server=http.createServer();
+ server.on('upgrade',(r,s)=>{seen.push(r.url);const accept=crypto.createHash('sha1').update(r.headers['sec-websocket-key']+'258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64');s.write('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Accept: '+accept+'\r\n\r\n');s.write(Buffer.from([0x81,0x02,0x6f,0x6b]));s.end()});
+ let pipe;try{
+  await new Promise((r,j)=>{server.once('error',j);server.listen(0,'127.0.0.1',r)});
+  pipe=new HostTransport(server.address().port,m=>events.push(m));
+  pipe.receive({id:'1',op:'ws-open',path:'/ws/terminal/1'});
+  pipe.receive({id:'2',op:'ws-open',path:'/ws/threads'});
+  const start=Date.now();while(!events.some(m=>m.id==='2'&&m.op==='ws-end')){if(Date.now()-start>2000)throw Error('WS transport timeout');await new Promise(r=>setTimeout(r,10))}
+  assert.deepEqual(seen,['/ws/threads']);assert(events.some(m=>m.id==='1'&&m.op==='ws-error'));
+  const data=events.filter(m=>m.id==='2'&&m.op==='ws-data').map(m=>Buffer.from(m.data,'base64'));assert.equal(Buffer.concat(data).toString(),'ok');
+ }finally{pipe?.dispose();server.close()}
+});

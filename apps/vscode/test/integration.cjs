@@ -35,12 +35,12 @@ async function run(){
    const {chat,reviews}=await ext.activate();
    const started=Date.now();await vscode.commands.executeCommand('alma.chat.focus');
    let wait;try {
-     await until(()=>!!chat.proxy,'local proxy created',20000);
+     await until(()=>!!chat.transport||!!chat.proxy,'local transport created',20000);
      await pause(3000);
      if(process.env.ALMA_VSCODE_SHOTS)await exec('import',['-window','root',path.join(process.env.ALMA_VSCODE_SHOTS,'vscode-startup.png')]);
      wait=await until(()=>chat.ready,'WASM renderer bridge ready');
    } catch(error) {
-     console.log('Alma startup diagnostic',JSON.stringify({view:!!chat.view,ready:chat.ready,stages:chat.stages,counts:chat.proxy?.stats()}));
+     console.log('Alma startup diagnostic',JSON.stringify({view:!!chat.view,ready:chat.ready,stages:chat.stages,counts:chat.transport?.counts||chat.proxy?.stats()}));
      if(process.env.ALMA_VSCODE_SHOTS)await exec('import',['-window','root',path.join(process.env.ALMA_VSCODE_SHOTS,'vscode-startup-failure.png')]).catch(()=>{});
      throw error;
    }
