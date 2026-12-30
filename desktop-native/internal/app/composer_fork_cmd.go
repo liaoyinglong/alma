@@ -72,6 +72,11 @@ func (a *App) cmpSkillCommand(key, text string) (out string, sel cmpSel, changed
 		end = len(trim)
 	}
 	name := trim[1:end]
+	// The ACP agent might advertise the literal name "skills:foo".
+	// Preserve that command as-is; the Alma picker uses <foo> tokens.
+	if a.cmpCmdOwned(key, name) {
+		return text, sel, false, false
+	}
 	if n, ok := strings.CutPrefix(strings.ToLower(name), "skills:"); ok {
 		name = name[len(name)-len(n):]
 	}
@@ -79,10 +84,10 @@ func (a *App) cmpSkillCommand(key, text string) (out string, sel cmpSel, changed
 		return text, sel, false, false
 	}
 	for _, sk := range a.cmp.skillList {
-		if !sk.Enabled || !strings.EqualFold(sk.Name, name) {
+		if !cmpSkillOffered(sk) || !strings.EqualFold(sk.Name, name) {
 			continue
 		}
-		cur := a.cmpSkills(key)
+		cur := a.cmpRemoveBlockedSkillIDs(a.cmpSkills(key))
 		sel = cmpSel{ids: []string{sk.ID}}
 		if !cur.auto {
 			sel.ids = append([]string{}, cur.ids...)

@@ -13,15 +13,16 @@ import (
 
 // SKSkill is a Skill (src/types/skill.ts). The list omits content.
 type SKSkill struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	License     string `json:"license,omitempty"`
-	Content     string `json:"content"`
-	Path        string `json:"path"`
-	Source      string `json:"source"`
-	Enabled     bool   `json:"enabled"`
-	SortOrder   int    `json:"sortOrder"`
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	Description     string `json:"description"`
+	License         string `json:"license,omitempty"`
+	Content         string `json:"content"`
+	Path            string `json:"path"`
+	Source          string `json:"source"`
+	Enabled         bool   `json:"enabled"`
+	EnabledExplicit bool   `json:"enabledExplicit,omitempty"`
+	SortOrder       int    `json:"sortOrder"`
 	// Agents: a built-in skill copied into the coding agents' skills
 	// folders (Settings → Skills, Discord: royce).
 	Agents bool `json:"agents,omitempty"`

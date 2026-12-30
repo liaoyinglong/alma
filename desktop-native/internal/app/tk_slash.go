@@ -94,7 +94,7 @@ func (a *App) tkSlashItems(items []cmpSlashItem, key, search, lower string) []cm
 			if cmd.Input != nil {
 				hint = cmd.Input.Hint
 			}
-			items = append(items, cmpSlashItem{kind: cmpSlashACP, id: cmd.Name, name: cmd.Name, label: "/" + cmd.Name, desc: strings.Join(strings.Fields(cmd.Description), " "), hint: hint})
+			items = append(items, cmpSlashItem{kind: cmpSlashACP, id: cmd.Name, name: cmd.Name, label: "/" + cmd.Name, source: i18n.T("chat.acpCommandSource", "ACP Agent"), desc: strings.Join(strings.Fields(cmd.Description), " "), hint: hint})
 		}
 	}
 	for _, cmd := range a.tk.plugins {
@@ -108,7 +108,7 @@ func (a *App) tkSlashItems(items []cmpSlashItem, key, search, lower string) []cm
 		if desc == "" {
 			desc = i18n.T("chat.pluginCommand", "Plugin command")
 		}
-		items = append(items, cmpSlashItem{kind: cmpSlashPlugin, id: cmd.ID, name: cmd.Title, label: "/" + cmd.ID, desc: strings.Join(strings.Fields(desc), " ")})
+		items = append(items, cmpSlashItem{kind: cmpSlashPlugin, id: cmd.ID, name: cmd.Title, label: "/" + cmd.ID, source: i18n.T("chat.pluginCommandSource", "Plugin"), desc: strings.Join(strings.Fields(desc), " ")})
 	}
 	return items
 }
@@ -165,13 +165,18 @@ func (a *App) tkSlashLabel(c *ui.Context, p *theme.Palette, it cmpSlashItem) {
 	label := func() {
 		ui.Text(c, it.label).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.Primary).MaxLines(1)
 	}
-	if it.hint == "" {
+	if it.hint == "" && it.source == "" {
 		label()
 		return
 	}
 	ui.Row(c).Gap(6.5).AlignItems(ui.Center).MinWidth(0).Children(func() {
 		label()
-		ui.Text(c, "<"+it.hint+">").FontSize(textXs).LineHeight(lhXs).Italic().TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+		if it.hint != "" {
+			ui.Text(c, "<"+it.hint+">").FontSize(textXs).LineHeight(lhXs).Italic().TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…").Shrink(1).MinWidth(0)
+		}
+		if it.source != "" {
+			ui.Text(c, it.source).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Shrink(0)
+		}
 	})
 }
 

@@ -7,6 +7,8 @@ on:
       - 'scripts/audit-package-profile.py'
       - 'scripts/audit-go-profile.go'
       - 'scripts/stage-profile-resources.mjs'
+      - 'scripts/generate-lite-skill-catalog.mjs'
+      - 'desktop-native/internal/app/lite_skill_catalog_gen.go'
       - 'scripts/build-server-package.ts'
       - 'server-go/internal/liteprofile/**'
       - 'desktop-native/cmd/almapack/**'
@@ -55,6 +57,7 @@ jobs:
           pnpm build:server
           pnpm build:tui
           pnpm build:computer-use-mcp
+          node scripts/generate-lite-skill-catalog.mjs --check
           node --test scripts/profile-resources.test.mjs
       - name: Build and run both packaged servers with temporary data
         if: matrix.product == 'server'

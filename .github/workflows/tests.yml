@@ -221,7 +221,7 @@ jobs:
           ALMA_LITE_UI_SHOTS: ${{ runner.temp }}/lite-shots
         run: |
           mkdir -p "$ALMA_LITE_UI_SHOTS"
-          go test -count=1 ./internal/app -run '^TestLiteCollaboration'
+          go test -count=1 ./internal/app -run '^TestLite(Collaboration|Slash)'
           go test -count=1 ./internal/herdr -run '^TestLiteStoreKeepsDisplayButNotAgentSocket$'
 
       - name: Local project picker, archives and worktree routing

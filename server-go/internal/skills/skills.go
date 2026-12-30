@@ -214,6 +214,11 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request, raw []byte, ove
 	}
 	if hasE {
 		sk.Set("enabled", enabled)
+		name, _ := sk.Val("name").(string)
+		source, _ := sk.Val("source").(string)
+		if liteprofile.SkillOptional(name, source) {
+			sk.Set("enabledExplicit", true)
+		}
 		sk.Set("updatedAt", now)
 		s.loadedAt = time.Time{}
 	}
@@ -428,10 +433,16 @@ func (s *Service) sorted() []*jsonx.Object {
 // ensureLoaded stands in for Node's startup loadSkills() (no workspace):
 // the routes that read the cache without loading find it filled.
 func (s *Service) ensureLoaded(ctx context.Context, db *sql.DB) error {
-	if s.everLoaded {
+	prefix := "full:"
+	if liteprofile.Enabled() {
+		prefix = "lite:"
+	}
+	if s.everLoaded && strings.HasPrefix(s.lastDis, prefix) {
 		return nil
 	}
-	_, err := s.load(ctx, db, wsKey{}, false)
+	// In tests or an embedded host that switches profile, a direct ID lookup
+	// must not reuse the old cached personal/managed catalog.
+	_, err := s.load(ctx, db, s.lastWS, false)
 	return err
 }
 
@@ -475,7 +486,9 @@ func (s *Service) load(ctx context.Context, db *sql.DB, ws wsKey, force bool) ([
 			}
 		}
 	}
-	refreshAgentCopies(bundled, agentDirs(home)) // agentcopy.go (Discord: royce)
+	if !liteprofile.Enabled() {
+		refreshAgentCopies(bundled, agentDirs(home))
+	} // Full behavior
 	personal := scanDir(filepath.Join(home, ".config", "alma", "skills"), "personal")
 	var claudeCode, codex, agents, marketplace []*jsonx.Object
 	if !off["claudeCode"] {
@@ -580,18 +593,34 @@ func (s *Service) load(ctx context.Context, db *sql.DB, ws wsKey, force bool) ([
 			st, ok = newestBundledState(st, ok, statesInOrder, p)
 		}
 		sk := fs.Clone()
+		name, _ := fs.Val("name").(string)
+		source, _ := fs.Val("source").(string)
+		if liteprofile.SkillOptional(name, source) {
+			sk.Set("enabledExplicit", ok)
+		}
 		if ok {
 			sk.Set("enabled", st.enabled)
 			sk.Set("sortOrder", st.sortOrder)
 			sk.Set("updatedAt", st.updatedAt)
 		} else {
-			name, _ := fs.Val("name").(string)
-			source, _ := fs.Val("source").(string)
 			sk.Set("enabled", liteprofile.SkillDefaultEnabled(name, source))
 			sk.Set("sortOrder", float64(i))
 			sk.Set("updatedAt", now)
 		}
 		merged = append(merged, sk)
+	}
+
+	if liteprofile.Enabled() {
+		// Only report existing managed copies in Lite. The upstream
+		// refresh can overwrite or remove files under external agents'
+		// directories, even with the skill turned off. Exporting an
+		// enabled retained skill is still an explicit settings action.
+		dirs := agentDirs(home)
+		for _, sk := range merged {
+			if _, name, ok := agentCopyable(sk); ok {
+				setAgentsFlag(sk, agentCopyOn(name, dirs))
+			}
+		}
 	}
 
 	s.byID = map[string]*jsonx.Object{}

@@ -62,6 +62,7 @@ type cmpSlashItem struct {
 	desc    string
 	content string
 	hint    string // an ACP command's input hint
+	source  string // origin badge, never part of command text
 }
 
 type cmpSlashState struct {
@@ -116,7 +117,7 @@ func (a *App) cmpSlashRefresh(key, text string) *cmpSlashState {
 	builtIn := key != "" // Chat.tsx passes /compact; Main.tsx has no built-ins
 	var skills int
 	for _, sk := range a.cmp.skillList {
-		if sk.Enabled {
+		if cmpSkillOffered(sk) {
 			skills++
 		}
 	}
@@ -180,14 +181,14 @@ func (a *App) cmpSlashRefresh(key, text string) *cmpSlashState {
 	skStart := len(s.items)
 	var skScore []int
 	for _, sk := range a.cmp.skillList {
-		if !sk.Enabled {
+		if !cmpSkillOffered(sk) {
 			continue
 		}
 		sc := ux26SkillScore(sk.Name, sk.Description, search, lower) // ux26_slashq.go
 		if sc < 0 {
 			continue
 		}
-		s.items = append(s.items, cmpSlashItem{kind: cmpSlashSkill, id: sk.ID, name: sk.Name, label: "/skills:" + sk.Name, desc: strings.Join(strings.Fields(sk.Description), " ")})
+		s.items = append(s.items, cmpSlashItem{kind: cmpSlashSkill, id: sk.ID, name: sk.Name, label: "/skills:" + sk.Name, source: cmpSkillSourceLabel(sk), desc: strings.Join(strings.Fields(sk.Description), " ")})
 		skScore = append(skScore, sc)
 	}
 	sort.Stable(cmpSlashByScore{s.items[skStart:], skScore})
@@ -385,6 +386,11 @@ func cmpSlashJoinTail(head, tail string) string {
 
 // cmpSlashPickHead picks it into the text before the caret.
 func (a *App) cmpSlashPickHead(key string, it cmpSlashItem, input string, submit func(string) bool) string {
+	// A picked row may have been disabled while its menu was open.
+	if it.kind == cmpSlashSkill && !a.cmpOfferedSkillID(it.id) {
+		a.cmpSlashS().dismissed = true
+		return input
+	}
 	s := a.cmpSlashS()
 	s.dismissed = true
 	base := strings.TrimSpace(cmpSlashTrigger.ReplaceAllString(input, ""))

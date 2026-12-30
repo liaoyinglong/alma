@@ -818,7 +818,7 @@ func (a *App) cmpSkillsPanel(c *ui.Context, p *theme.Palette, key string, sel cm
 	q := strings.ToLower(strings.TrimSpace(a.cmp.capsQ))
 	var all, shown []api.SKSkill
 	for _, s := range a.cmp.skillList {
-		if !s.Enabled {
+		if !cmpSkillOffered(s) {
 			continue
 		}
 		all = append(all, s)
