@@ -93,6 +93,24 @@ jobs:
       - name: Run native-runtime tests
         run: pnpm test:native
 
+  windows-project-inventory:
+    name: Windows Herdr project inventory fixtures
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop-native/go.mod
+          cache-dependency-path: desktop-native/go.sum
+      # A real local named pipe and AF_UNIX App socket created inside the
+      # test process. No Herdr installation, agent, credentials or network.
+      - name: Test native Windows local import
+        working-directory: desktop-native
+        run: go test -count=1 -timeout 2m -v ./internal/projectinventory
+
   server-go:
     # The Go server: everything compiles for the three systems, and the
     # packages that own the data (store, schema, chats, bots, memories) and
@@ -205,6 +223,12 @@ jobs:
           mkdir -p "$ALMA_LITE_UI_SHOTS"
           go test -count=1 ./internal/app -run '^TestLiteCollaboration'
           go test -count=1 ./internal/herdr -run '^TestLiteStoreKeepsDisplayButNotAgentSocket$'
+
+      - name: Local project picker, archives and worktree routing
+        working-directory: desktop-native
+        run: |
+          go test -count=1 ./internal/projectinventory
+          go test -count=1 ./internal/app -run 'Test(ProjectDiscovery|ProjectWorktreeNativeTree|ProjectPickerAndArchiveNative|SidebarGroupsWorktreeThreadsWithProject)'
 
       - uses: actions/upload-artifact@v4
         with:

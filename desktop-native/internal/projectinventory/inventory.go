@@ -100,17 +100,38 @@ func Scan(ctx context.Context, existing, herdr []Folder) Snapshot {
 	}
 	return s
 }
-func list(ctx context.Context, path string) []Checkout {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+func checkoutRoot(ctx context.Context, path, home string) string {
+	if _, err := os.Stat(filepath.Join(path, ".git")); err == nil {
+		return path
+	}
+	ctx, cancel := context.WithTimeout(ctx, 800*time.Millisecond)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", "-C", path, "worktree", "list", "--porcelain", "-z")
-	// The desktop can be launched from a Git hook. Do not accidentally inspect
-	// that hook's repository instead of the user's selected directory.
+	cmd := localGit(ctx, path, "rev-parse", "--show-toplevel")
+	var out limitBuffer
+	cmd.Stdout = &out
+	if cmd.Run() == nil {
+		top := strings.TrimSpace(out.buf.String())
+		if usefulFolder(top, home) {
+			return top
+		}
+	}
+	return path
+}
+
+func localGit(ctx context.Context, path string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", path}, args...)...)
 	for _, v := range os.Environ() {
 		if !strings.HasPrefix(strings.ToUpper(v), "GIT_") {
 			cmd.Env = append(cmd.Env, v)
 		}
 	}
+	return cmd
+}
+
+func list(ctx context.Context, path string) []Checkout {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	cmd := localGit(ctx, path, "worktree", "list", "--porcelain", "-z")
 	var out limitBuffer
 	cmd.Stdout = &out
 	if err := cmd.Run(); err != nil {
