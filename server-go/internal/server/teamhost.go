@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/teamhost"
 )
@@ -17,7 +18,7 @@ func teamChildEnv(env []string, r *router.Registry, port int) []string {
 			out = append(out, kv)
 		}
 	}
-	if r.Enabled(teamhost.Group) {
+	if !liteprofile.Enabled() && r.Enabled(teamhost.Group) {
 		out = append(out, "ALMA_GO_TEAM_HOST_URL=http://127.0.0.1:"+strconv.Itoa(port))
 	}
 	return out

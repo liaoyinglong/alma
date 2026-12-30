@@ -1040,6 +1040,13 @@ func (a *App) updRestoreAlma(snap *updRestoreSnapshot) {
 	route := snap.Route
 	switch {
 	case route == "/team":
+		// An old full-profile Team snapshot is not a reason to wait for a
+		// connection or to restore membership/channel state in Lite.
+		if !liteSectionAvailable("team") {
+			a.updRestoreWithApply(func() { target.cvEnter("") })
+			a.updRestoreFinish("home")
+			return
+		}
 		if !target.connected {
 			return
 		}

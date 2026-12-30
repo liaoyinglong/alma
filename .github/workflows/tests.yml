@@ -130,6 +130,10 @@ jobs:
           ./internal/turnprompt ./internal/liteprofile ./internal/toolapproval
           ./internal/acphost ./internal/acpsession ./ai/acp
 
+      - name: Lite collaboration and retained mobile Relay registration (isolated)
+        working-directory: server-go
+        run: go test -count=1 ./internal/server -run '^TestLiteCollaboration|^TestNodeServiceReason$'
+
       # The runner has Chrome, and Ubuntu's own rules about its sandbox.
       - name: The server's browser, on a real Chrome
         working-directory: server-go
@@ -160,6 +164,19 @@ jobs:
         run: |
           go test -count=1 ./internal/ledger
           go test -count=1 ./internal/app -run 'TestMp|TestSentMessageFloatsInOnce|TestArrivedMessageFloatsInOnce|TestEntryMotionIsEarnedNotDrawn|TestSendKey'
+
+      - name: Full and Lite Settings navigation (synthetic local profile)
+        working-directory: desktop-native
+        env:
+          ALMA_LITE_UI_SHOTS: ${{ runner.temp }}/lite-shots
+        run: |
+          mkdir -p "$ALMA_LITE_UI_SHOTS"
+          go test -count=1 ./internal/app -run '^TestLiteCollaboration(Settings|LegacyRestore)$'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lite-team-people-settings
+          path: ${{ runner.temp }}/lite-shots/*.png
 
   android-chat-fences:
     # The Android chat list's row identity (postmortem/364): rows keyed by

@@ -370,6 +370,9 @@ func (a *App) sbFrame() {
 // sbFetchTeam reads whether this app hosts a running team (the Share
 // with team item shows only then).
 func (a *App) sbFetchTeam() {
+	if !liteSectionAvailable("team") {
+		return
+	}
 	c := a.client
 	if c == nil {
 		return

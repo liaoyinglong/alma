@@ -680,6 +680,9 @@ func (a *App) paletteGroupsBuild(retro bool) []palGroup {
 		}
 		for i := range paletteDeep {
 			it := &paletteDeep[i]
+			if !liteSectionAvailable(it.tab) {
+				continue
+			}
 			if at := deepAnchor(*it); at != "" && named[at] {
 				continue
 			}
@@ -690,6 +693,9 @@ func (a *App) paletteGroupsBuild(retro bool) []palGroup {
 		}
 		for i := range paletteNav {
 			it := &paletteNav[i]
+			if !liteSectionAvailable(it.id) {
+				continue
+			}
 			v := "settings:" + it.id
 			if sc := palHit(v, it.tr, it.kw, search); sc >= 0 {
 				rows = append(rows, palRow{value: v, kind: palNav, nav: it})

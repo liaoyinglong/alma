@@ -23,6 +23,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/cronops"
 	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"github.com/yetone/alma/server-go/internal/msgtree"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/personal"
@@ -473,23 +474,25 @@ func (s *Server) listBotGroupTargets(ctx context.Context) []bots.GroupTargetView
 		return out
 	}
 	// 1. Alma Team channels.
-	if rows, err := db.QueryContext(ctx, `
+	if !liteprofile.Enabled() {
+		if rows, err := db.QueryContext(ctx, `
 		SELECT c.thread_id, COALESCE(t.title, c.thread_id)
 		FROM team_channels c
 		LEFT JOIN chat_threads t ON t.id = c.thread_id
 		ORDER BY c.created_at DESC LIMIT 100`); err == nil {
-		for rows.Next() {
-			var tid, title string
-			if rows.Scan(&tid, &title) == nil && tid != "" {
-				out = append(out, bots.GroupTargetView{
-					TargetKind: "team_channel",
-					Platform:   "team",
-					TargetID:   tid,
-					TargetName: title,
-				})
+			for rows.Next() {
+				var tid, title string
+				if rows.Scan(&tid, &title) == nil && tid != "" {
+					out = append(out, bots.GroupTargetView{
+						TargetKind: "team_channel",
+						Platform:   "team",
+						TargetID:   tid,
+						TargetName: title,
+					})
+				}
 			}
+			rows.Close()
 		}
-		rows.Close()
 	}
 	// 2. External channel group mappings (Telegram / Discord / Feishu / Lark / Weixin).
 	if rows, err := db.QueryContext(ctx, `
