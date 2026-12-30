@@ -190,7 +190,7 @@ copy(path.dirname(webDist), path.join(resources, 'web'));
 const goServer = path.join(stage, 'go', 'alma-server');
 fs.mkdirSync(path.dirname(goServer), { recursive: true });
 const goLdflags = version && !/[\s'"]/.test(version) ? `-s -w -X main.buildVersion=${version}` : '-s -w';
-execFileSync('go', ['build', '-trimpath', `-ldflags=${goLdflags}`, '-o', goServer, './cmd/alma-server'], {
+execFileSync('go', ['build', ...(profile === 'lite' ? ['-tags=alma_lite'] : []), '-trimpath', `-ldflags=${goLdflags}`, '-o', goServer, './cmd/alma-server'], {
     cwd: path.join(root, 'server-go'),
     env: { ...process.env, CGO_ENABLED: '0', GOOS: 'linux', GOARCH: arch === 'x64' ? 'amd64' : 'arm64' },
     stdio: 'inherit',
