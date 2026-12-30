@@ -115,10 +115,12 @@ func TestLiteCollaborationRunningArchiveAndFilters(t *testing.T) {
 	a.threads = []api.Thread{
 		{ID: "active", WorkspaceID: &ws, Metadata: []byte(`{"gtdStatus":"archived"}`)},
 		{ID: "idle", WorkspaceID: &ws, Metadata: []byte(`{"gtdStatus":"archived"}`)},
+		{ID: "unread-in-archived-project", WorkspaceID: &ws},
 		{ID: "active", WorkspaceID: &ws}, // defensive dedupe of repeated records
 		{ID: "background", Title: "⏰ Cron: Not a sidebar chat"},
 	}
 	a.unread["idle"] = true
+	a.unread["unread-in-archived-project"] = true
 	a.handleEvent(ev("generating_snapshot", map[string]any{"ids": []string{"active", "background"}}))
 	rows := a.sbStatusRows()
 	if len(rows) != 1 || rows[0].t.ID != "active" || rows[0].kind != sbStRunning {

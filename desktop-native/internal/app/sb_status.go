@@ -154,6 +154,9 @@ func (a *App) sbStatusRows() []sbStatusRow {
 			if kind < 0 || hiddenFromThreadList(t) {
 				continue
 			}
+			if kind == sbStUnread && t.WorkspaceID != nil && (a.projectHidden(*t.WorkspaceID) || sbWsArchived(a.sbWorkspace(*t.WorkspaceID))) {
+				continue // archive only exempts genuinely active or waiting chats
+			}
 			seen[t.ID] = true
 			row := sbStatusRow{t: t, kind: kind}
 			switch kind {
