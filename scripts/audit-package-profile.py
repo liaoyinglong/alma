@@ -36,7 +36,20 @@ def main():
     for key in ['full', 'lite', 'out']: ap.add_argument(key, type=pathlib.Path)
     ap.add_argument('--resources-only', action='store_true')
     a=ap.parse_args(); a.out.mkdir(parents=True,exist_ok=True)
-    excluded=set(json.loads((pathlib.Path(__file__).resolve().parents[1]/'server-go/internal/liteprofile/excluded-skills.json').read_text()))
+    repo=pathlib.Path(__file__).resolve().parents[1]
+    policy=repo/'server-go/internal/liteprofile'
+    source=repo/'electron/skills/bundled'
+    excluded_list=json.loads((policy/'excluded-skills.json').read_text())
+    optional_list=json.loads((policy/'optional-skills.json').read_text())
+    excluded,optional=set(excluded_list),set(optional_list)
+    core={'alma-guide','programmatic-tools','references','system-info','todo','web-fetch','web-search'}
+    retained=core | optional
+    all_names={p.name for p in source.iterdir() if p.is_dir()}
+    # Every upstream skill must belong to exactly one class. New/unclassified
+    # skills or stale/duplicated rules fail the audit rather than silently ship.
+    if len(excluded)!=len(excluded_list) or len(optional)!=len(optional_list) or core&optional or retained&excluded or all_names!=retained|excluded:
+        raise SystemExit('Invalid skill policy: missing='+str(sorted(all_names-(retained|excluded)))+' stale='+str(sorted((retained|excluded)-all_names))+' overlap='+str(sorted((core&optional)|(retained&excluded))))
+    source_files=inventory(source)
     summaries, manifests = {}, {}
     for profile,root in [('full',a.full),('lite',a.lite)]:
         root=root.resolve()
@@ -57,12 +70,18 @@ def main():
                     if (server/p).is_file()!=full: raise SystemExit('Wrong desktop speech runtime: '+p)
             for p in required:
                 if not p.is_file() or not p.stat().st_size: raise SystemExit('Not a complete Linux artifact: '+str(p))
-        skillnames={p.name for p in (resources/'bundled-skills').iterdir() if p.is_dir()}
-        for name in ['references','web-fetch','web-search','thread-management']:
-            if name not in skillnames: raise SystemExit('Required skill lost: '+name)
+        skillroot=resources/'bundled-skills'
+        skillnames={p.name for p in skillroot.iterdir() if p.is_dir()}
         full=profile=='full'
-        for name in excluded:
-            if (name in skillnames)!=full: raise SystemExit('Unexpected skill: '+name)
+        expected=all_names if full else retained
+        if skillnames!=expected:
+            raise SystemExit('Wrong '+profile+' skill inventory: missing='+str(sorted(expected-skillnames))+' unexpected='+str(sorted(skillnames-expected)))
+        # Compare every retained file, not just directory names. The build
+        # resource copier preserves bytes; absence or modification fails.
+        expected_skill_files={p:v for p,v in source_files.items() if p.split('/')[0] in expected}
+        actual_skill_files=inventory(skillroot)
+        if actual_skill_files!=expected_skill_files:
+            raise SystemExit('Wrong '+profile+' skill payload: missing='+str(sorted(expected_skill_files.keys()-actual_skill_files.keys()))+' unexpected='+str(sorted(actual_skill_files.keys()-expected_skill_files.keys()))+' changed='+str(sorted(k for k in actual_skill_files.keys()&expected_skill_files.keys() if actual_skill_files[k]!=expected_skill_files[k])))
         for p in ['tts/main.py','chrome-extension/manifest.json']:
             if (resources/p).exists()!=full: raise SystemExit('Unexpected resource: '+p)
         if not a.resources_only and a.product=='desktop' and (resources/'cli/alma-computer-use-mcp.mjs').is_file()!=full:
@@ -76,7 +95,7 @@ def main():
                      and '/' not in k and k.lower().endswith(('.tar.gz','.tar.xz','.tgz','.zip','.deb','.rpm','.appimage','.blockmap'))}
         payload={k:v for k,v in manifest.items() if k not in downloads}
         summaries[profile]={'files':len(payload),'file_bytes':sum(x.get('bytes',0) for x in payload.values()),
-              'tar_gz_bytes':archive(root,a.out/(profile+'.tar.gz'),downloads),'skills':len(skillnames),
+              'tar_gz_bytes':archive(root,a.out/(profile+'.tar.gz'),downloads),'skills':len(skillnames),'skill_names':sorted(skillnames),
               'separate_distributables':downloads}
     full,lite=manifests['full'],manifests['lite']
     removed=sorted(full.keys()-lite.keys()); added=sorted(lite.keys()-full.keys())
