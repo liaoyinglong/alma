@@ -2,6 +2,8 @@
 package liteprofile
 
 import (
+	_ "embed"
+	"encoding/json"
 	"os"
 	"strings"
 )
@@ -9,13 +11,20 @@ import (
 // Enabled is on by default. ALMA_LITE=0 restores upstream behavior for comparison.
 func Enabled() bool { return os.Getenv("ALMA_LITE") != "0" }
 
-var excluded = map[string]bool{
-	"browser": true, "computer-use": true, "google-drive": true, "image-gen": true, "notebook": true, "plan-mode": true, "relay-setup": true, "skill-hub": true, "skill-search": true,
-	"board": true, "bots": true, "discord": true, "herdr": true, "legion": true,
-	"memory-management": true, "personal-agent": true, "self-management": true,
-	"self-reflection": true, "selfie": true, "team": true, "telegram": true,
-	"travel": true, "voice": true,
-}
+//go:embed excluded-skills.json
+var excludedJSON []byte
+
+var excluded = func() map[string]bool {
+	var names []string
+	if err := json.Unmarshal(excludedJSON, &names); err != nil {
+		panic(err)
+	}
+	set := make(map[string]bool, len(names))
+	for _, name := range names {
+		set[name] = true
+	}
+	return set
+}()
 
 // BundledSkillAllowed does not withhold user/project-defined skills with the same name.
 func BundledSkillAllowed(name, source string) bool {

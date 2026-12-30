@@ -1,0 +1,74 @@
+"""Compare locally produced Full/Lite distribution trees or staged profile resources.
+Usage: python3 scripts/audit-package-profile.py PRODUCT FULL_DIR LITE_DIR REPORT_DIR [--resources-only]
+For complete distributions roots must be the unpacked product directories, not their resources/.
+Only paths, sizes and digests are recorded. No uploads or network I/O.
+"""
+import argparse, gzip, hashlib, json, os, pathlib, tarfile
+
+def inventory(root):
+    items = {}
+    for base, dirs, files in os.walk(root):
+        for name in sorted(files + [d for d in dirs if (pathlib.Path(base) / d).is_symlink()]):
+            p = pathlib.Path(base) / name
+            rel = p.relative_to(root).as_posix()
+            if p.is_symlink():
+                items[rel] = {'link': os.readlink(p)}
+            elif p.is_file():
+                with p.open('rb') as f: sha = hashlib.file_digest(f, 'sha256').hexdigest()
+                items[rel] = {'bytes': p.stat().st_size, 'sha256': sha}
+    return dict(sorted(items.items()))
+
+def archive(root, out):
+    # Same tar layout and gzip settings for both builds. This measures packaged
+    # content without CI filesystem times or differently named top directories.
+    def normalize(info):
+        info.uid = info.gid = info.mtime = 0
+        info.uname = info.gname = ''
+        return info
+    with out.open('wb') as raw, gzip.GzipFile(filename='', fileobj=raw, mode='wb', mtime=0, compresslevel=6) as gz, tarfile.open(fileobj=gz, mode='w|') as t:
+        t.add(root, arcname='.', filter=normalize)
+    return out.stat().st_size
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument('product', choices=['server','desktop'])
+    for key in ['full', 'lite', 'out']: ap.add_argument(key, type=pathlib.Path)
+    ap.add_argument('--resources-only', action='store_true')
+    a=ap.parse_args(); a.out.mkdir(parents=True,exist_ok=True)
+    excluded=set(json.loads((pathlib.Path(__file__).resolve().parents[1]/'server-go/internal/liteprofile/excluded-skills.json').read_text()))
+    summaries, manifests = {}, {}
+    for profile,root in [('full',a.full),('lite',a.lite)]:
+        root=root.resolve()
+        if not root.is_dir() or a.out.resolve().is_relative_to(root): raise SystemExit('Invalid stage or output inside stage')
+        manifest=inventory(root)
+        markers=[p for p in manifest if p.split('/')[-1] == 'ALMA_BUILD_PROFILE']
+        if len(markers)!=1 or (root/markers[0]).read_text().strip()!=profile: raise SystemExit('Missing/incorrect build marker: '+str(markers))
+        resources=(root/markers[0]).parent
+        if not a.resources_only:
+            server=resources.parent
+            required=[server/'lib/server.mjs',server/'lib/jpegEncoder.worker.js',server/'lib/presentationRenderer.worker.js',server/'go/alma-server',resources/'web/index.html']
+            required += [root/'bin/alma-server' if a.product=='server' else root/'alma']
+            for p in required:
+                if not p.is_file() or not p.stat().st_size: raise SystemExit('Not a complete Linux artifact: '+str(p))
+        skillnames={p.name for p in (resources/'bundled-skills').iterdir() if p.is_dir()}
+        for name in ['references','web-fetch','web-search','send-file','artifact-sidebar','thread-management']:
+            if name not in skillnames: raise SystemExit('Required skill lost: '+name)
+        full=profile=='full'
+        for name in excluded:
+            if (name in skillnames)!=full: raise SystemExit('Unexpected skill: '+name)
+        for p in ['tts/main.py','chrome-extension/manifest.json']:
+            if (resources/p).exists()!=full: raise SystemExit('Unexpected resource: '+p)
+        if not a.resources_only and a.product=='desktop' and (resources/'cli/alma-computer-use-mcp.mjs').is_file()!=full:
+            raise SystemExit('Wrong desktop managed MCP resource')
+        if not (resources/'cli/alma').is_file(): raise SystemExit('Missing shared CLI')
+        manifests[profile]=manifest
+        (a.out/(profile+'-manifest.json')).write_text(json.dumps(manifest,indent=2)+'\n')
+        summaries[profile]={'files':len(manifest),'file_bytes':sum(x.get('bytes',0) for x in manifest.values()),
+              'tar_gz_bytes':archive(root,a.out/(profile+'.tar.gz')),'skills':len(skillnames)}
+    full,lite=manifests['full'],manifests['lite']
+    removed=sorted(full.keys()-lite.keys()); added=sorted(lite.keys()-full.keys())
+    changed=sorted(k for k in full.keys()&lite.keys() if full[k]!=lite[k])
+    result={'scope':'profile resources only' if a.resources_only else 'complete Linux distribution','product':a.product, 'profiles':summaries,'removed':removed,'added':added,'changed':changed}
+    (a.out/'comparison.json').write_text(json.dumps(result,indent=2)+'\n')
+    print(json.dumps({k:v for k,v in result.items() if k not in ('removed','added','changed')},indent=2))
+if __name__=='__main__': main()

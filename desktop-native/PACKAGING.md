@@ -711,3 +711,11 @@ and its helpers copied verbatim. Logs are in `z1-out/e2e/`.
   against a signed app), and a real `-publish` upload to updates.alma.now.
 - x64 mac builds are cross built and arch-checked on an arm64 Mac; mac1 has
   no Rosetta, so none has been run.
+
+### Alma Lite physical resources (fork)
+
+Use `ALMA_BUILD_PROFILE=lite pnpm package:server` or `go run ./cmd/almapack -profile lite` from this module for native desktop. This is a **build-time** filter, distinct from `ALMA_LITE` at runtime. The default packaging profile remains `full` so existing upstream-style build jobs are not silently changed. Lite server archives add `-lite`; native Lite defaults to `build/package-lite/`. Compare artifacts made from the same commit and target; never publish these builds to the upstream feed.
+
+In both Lite products, 23 excluded built-in skill directories, the Chrome extension, and TTS resource tree are not copied. Desktop Lite also omits Alma's managed Computer Use MCP JavaScript launcher; the macOS Screen/Appshots helper is shared and is **not** removed. This phase does not remove all backing code, voice dependencies or database schemas. No installed user skills, paired devices or history are read or changed. `ALMA_LITE=0` cannot restore files missing from a Lite artifact. Use a separate **Full build** with `ALMA_LITE=0` for upstream comparison.
+
+For a local Linux comparison, build the two variants in separate clean output directories, using matching runtime profiles and an isolated data directory. Then run `python3 scripts/audit-package-profile.py server FULL_SERVER_ROOT LITE_SERVER_ROOT REPORT` (or `desktop` and the two roots containing the native `alma` executables). Reports include every packaged path, size and digest, normalized tar.gz sizes and changes. `--resources-only` explicitly means not an app-size result. Neither path publishes packages or needs a production account. Use `-skip-feed -self-test` for a local-only native test.

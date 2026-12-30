@@ -1,4 +1,5 @@
 import type { RequestHandler } from 'express';
+import excludedSkills from '../server-go/internal/liteprofile/excluded-skills.json';
 import { hostname } from 'node:os';
 
 /** Lite is the default on this fork. ALMA_LITE=0 restores upstream behavior for comparison. */
@@ -7,31 +8,7 @@ export function liteEnabled(): boolean {
 }
 
 /** Built-in product skills intentionally absent from automatic Lite discovery. User/project skills remain untouched. */
-const excluded = new Set([
-    'board',
-    'browser',
-    'computer-use',
-    'google-drive',
-    'image-gen',
-    'notebook',
-    'plan-mode',
-    'relay-setup',
-    'skill-hub',
-    'skill-search',
-    'bots',
-    'discord',
-    'herdr',
-    'legion',
-    'memory-management',
-    'personal-agent',
-    'self-management',
-    'self-reflection',
-    'selfie',
-    'team',
-    'telegram',
-    'travel',
-    'voice',
-]);
+const excluded = new Set(excludedSkills);
 
 export function liteBundledSkillAllowed(name: string, source: string): boolean {
     return !liteEnabled() || source !== 'bundled' || !excluded.has(name.trim().toLowerCase());
