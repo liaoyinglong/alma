@@ -2,6 +2,8 @@
 (() => {
  const host=acquireVsCodeApi(),config=window.almaConfig,base='https://alma.invalid/session/direct';
  const pending=new Map(),sockets=new Map(),CHUNK=256*1024;
+ const theme=()=>document.documentElement.setAttribute('data-mygo-theme',document.body.classList.contains('vscode-dark')||document.body.classList.contains('vscode-high-contrast')?'dark':'light');
+ theme();new MutationObserver(theme).observe(document.body,{attributes:true,attributeFilter:['class']});
  let serial=0;const id=()=>String(++serial);
  const emit=m=>host.postMessage(m);
  const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));

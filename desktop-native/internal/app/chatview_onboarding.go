@@ -89,6 +89,9 @@ const cvSpaceRepeat = 60 * time.Millisecond
 // cvShowOnboarding is the Space×7 replay (and the first launch): the
 // overlay from its audio check, the main window hidden behind it.
 func (a *App) cvShowOnboarding() {
+	if vscodeEmbedded {
+		return
+	}
 	st := a.cvApp()
 	st.onb.stopMedia()
 	st.onb = cvOnboarding{visible: true, decided: true}
@@ -104,6 +107,9 @@ func (a *App) cvShowOnboarding() {
 // cinematic plays unless onboarding.dismissed or the local
 // hasLaunchedBefore mirror says this isn't the first launch.
 func (a *App) cvOnboardingGate() {
+	if vscodeEmbedded {
+		return
+	}
 	st := a.cvApp()
 	if st.onb.decided || a.settingsTree == nil {
 		return
@@ -636,6 +642,19 @@ func (a *App) cvOnbMain(c *ui.Context, o *cvOnboarding) {
 // runs the update checks, the first-launch gate, the Space×7 replay and
 // the Christmas music.
 func (a *App) cvAppOverlays(c *ui.Context, p *theme.Palette) {
+	// The embedded chat is a client of an existing Alma, not a new desktop.
+	// Do not play the first-launch cinematic, seasonal sound or show updater
+	// windows; do not mutate the desktop's onboarding or music preferences.
+	if vscodeEmbedded {
+		st := a.cvApp()
+		if !st.onb.decided || st.onb.visible {
+			st.onb.stopMedia()
+			st.onb = cvOnboarding{decided: true}
+			st.mainShown = true
+			*a.cgReveal() = cgRevealState{}
+		}
+		return
+	}
 	if a.rc.parent != nil { // updates, onboarding: this computer's (rc_host.go)
 		// This computer's launch gate, while another computer's chat
 		// shows from launch: its own window reveals at once when the

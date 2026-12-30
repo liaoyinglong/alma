@@ -33,14 +33,17 @@ async function run(){
    await vscode.workspace.getConfiguration('alma').update('port',server.address().port,vscode.ConfigurationTarget.Global);
    const ext=vscode.extensions.getExtension('alma-local.alma-lite');
    const {chat,reviews}=await ext.activate();
+   await vscode.workspace.getConfiguration('diffEditor').update('renderSideBySide',true,vscode.ConfigurationTarget.Global);
+   await vscode.workspace.getConfiguration('diffEditor').update('useInlineViewWhenSpaceIsLimited',false,vscode.ConfigurationTarget.Global);
+   await vscode.commands.executeCommand('workbench.action.closeAuxiliaryBar').then(()=>{},()=>{});
    const started=Date.now();console.log('Alma phase: focus view');await vscode.commands.executeCommand('alma.chat.focus');console.log('Alma phase: view focused');
    let wait;try {
-     await until(()=>!!chat.transport||!!chat.proxy,'local transport created',20000);
+     await until(()=>!!chat.transport,'local transport created',20000);
      await pause(3000);
      if(process.env.ALMA_VSCODE_SHOTS)await exec('import',['-window','root',path.join(process.env.ALMA_VSCODE_SHOTS,'vscode-startup.png')]);
      wait=await until(()=>chat.ready,'WASM renderer bridge ready');
    } catch(error) {
-     console.log('Alma startup diagnostic',JSON.stringify({view:!!chat.view,ready:chat.ready,stages:chat.stages,counts:chat.transport?.counts||chat.proxy?.stats()}));
+     console.log('Alma startup diagnostic',JSON.stringify({view:!!chat.view,ready:chat.ready,stages:chat.stages,counts:chat.transport?.counts}));
      if(process.env.ALMA_VSCODE_SHOTS)await exec('import',['-window','root',path.join(process.env.ALMA_VSCODE_SHOTS,'vscode-startup-failure.png')]).catch(()=>{});
      throw error;
    }
@@ -57,6 +60,7 @@ async function run(){
    async function shot(name){if(dir){await pause(900);await exec('import',['-window','root',path.join(dir,name+'.png')])}}
    await shot('vscode-before');
    reviews.items.push({id:'fixture-comment',threadId:thread.id,path:'src/App.tsx',line:2,endLine:2,side:'current',code:'const count = 1;',comment:'Reuse the existing shared type.'});reviews.save();
+   await vscode.commands.executeCommand('alma.review.focus');
    console.log('Alma phase: review insert');await vscode.commands.executeCommand('alma.review.insertAll');
    await shot('vscode-review-inserted');
    assert.equal(requests.filter(r=>r[0]==='WS'&&r[1].includes('generate_response')).length,0,'review must not send');
@@ -67,8 +71,16 @@ async function run(){
    assert(vscode.window.visibleTextEditors.some(e=>e.document.uri.scheme==='alma-before'&&e.document.getText().includes('count = 1')));
    await shot('vscode-recorded-tool-diff');
    const old=vscode.window.visibleTextEditors.find(e=>e.document.uri.scheme==='alma-before'&&e.document.getText().includes('count = 0'));
-   await vscode.window.showTextDocument(old.document,{viewColumn:old.viewColumn,preserveFocus:false});
+   const original=old.document.uri;
+   console.log('Alma phase: historical diff rendered; reveal old side');
+   await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+   const beforeDoc=await vscode.workspace.openTextDocument(original);
+   const beforeEditor=await vscode.window.showTextDocument(beforeDoc,{viewColumn:vscode.ViewColumn.One,preserveFocus:false});
+   beforeEditor.selection=new vscode.Selection(0,0,0,beforeDoc.lineAt(0).text.length);
+   assert.equal(vscode.window.activeTextEditor.document.getText().trim(),'const count = 0;');
+   console.log('Alma phase: historical before selection');
    await vscode.commands.executeCommand('alma.addSelection');
+   await shot('vscode-before-selection-in-draft');
    assert.equal(requests.filter(r=>r[0]==='WS'&&r[1].includes('generate_response')).length,0,'before selection must not send');
  }finally{for(const ws of wss.clients)ws.terminate();wss.close();server.close()}
 }

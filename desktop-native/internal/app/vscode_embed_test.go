@@ -17,6 +17,10 @@ func TestVSCodeEmbeddedDraft(t *testing.T) {
 	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "prefs.json"))
 	a := New()
 	a.threadsReady = true
+	a.settingsTree = map[string]any{}
+	oldAuto := cvOnboardingAuto
+	cvOnboardingAuto = func() bool { return true }
+	defer func() { cvOnboardingAuto = oldAuto }()
 	a.current = "test-thread"
 	a.defaultModel = "test:model"
 	a.threads = []api.Thread{{ID: a.current, Title: "Review checkout", Model: "test:model"}}
@@ -69,6 +73,9 @@ func TestVSCodeEmbeddedDraft(t *testing.T) {
 				t.Fatal(e)
 			}
 		}
+	}
+	if a.cvApp().onb.visible || tt.HasText("Ready to Experience?") {
+		t.Fatal("desktop onboarding covered embedded chat")
 	}
 	save("draft-before")
 	if !take(a.current, "Please review src/App.tsx:42\nUse the canonical type.") {
