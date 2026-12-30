@@ -2243,16 +2243,18 @@ func New(cfg Config) *Server {
 	(&support.Service{Rearview: rv, DB: s.DB, // B75
 		Models: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}},
 		Chain:  rvChain}).Register(r)
-	s.Activity = &activity.Service{DB: s.DB, State: s.activityState, IdleConfig: s.activityConfigIdle, // B34, B87a, B87b; G19b, G22: idle answers
-		Control: s.activityControl, OpenURL: activity.OpenExternal, // G23: idle update-config and stop
-		Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}},
-		Model: activity.Model{
-			Tool:       &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}},
-			MemoryPush: s.activityMemoryPush, // G322
-		}}
-	s.Activity.Analyzer = s.recorderAnalyzer     // G24: sessions/retry-failed
-	s.Activity.SemanticGo = s.activitySemanticGo // G266: search/semantic
-	s.Activity.Register(r)
+	if !liteprofile.Enabled() {
+		s.Activity = &activity.Service{DB: s.DB, State: s.activityState, IdleConfig: s.activityConfigIdle, // B34, B87a, B87b; G19b, G22: idle answers
+			Control: s.activityControl, OpenURL: activity.OpenExternal, // G23: idle update-config and stop
+			Gen: &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}},
+			Model: activity.Model{
+				Tool:       &toolgen.Service{DB: s.DB, Net: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy}},
+				MemoryPush: s.activityMemoryPush, // G322
+			}}
+		s.Activity.Analyzer = s.recorderAnalyzer     // G24: sessions/retry-failed
+		s.Activity.SemanticGo = s.activitySemanticGo // G266: search/semantic
+		s.Activity.Register(r)
+	}
 	// B86b: the personal agent; Node's GoPersonalAgent starts it (op start).
 	personalHost := &personal.NodeHost{Call: s.Bridge.Personal, DB: s.DB,
 		GenSmallText: func(ctx context.Context, system, prompt, model string) (string, bool, bool) {
@@ -2567,7 +2569,9 @@ func New(cfg Config) *Server {
 			log.Printf("[Memory] Telling the clients: %v", err)
 		}
 	}
-	s.memories.Register(r)
+	if !liteprofile.Enabled() {
+		s.memories.Register(r)
+	}
 	if s.afterTurn != nil { // G5c-3: a Go turn's memory extraction
 		s.afterTurn.Memory = func(ctx context.Context, threadID string, at *nodebridge.TurnAfterTurn) (*jsonx.Object, error) {
 			return s.memories.AfterTurn(ctx, memories.TurnMemory{
@@ -3285,7 +3289,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	// Do not wake the Node fallback, start a socket, or serve a cached
 	// full-profile response for an unavailable local product.
-	if liteprofile.CollaborationPath(r.URL.Path) || liteprofile.VoicePath(r.URL.Path) || liteprofile.ChannelPath(r.URL.Path) || liteprofile.PersonalPath(r.URL.Path) || liteprofile.HerdrPath(r.URL.Path) || (liteprofile.Enabled() && (r.URL.Path == pluginchannels.Path || r.URL.Path == personal.NodeBridgePath)) {
+	if liteprofile.CollaborationPath(r.URL.Path) || liteprofile.VoicePath(r.URL.Path) || liteprofile.ChannelPath(r.URL.Path) || liteprofile.PersonalPath(r.URL.Path) || liteprofile.HerdrPath(r.URL.Path) || liteprofile.MemoryActivityPath(r.URL.Path) || (liteprofile.Enabled() && (r.URL.Path == pluginchannels.Path || r.URL.Path == personal.NodeBridgePath)) {
 		http.NotFound(w, r)
 		return
 	}

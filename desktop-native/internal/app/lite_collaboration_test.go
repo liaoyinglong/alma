@@ -18,7 +18,7 @@ func TestLiteCollaborationSettings(t *testing.T) {
 			h.clickNav(t, "More")
 			h.frames(6)
 			want := mode == "0"
-			for _, name := range []string{"People", "Team", "Voice", "Channels", "Personal agent", "Bots & rooms"} {
+			for _, name := range []string{"People", "Team", "Voice", "Channels", "Personal agent", "Bots & rooms", "Memory", "Activity recorder"} {
 				if got := h.navHas(name); got != want {
 					t.Errorf("navigation %s=%v want %v", name, got, want)
 				}
@@ -28,7 +28,7 @@ func TestLiteCollaborationSettings(t *testing.T) {
 					t.Errorf("missing core section: %s", name)
 				}
 			}
-			for _, tab := range []string{"people", "team", "whisper", "channels", "personal", "bots"} {
+			for _, tab := range []string{"people", "team", "whisper", "channels", "personal", "bots", "memory", "activity"} {
 				found := false
 				for _, hit := range h.a.settingsSearch(tab) {
 					if hit.tab == tab {
@@ -62,8 +62,8 @@ func TestLiteCollaborationSettings(t *testing.T) {
 				if sidebarAlmaCardOn(true, true) || h.a.persThread("old-personal") || h.a.sbBotCardThread("old-room") || h.a.botRoomFor("old-room") != nil {
 					t.Fatal("legacy Personal/Bot card appeared")
 				}
-				h.a.settingsTree = map[string]any{"whisper": map[string]any{"enabled": true}, "tts": map[string]any{"autoReadReplies": true, "readNotifications": true}}
-				for _, key := range []string{"whisper.enabled", "tts.autoReadReplies", "tts.readNotifications"} {
+				h.a.settingsTree = map[string]any{"memory": map[string]any{"enabled": true, "autoRetrieve": true, "autoSummarize": true}, "activityRecorder": map[string]any{"enabled": true}, "whisper": map[string]any{"enabled": true}, "tts": map[string]any{"autoReadReplies": true, "readNotifications": true}}
+				for _, key := range []string{"whisper.enabled", "tts.autoReadReplies", "tts.readNotifications", "memory.enabled", "memory.autoRetrieve", "memory.autoSummarize", "activityRecorder.enabled"} {
 					if truthy(h.a.settingAt(key)) {
 						t.Errorf("old setting activated %s", key)
 					}
@@ -76,6 +76,16 @@ func TestLiteCollaborationSettings(t *testing.T) {
 				h.a.cvTeamOpen("fixture", "", "")
 				if h.a.cv.page == "/team" || cvTeamStates[h.a] != nil {
 					t.Fatal("team deep link reached its view")
+				}
+				h.a.showSettings("memory", "")
+				h.frames(2)
+				if h.a.sw.tab != "general" {
+					t.Fatalf("memory settings still opened: %s", h.a.sw.tab)
+				}
+				h.a.showSettings("activity", "")
+				h.frames(2)
+				if h.a.sw.tab != "general" {
+					t.Fatalf("activity settings still opened: %s", h.a.sw.tab)
 				}
 				h.a.showSettings("people", "")
 				h.frames(2)

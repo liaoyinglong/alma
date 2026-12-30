@@ -41,6 +41,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/activity/recorder"
 	"github.com/yetone/alma/server-go/internal/capturehost"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"github.com/yetone/alma/server-go/internal/nodebridge"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/store"
@@ -75,7 +76,7 @@ func recorderInGo(r *router.Registry, childEnv []string) bool {
 			native = v == "1" // the last one wins, as in exec
 		}
 	}
-	return native && lazyOn() && r.Enabled(activity.Group) && (runtime.GOOS == "darwin" || runtime.GOOS == "windows" || runtime.GOOS == "linux") &&
+	return !liteprofile.Enabled() && native && lazyOn() && r.Enabled(activity.Group) && (runtime.GOOS == "darwin" || runtime.GOOS == "windows" || runtime.GOOS == "linux") &&
 		os.Getenv("ALMA_NODE_GEN_LAZY_RECORDER") != "1"
 }
 
@@ -98,7 +99,7 @@ func (s *Server) recOwned() bool { return s.recGo.on }
 // nativeRecorderInNode is nodeServiceReason's native: Node auto-starts the
 // recorder on a native launch, unless the recorder is Go's.
 func (s *Server) nativeRecorderInNode() bool {
-	return s.nodeEnvOn("ALMA_NATIVE_BUNDLE") && !s.recOwned()
+	return !liteprofile.Enabled() && s.nodeEnvOn("ALMA_NATIVE_BUNDLE") && !s.recOwned()
 }
 
 // recHome is os.homedir() as the child sees it.
@@ -425,6 +426,9 @@ func (s *Server) recorderBoot(ctx context.Context) {
 // the screen and analyzes it with the chat model in the background, which
 // nobody should find out about from their proxy log (X: @AnderLu29).
 func (s *Server) recorderAutoStart(ar *jsonx.Object) bool {
+	if liteprofile.Enabled() {
+		return false
+	}
 	if s.nodeGetenv("ALMA_HEADLESS") == "1" && !s.nodeEnvOn("ALMA_NATIVE_BUNDLE") {
 		return false
 	}

@@ -132,7 +132,7 @@ jobs:
 
       - name: Lite collaboration and retained mobile Relay registration (isolated)
         working-directory: server-go
-        run: go test -count=1 ./internal/server ./internal/cronops ./internal/cron -run '^TestLiteCollaboration|^TestLiteChannelDelivery$|^TestLitePersonalSchedule$|^TestNodeServiceReason$'
+        run: go test -count=1 ./internal/server ./internal/cronops ./internal/cron -run '^TestLiteCollaboration|^TestLiteChannelDelivery$|^TestLitePersonalSchedule$|^TestLiteMemoryActivity$|^TestNodeServiceReason$'
 
       # The runner has Chrome, and Ubuntu's own rules about its sandbox.
       - name: The server's browser, on a real Chrome

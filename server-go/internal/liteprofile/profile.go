@@ -120,3 +120,19 @@ func HerdrPath(path string) bool {
 	}
 	return true
 }
+
+// MemoryActivityPath fences built-in long-term memory and screen recording.
+// Ordinary conversation history, references to past messages, MCP clients,
+// the display/remote helpers and notification activity remain available.
+func MemoryActivityPath(path string) bool {
+	if !Enabled() {
+		return false
+	}
+	path = strings.ToLower(path)
+	for _, base := range []string{"/api/memories", "/api/activity-recorder", "/api/tool-model/memory", "/ws/memory", "/__alma_go/activity", "/__alma_go/activity-node"} {
+		if path == base || strings.HasPrefix(path, base+"/") {
+			return true
+		}
+	}
+	return false
+}

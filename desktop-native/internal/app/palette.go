@@ -328,6 +328,9 @@ var paletteDefaults = map[string]any{
 }
 
 func (a *App) settingAt(path string) any {
+	if !liteSectionAvailable("memory") && (path == "memory.enabled" || path == "memory.autoRetrieve" || path == "memory.autoSummarize" || path == "activityRecorder.enabled") {
+		return false
+	}
 	if !liteSectionAvailable("whisper") && (path == "whisper.enabled" || path == "tts.autoReadReplies" || path == "tts.readNotifications") {
 		return false
 	}
@@ -667,7 +670,7 @@ func (a *App) paletteGroupsBuild(retro bool) []palGroup {
 	if a.settingsTree != nil {
 		for i := range paletteToggles {
 			it := &paletteToggles[i]
-			if it.path == "whisper.enabled" && !liteSectionAvailable("whisper") {
+			if (it.path == "whisper.enabled" && !liteSectionAvailable("whisper")) || (strings.HasPrefix(it.path, "memory.") && !liteSectionAvailable("memory")) {
 				continue
 			}
 			if sc := palHit(it.id, it.tr, it.kw, search); sc >= 0 {

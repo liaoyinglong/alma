@@ -1,7 +1,7 @@
 import express from 'express';
 import { once } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { liteEnabled, liteBundledSkillAllowed, liteCollaborationPath, liteProductGate, liteVoicePath, liteChannelPath, litePersonalPath, litePersonalJob, liteHerdrPath } from './lite-profile';
+import { liteEnabled, liteBundledSkillAllowed, liteCollaborationPath, liteProductGate, liteVoicePath, liteChannelPath, litePersonalPath, litePersonalJob, liteHerdrPath, liteMemoryActivityPath } from './lite-profile';
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -85,6 +85,28 @@ describe('Lite runtime profile', () => {
         for (const path of ['/api/personal/dispatch','/api/bots','/api/rooms/id','/api/groups/targets']) expect(litePersonalPath(path)).toBe(true);
         for (const path of ['/api/threads/old-bot-thread','/api/cron/jobs','/api/mobile-relay/status','/api/mcp-servers','/api/webhooks']) expect(litePersonalPath(path)).toBe(false);
         vi.stubEnv('ALMA_LITE','0');expect(litePersonalJob({botId:'bot-a'})).toBe(false);
+    });
+
+    it('blocks memory and screen recorder APIs without fencing normal chat or MCP clients', async () => {
+        const app = express();
+        app.use(liteProductGate);
+        app.use((_req, res) => res.status(204).end());
+        const server = app.listen(0, '127.0.0.1');
+        await new Promise<void>(resolve => server.once('listening', resolve));
+        try {
+            const url = 'http://127.0.0.1:' + (server.address() as import('node:net').AddressInfo).port;
+            for (const mode of ['0','1']) {
+                vi.stubEnv('ALMA_LITE',mode);
+                for(const path of ['/api/memories','/api/memories/sleep/run','/api/activity-recorder/config','/api/tool-model/memory','/ws/memory','/__alma_go/activity/control','/__alma_go/activity-node']) {
+                    expect(liteMemoryActivityPath(path)).toBe(mode === '1');
+                    expect((await fetch(url+path,{method:'POST'})).status).toBe(mode === '1' ? 404 : 204);
+                }
+                for(const path of ['/api/threads','/api/mcp-servers','/api/mobile-relay/status','/ws/screen','/api/herdr/file','/api/tool-model','/api/references/search']) {
+                    expect(liteMemoryActivityPath(path)).toBe(false);
+                    expect((await fetch(url+path)).status).toBe(204);
+                }
+            }
+        } finally { await new Promise<void>((resolve,reject) => server.close(err => err ? reject(err) : resolve())); }
     });
 
     it('allows an explicit upstream comparison without editing user settings', () => {
