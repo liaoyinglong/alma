@@ -61,7 +61,7 @@ func (a *App) skLoad(st *skState) {
 		path, _ := client.SKPath(ctx)
 		a.update(func() {
 			if err == nil {
-				st.skills = list
+				st.skills = liteInstalledSkills(list)
 			}
 			st.loaded = true
 			st.path = path
@@ -71,7 +71,7 @@ func (a *App) skLoad(st *skState) {
 		// useSkills' skillsSyncClient: changes made elsewhere.
 		st.sockOn = true
 		sock := &api.Socket{URL: client.WSURL("/ws/skills")}
-		sock.OnEvent = func(ev api.Event) { a.update(func() { skApplyEvent(st, ev) }) }
+		sock.OnEvent = func(ev api.Event) { a.update(func() { skApplyEvent(st, ev); a.cmpSkillEvent(ev) }) }
 		go sock.Run(ctx)
 	}
 }
@@ -81,7 +81,7 @@ func skApplyEvent(st *skState, ev api.Event) {
 	case "skills_refreshed":
 		var list []api.SKSkill
 		if json.Unmarshal(ev.Data, &list) == nil {
-			st.skills = list
+			st.skills = liteInstalledSkills(list)
 		}
 	case "skill_updated":
 		var sk api.SKSkill
@@ -99,6 +99,10 @@ func skApplyEvent(st *skState, ev api.Event) {
 }
 
 func skReplace(st *skState, sk api.SKSkill) {
+	if !liteSkillInstalled(sk) {
+		skRemove(st, sk.ID)
+		return
+	}
 	for i := range st.skills {
 		if st.skills[i].ID == sk.ID {
 			st.skills[i] = sk
@@ -128,6 +132,7 @@ func (a *App) skToggle(st *skState, id string, on bool) {
 				return
 			}
 			skReplace(st, sk)
+			a.cmpSkillChanged(sk.ID, &sk)
 		})
 	}()
 }
@@ -204,7 +209,7 @@ func (a *App) skRefresh(st *skState) {
 		a.update(func() {
 			st.refreshing = false
 			if err == nil {
-				st.skills = list
+				st.skills = liteInstalledSkills(list)
 			}
 		})
 	}()

@@ -15,6 +15,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 )
 
 // NodePaths are the Node process's facts the bundled dir candidates read.
@@ -66,6 +67,9 @@ func stripFirst(re *lazyre.Regexp, s string) string {
 // once (a marker in the personal dir), it removes the personal copies of
 // bundled skills that are the bundled SKILL.md unchanged.
 func (s *Service) CleanupLegacyBundled(bundledDir string) {
+	if liteprofile.Enabled() {
+		return
+	}
 	home, err := s.home()
 	if err != nil || home == "" {
 		return

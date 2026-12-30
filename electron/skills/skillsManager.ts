@@ -1,4 +1,4 @@
-import { liteBundledSkillAllowed, liteEnabled, liteSkillDefaultEnabled } from '../lite-profile';
+import { liteBundledSkillAllowed, liteEnabled, liteSkillDefaultEnabled, liteLegacyBundledSkillCopy, ALMA_MANAGED_SKILL_MARKER, liteSkillOptional } from '../lite-profile';
 import * as fs from 'fs';
 import * as fsp from 'fs/promises';
 import * as os from 'os';
@@ -83,6 +83,7 @@ export interface Skill {
     path: string; // Skill directory path
     source: SkillSource;
     enabled: boolean;
+    enabledExplicit?: boolean; // saved choice, not an upstream default
     sortOrder: number;
     updatedAt: string;
 }
@@ -445,7 +446,7 @@ class SkillsManager {
                 }
                 if (!isDir) continue;
                 // herdr/send-skill.ts: written for the agents in herdr panes; Alma's own is send-file.
-                if (entry.name === 'alma-send-file' || entry.name === 'alma-swarm' || entry.name === 'alma-computer-use') continue; // Alma's own: computer-use
+                if (!liteEnabled() && (entry.name === 'alma-send-file' || entry.name === 'alma-swarm' || entry.name === 'alma-computer-use')) continue; // Alma's own: computer-use
                 const skillMdPath = path.join(skillDir, 'SKILL.md');
 
                 try {
@@ -466,6 +467,19 @@ class SkillsManager {
                         console.warn(`[Skills] Failed to parse skill: ${skillDir}`);
                         continue;
                     }
+
+                    // Managed agent exports are copies of Alma skills, not
+                    // independent skills. Match the ownership marker (not a
+                    // name), just as the Go scanner does. Project copies
+                    // and user-authored entries are left alone.
+                    if (fullContent.includes(ALMA_MANAGED_SKILL_MARKER) &&
+                        (source==='claude-code' || source==='codex' || source==='agents' ||
+                         (liteEnabled() && source==='personal' && !fs.existsSync(path.join(skillDir,OWN_COPY_FILE))))) continue;
+                    // Detect historical unchanged personal copies using the
+                    // packaged fingerprint even if Lite omits the source file.
+                    if (source==='personal' && entry.name.toLowerCase()===parsed.metadata.name.toLowerCase() &&
+                        liteLegacyBundledSkillCopy(parsed.metadata.name,fullContent) &&
+                        !fs.existsSync(path.join(skillDir,OWN_COPY_FILE))) continue;
 
                     // A router skill (Magpie's magpie-skills) lists the user's
                     // skills, kept in its .skills folder: they are listed under
@@ -706,6 +720,7 @@ class SkillsManager {
             return {
                 ...fsSkill,
                 enabled: dbState?.enabled ?? liteSkillDefaultEnabled(fsSkill.name, fsSkill.source),
+                ...(liteSkillOptional(fsSkill.name,fsSkill.source) ? {enabledExplicit:!!dbState} : {}),
                 sortOrder: dbState?.sortOrder ?? index,
                 updatedAt: dbState?.updatedAt ?? now,
             };
@@ -739,7 +754,7 @@ class SkillsManager {
      * Get all loaded skills (from last loadSkills call)
      */
     getAllSkills(): Skill[] {
-        return Array.from(this.skills.values()).filter(s => liteBundledSkillAllowed(s.name, s.source)).sort((a, b) => a.sortOrder - b.sortOrder);
+        return Array.from(this.skills.values()).filter(s => this.catalogAllowed(s)).sort((a, b) => a.sortOrder - b.sortOrder);
     }
 
     /**
@@ -789,8 +804,20 @@ class SkillsManager {
         this.offerGates.set(name.toLowerCase().trim(), offered);
     }
 
+    private catalogAllowed(skill: FileSystemSkill): boolean {
+        if (!liteBundledSkillAllowed(skill.name,skill.source)) return false;
+        const source=skill.source;
+        if ((skill.fullContent ?? '').includes(ALMA_MANAGED_SKILL_MARKER) &&
+            (source==='claude-code' || source==='codex' || source==='agents' ||
+             (liteEnabled() && source==='personal' && !fs.existsSync(path.join(skill.path,OWN_COPY_FILE))))) return false;
+        if (source==='personal' && path.basename(skill.path).toLowerCase()===skill.name.toLowerCase() &&
+            liteLegacyBundledSkillCopy(skill.name,skill.fullContent ?? '') &&
+            !fs.existsSync(path.join(skill.path,OWN_COPY_FILE))) return false;
+        return true;
+    }
+
     private offered(skill: Skill): boolean {
-        if (!liteBundledSkillAllowed(skill.name, skill.source)) return false;
+        if (!this.catalogAllowed(skill)) return false;
         if (skill.manualOnly) return false; // the user's to run (isManualOnly)
         const gate = this.offerGates.get(skill.name.toLowerCase());
         if (!gate) return true;
@@ -806,7 +833,7 @@ class SkillsManager {
      */
     getSkillById(id: string): Skill | undefined {
         const skill = this.skills.get(id);
-        return skill && liteBundledSkillAllowed(skill.name,skill.source) ? skill : undefined;
+        return skill && this.catalogAllowed(skill) ? skill : undefined;
     }
 
     /**
@@ -814,7 +841,7 @@ class SkillsManager {
      */
     getSkillByName(name: string): Skill | undefined {
         const normalizedName = name.toLowerCase().trim();
-        return Array.from(this.skills.values()).find(s => s.name.toLowerCase() === normalizedName && liteBundledSkillAllowed(s.name,s.source));
+        return Array.from(this.skills.values()).find(s => s.name.toLowerCase() === normalizedName && this.catalogAllowed(s));
     }
 
     /**
@@ -830,10 +857,11 @@ class SkillsManager {
      * Update skill enabled state
      */
     async updateSkillEnabled(id: string, enabled: boolean): Promise<Skill | null> {
-        const skill = this.skills.get(id);
+        const skill = this.getSkillById(id);
         if (!skill) return null;
 
         skill.enabled = enabled;
+        if (liteSkillOptional(skill.name,skill.source)) skill.enabledExplicit=true;
         skill.updatedAt = new Date().toISOString();
         this.invalidateCache();
 
@@ -855,7 +883,7 @@ class SkillsManager {
      * Update skill sort order
      */
     async updateSkillSortOrder(id: string, sortOrder: number): Promise<Skill | null> {
-        const skill = this.skills.get(id);
+        const skill = this.getSkillById(id);
         if (!skill) return null;
 
         skill.sortOrder = sortOrder;
@@ -1285,7 +1313,7 @@ class SkillsManager {
     /** Where the bundled skills live (null: none), after the one-time legacy cleanup. */
     async goSkillsEnv(): Promise<{ bundledDir: string | null }> {
         const bundledDir = await this.resolveBundledSkillsDir();
-        await this.cleanupLegacyBundledSkills(bundledDir ? await this.scanSkillsDirectory(bundledDir, 'bundled') : []);
+        if (!liteEnabled()) await this.cleanupLegacyBundledSkills(bundledDir ? await this.scanSkillsDirectory(bundledDir, 'bundled') : []);
         return { bundledDir };
     }
 
@@ -1300,6 +1328,7 @@ class SkillsManager {
         const skill = p ? this.skills.get(p.id) : undefined;
         if (p && skill) {
             skill.enabled = p.enabled;
+            if (liteSkillOptional(skill.name,skill.source)) skill.enabledExplicit=true;
             skill.sortOrder = p.sortOrder;
             skill.updatedAt = p.updatedAt;
         }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/fsanswer"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 )
 
 // skillID is generateSkillId: sha256 of the skill directory, 16 hex digits.
@@ -193,7 +194,7 @@ func scanDirDepth(dir, source string, depth int) []*jsonx.Object {
 		}
 		// electron/herdr/send-skill.ts and electron/swarm/skill.ts write
 		// these for the agents in herdr panes; Alma's own is send-file.
-		if e.Name() == "alma-send-file" || e.Name() == "alma-swarm" || e.Name() == "alma-computer-use" { // Alma's own: computer-use
+		if !liteprofile.Enabled() && (e.Name() == "alma-send-file" || e.Name() == "alma-swarm" || e.Name() == "alma-computer-use") { // Alma's own: computer-use
 			continue
 		}
 		md, ok := readSkillMd(filepath.Join(skillDir, "SKILL.md"))
@@ -206,13 +207,27 @@ func scanDirDepth(dir, source string, depth int) []*jsonx.Object {
 		if md.meta == nil {
 			continue
 		}
-		if routed := scanRouted(skillDir, source); len(routed) > 0 {
-			out = append(out, routed...)
-			continue
-		}
 		// Alma's copies of its built-in skills (agentcopy.go) are not skills
 		// of their own: the built-in skill stands for them.
 		if md.almas && (source == "claude-code" || source == "codex" || source == "agents") {
+			continue
+		}
+		if md.almas && liteprofile.Enabled() && source == "personal" {
+			if _, err := os.Stat(filepath.Join(skillDir, ".replaces-built-in")); os.IsNotExist(err) {
+				continue
+			}
+		}
+		// A historical unchanged bundled copy in Alma's own personal folder
+		// is a duplicate, not a user-installed skill. Explicit own copies
+		// and any modified body are preserved. No migration deletes files.
+		name, _ := md.meta.Val("name").(string)
+		if source == "personal" && strings.EqualFold(e.Name(), name) && liteprofile.LegacyBundledSkillCopy(name, md.legacyDigest) {
+			if _, err := os.Stat(filepath.Join(skillDir, ".replaces-built-in")); os.IsNotExist(err) {
+				continue
+			}
+		}
+		if routed := scanRouted(skillDir, source); len(routed) > 0 {
+			out = append(out, routed...)
 			continue
 		}
 		out = append(out, fsSkill(skillDir, source, jsonx.DeepClone(md.meta).(*jsonx.Object)))
@@ -232,10 +247,11 @@ func scanRouted(skillDir, source string) []*jsonx.Object {
 // skillMd is a SKILL.md read and parsed: meta nil for one that doesn't
 // parse, almas for a copy Alma wrote (agentcopy.go).
 type skillMd struct {
-	size  int64
-	mtime time.Time
-	meta  *jsonx.Object
-	almas bool
+	size         int64
+	mtime        time.Time
+	meta         *jsonx.Object
+	almas        bool
+	legacyDigest string
 }
 
 // skillMds are the SKILL.md files read, by path, kept while their size and
@@ -277,7 +293,7 @@ func readSkillMd(file string) (md *skillMd, ok bool) {
 		return nil, false
 	}
 	full := decodeUTF8(raw)
-	md = &skillMd{almas: strings.Contains(full, AgentMarker)}
+	md = &skillMd{almas: strings.Contains(full, AgentMarker), legacyDigest: liteprofile.LegacySkillDigest(full)}
 	if meta, _, ok := parseSkillMd(full); ok {
 		md.meta = meta
 	}
