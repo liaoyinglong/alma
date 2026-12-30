@@ -265,7 +265,7 @@ func TestProjectPickerAndArchiveNative(t *testing.T) {
 		t.Fatal("new offers were not preselected")
 	}
 	click("feat/native-tabs")
-	if p.checked["/projects/winc-tabs"] || tt.HasText("Workbench / Review Center") || !tt.HasText("/projects/winc") {
+	if p.checked["/projects/winc-tabs"] || tt.HasText("Workbench / Review Center") || tt.HasText("Select the folders to add. Panel names are shown for context; they do not create separate projects.") || !tt.HasText("/projects/winc") {
 		t.Fatal("unchecked branch/name missing")
 	}
 	shot("chooser")

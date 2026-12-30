@@ -193,7 +193,7 @@ func (a *App) importProjectsDialog(c *ui.Context, p *theme.Palette) {
 	d := &a.sb.discovery.picker
 	close := func() { d.open = false }
 	pjDialog(c, p, "project-import-dialog", &d.pres, d.open, close, pjDlgOpts{w: 520, top: -1, fixedH: 400}, func() {
-		pjHeader(c, p, "Import projects from Herdr", "Select the folders to add. Panel names are shown for context; they do not create separate projects.")
+		pjHeader(c, p, "Import projects from Herdr", "Select the Herdr workspaces and Git checkouts to add. Only project names and folders are imported.")
 		ui.Row(c).Padding(2, 18, 6, 18).Gap(6).Children(func() {
 			if mgBtn(c, p, btnOpt{Sm: true, Label: "Select all"}).Clicked() {
 				for _, o := range d.offers {
