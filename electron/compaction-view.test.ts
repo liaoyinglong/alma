@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import type { UIMessage } from 'ai';
 import { busyDispatchNote, buildEffectiveMessages, formatSentAtLocal } from './compaction-view';
 
@@ -33,6 +33,21 @@ describe('buildEffectiveMessages', () => {
             '2026-09-13 08:30:00 Sun (Asia/Tokyo, UTC+09:00) host local time; sender timezone not recorded'
         );
         expect(formatSentAtLocal('2026-09-12T23:30:00.000Z', 'Not/AZone', 'UTC')).toContain('2026-09-12 23:30:00 Sat (UTC, UTC+00:00)');
+    });
+    it('Lite retains sender date and offset, and never guesses an unknown sender zone from the host', () => {
+        vi.stubEnv('ALMA_LITE','1');
+        try {
+            const at='2026-09-12T23:30:00.000Z';
+            const source={...row('u1','user','明天',{sentAtTimeZone:'Asia/Shanghai'}),createdAt:at};
+            const out=buildEffectiveMessages([source]);
+            expect(out[0].parts[0]).toEqual({type:'text',text:'[Message sent-at: 2026-09-13 07:30:00 (Asia/Shanghai, UTC+08:00)]'});
+            expect(out[0].metadata).toMatchObject({sentAt:at,sentAtTimeZone:'Asia/Shanghai'});
+            expect(formatSentAtLocal(at,null,'Asia/Tokyo')).toBe(at+' (sender zone unknown)');
+            expect(formatSentAtLocal(at,null,'America/New_York')).toBe(at+' (sender zone unknown)');
+            expect(source.message.parts).toHaveLength(1);
+            const unzoned = buildEffectiveMessages([{...row('u2','user','historical'),createdAt:'2026-09-13T07:30:00+08:00'}]);
+            expect(unzoned[0].parts[0]).toEqual({type:'text',text:'[Message sent-at: 2026-09-13T07:30:00+08:00 (sender zone unknown)]'});
+        } finally { vi.unstubAllEnvs(); }
     });
     it('keeps the original parts after the sent-at prefix', () => {
         const source = { ...row('u1', 'user', '明天录入'), createdAt: '2026-09-13T00:01:00+08:00' };

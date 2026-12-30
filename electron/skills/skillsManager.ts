@@ -1,4 +1,4 @@
-import { liteBundledSkillAllowed, liteEnabled } from '../lite-profile';
+import { liteBundledSkillAllowed, liteEnabled, liteSkillDefaultEnabled } from '../lite-profile';
 import * as fs from 'fs';
 import * as fsp from 'fs/promises';
 import * as os from 'os';
@@ -157,6 +157,14 @@ function newestBundledState(states: Map<string, SkillDBState>, skill: { id: stri
  * voice runs Qwen3-TTS on Apple silicon. Elsewhere they stay enabled in
  * Settings but are not offered to a turn.
  */
+/** Skills from a remote POSIX project can be built on a Windows host,
+ * and a Windows drive/UNC path is not a POSIX filename. Keep its dialect. */
+export function compactSkillPath(dir: string): {root: string; relative: string} {
+    const dialect = /^[a-z]:[\\/]/i.test(dir) || dir.startsWith('\\\\') || dir.startsWith('//')
+        ? path.win32 : dir.startsWith('/') ? path.posix : path;
+    return {root:dialect.dirname(dir),relative:dialect.join(dialect.basename(dir),'SKILL.md')};
+}
+
 export function platformSkillOffered(platform: string, arch: string): Record<string, boolean> {
     const mac = platform === 'darwin';
     return { screenshot: mac, 'computer-use': mac, voice: mac && arch === 'arm64' };
@@ -697,7 +705,7 @@ class SkillsManager {
             const dbState = fsSkill.source === 'bundled' ? newestBundledState(dbStates, fsSkill) : dbStates.get(fsSkill.id);
             return {
                 ...fsSkill,
-                enabled: dbState?.enabled ?? true,
+                enabled: dbState?.enabled ?? liteSkillDefaultEnabled(fsSkill.name, fsSkill.source),
                 sortOrder: dbState?.sortOrder ?? index,
                 updatedAt: dbState?.updatedAt ?? now,
             };
@@ -887,6 +895,28 @@ class SkillsManager {
 
         if (skillsToInclude.length === 0) {
             return '';
+        }
+
+        if (opts?.withPaths && liteEnabled()) {
+            // Group by exact source directory, not skill name. One root can
+            // contain differently named folders; JSON quoting preserves all
+            // spaces, drive letters, UNC paths, and literal backslashes.
+            const groups = new Map<string, { root: string; skills: Skill[] }>();
+            for (const skill of skillsToInclude) {
+                const root = compactSkillPath(skill.path).root;
+                const key = JSON.stringify([skill.source, root]);
+                let group = groups.get(key);
+                if (!group) { group = { root, skills: [] }; groups.set(key, group); }
+                group.skills.push(skill);
+            }
+            return [...groups.values()].map(({root, skills}) => [
+                `Root (${skills[0]!.source}): ${JSON.stringify(root)}`,
+                ...skills.map(skill => {
+                    const desc = opts.namesOnly ? '' : opts.brief ? briefSkillDescription(skill.description) : skill.description;
+                    const line = desc ? `- "${skill.name}": ${desc}` : `- "${skill.name}"`;
+                    return `${line} (read: ${JSON.stringify(compactSkillPath(skill.path).relative)})`;
+                }),
+            ].join('\n')).join('\n');
         }
 
         // Names only (the skills auto selection did not pick): one line of

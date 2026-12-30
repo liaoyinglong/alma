@@ -46,6 +46,17 @@ describe('turnGuidance golden', () => {
 describe('buildTurnGuide', () => {
     const req = { now: new Date('2026-12-02T03:00:00Z'), sourceZone: 'Asia/Tokyo', toolSearch: true, acp: false, artifacts: false };
 
+    it('Lite never queries other threads for unsolicited time clues, and uses concise ACP guide', async () => {
+        vi.stubEnv('ALMA_LITE','1');
+        try {
+            vi.mocked(readTimeClues).mockClear();
+            const guide = await buildTurnGuide({...req,acp:true});
+            expect(guide.clues).toBe('');
+            expect(readTimeClues).not.toHaveBeenCalled();
+            expect(guide.prompt).toContain('alma preview start');
+            expect(guide.prompt).not.toContain('alma iab goto');
+        } finally { vi.unstubAllEnvs(); }
+    });
     it('keeps the time clues apart from the guidance', async () => {
         vi.mocked(readTimeClues).mockReturnValue({ clues: [{ text: '明天下午' }] } as never);
         const guide = await buildTurnGuide(req);

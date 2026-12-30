@@ -27,6 +27,7 @@
  *   reads as a short note (tool-output-clearing.ts).
  */
 
+import { liteEnabled } from './lite-profile';
 import type { UIMessage } from 'ai';
 
 import { activeWorkBlockOf, resumeHint } from './active-work';
@@ -244,8 +245,9 @@ export function formatSentAtLocal(iso: string, sourceZone: string | null, hostZo
     };
     if (sourceZone) {
         const local = tryFormat(sourceZone);
-        if (local) return `${local} sender local time`;
+        if (local) return liteEnabled() ? local.replace(/ (?:Sun|Mon|Tue|Wed|Thu|Fri|Sat) \(/, " (") : `${local} sender local time`;
     }
+    if (liteEnabled()) return `${iso} (sender zone unknown)`;
     const local = tryFormat(hostZone);
     return local ? `${local} host local time; sender timezone not recorded` : `${iso}; original local timezone unknown`;
 }
@@ -293,7 +295,7 @@ function pushRow(messages: UIMessage[], row: CompactionViewRow, rawMessage: UIMe
                     ? [
                           {
                               type: 'text',
-                              text: `[Message sent-at: ${formatSentAtLocal(iso, timeZone)} (= ${iso}); message time is not event/due/completion time.]`,
+                              text: liteEnabled() ? `[Message sent-at: ${formatSentAtLocal(/(?:[+-]\d{2}:\d{2})$/.test(sentAt) ? sentAt : iso, timeZone)}]` : `[Message sent-at: ${formatSentAtLocal(iso, timeZone)} (= ${iso}); message time is not event/due/completion time.]`,
                           },
                           ...(message.parts || []),
                       ]

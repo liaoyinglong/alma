@@ -61,9 +61,9 @@ describe('assembleBasePrompt golden', () => {
             const total = (m: typeof before) => m.system + m.dynamic + m.once;
             expect(total(after)).toBeLessThan(total(before));
             expect(lite.fileMemoryContext).toBe('');
-            expect(lite.once ?? []).toEqual([]);
+            expect((lite.once ?? []).every(x => x.startsWith("<thread_identity>"))).toBe(true);
             expect(lite.systemPrompt).toContain(c.facts.persona.securityContext);
-            expect(lite.dynamicContext).toContain('Authoritative Local DateTime');
+            expect(lite.dynamicContext).toContain('[Now:');
             if (!c.facts.acp && !c.facts.plainChat) expect(lite.systemPrompt).toContain('<notification_protocol>');
             console.log('[lite prompt]', c.name, JSON.stringify({ before, after }));
         }

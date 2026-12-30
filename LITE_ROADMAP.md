@@ -128,3 +128,6 @@ Compare [actual request fixtures in both profiles](docs/lite-tool-wire.md), incl
 - `docs/lite-maintainer.md`: branch roles, safe upstream replay, package selection and rollback, Full/Lite and Android acceptance gates.
 - Lite desktop and standalone packages use manual updates only; inherited upstream Full feeds/cached versions must not replace them. The package audit has read-only repository permissions and never publishes. Existing release automation is unchanged; do not dispatch it or push release tags for these review builds. No release, pairing or deployment.
 - A future signed update channel, actual real-phone pairing and platform-specific size measurements are **not** implemented or implied by Linux evidence.
+
+### 上下文预算
+- [时间、thread identity、ACP skill 目录、preview 与默认技能精简](docs/lite-context-budget.md)，保留原文、手动跨线程引用、历史附件及 mobile Relay。

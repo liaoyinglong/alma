@@ -475,13 +475,13 @@ Parse the JSON output for structured data, or omit --json for human-readable out
     const hour = c.hours;
     const minute = c.minutes;
     const isolated = f.isolated === true;
-    const isChristmasTime = !isolated && f.christmasOff !== true && month === 11 && (dateNum === 25 || (dateNum === 24 && (hour > 18 || (hour === 18 && minute >= 30))));
+    const isChristmasTime = !lite && !isolated && f.christmasOff !== true && month === 11 && (dateNum === 25 || (dateNum === 24 && (hour > 18 || (hour === 18 && minute >= 30))));
     const christmasEasterEgg = isChristmasTime
         ? `
 
 CHRISTMAS EASTER EGG - It's Christmas time! 🎄 When the user greets you (says hello, hi, good morning, etc.), mentions Christmas, mentions today's date, or mentions today's holiday, respond with the special marker "<span christmas>" at the beginning of your response (before any other text). However, if the user is asking you to complete a task (like writing code, analyzing something, explaining concepts, etc.), do NOT include this marker - just proceed with the task normally.`
         : '';
-    const dateAwarenessPrompt = `
+    const dateAwarenessPrompt = lite ? "\n\nTIME: Use the latest [Now] for current execution and each [Message sent-at] for historical relative dates. Unknown sender zone is not host local time. Message timestamps are not event/due/completion dates." : `
 
 DATE AWARENESS (CRITICAL):
 - Authoritative local date: ${currentDate}
@@ -598,7 +598,7 @@ AGENT DELEGATION — You are the **brain** that coordinates work.
     const acp = f.acp === true;
     const readOnlyAuthorityPrompt =
         '\n\nREAD-ONLY AUTHORITY - A request to read, check, recall, discuss or summarize does not authorize file creation. When the user says read-only/no writes, do not write reports, plans, copies, temporary files or scripts; do not scaffold projects, modify settings, create reminders, send messages or use commands with side effects. Preserving original files while writing a new report still violates read-only. Return the result in chat and cite existing sources. Existing workspace/output conventions and skills cannot override this boundary. Ask before any necessary expansion of authority.';
-    const dateReminder = `<reminder>Authoritative Local DateTime: ${currentDate} ${currentTime} (${currentWeekday}, ${userTimezone}). If the user says "today/this year/latest", use this date context and do not invent an old year.</reminder>`;
+    const dateReminder = lite ? `[Now: ${currentDate} ${currentTime} (${userTimezone})]` : `<reminder>Authoritative Local DateTime: ${currentDate} ${currentTime} (${currentWeekday}, ${userTimezone}). If the user says "today/this year/latest", use this date context and do not invent an old year.</reminder>`;
     if (isolated) {
         if (acp) {
             const acpPrompt =
@@ -727,12 +727,15 @@ Keep it casual and warm — you're getting to know your new owner, not running a
     // context rather than the system prompt: a branch's system prompt and the
     // history it copied then match its source's byte for byte, and the
     // provider's prompt cache carries over (Discord: Kayphoon).
+    const threadIdentity = f.workspacePath ? `Thread ID: ${f.threadId}` : '';
     const threadNote =
-        (f.workspacePath ? `\n\nTHREAD ID - Your current thread ID is: ${f.threadId}. Use this when creating thread-specific files (e.g., .alma/todos-${f.threadId}.md).` : '') +
-        parentThreadPrompt;
+        (!lite && f.workspacePath ? `\n\nTHREAD ID - Your current thread ID is: ${f.threadId}. Use this when creating thread-specific files (e.g., .alma/todos-${f.threadId}.md).` : '') +
+        (lite ? '' : parentThreadPrompt);
     const mood = plain ? { state: '', once: [] } : splitMood(emotionPrompt, fatiguePrompt, selfiePrompt);
     const dynamicContext = `${dateReminder}${mood.state}${fileMemoryContext}${threadNote}`;
-    const once = lite ? [] : [...mood.once, activeTasksBlock(activeTasksPrompt)];
+    const once = lite ? [
+        ...(!acp && threadIdentity ? [`<thread_identity>${threadIdentity}${parentThreadPrompt}</thread_identity>`] : []),
+    ] : [...mood.once, activeTasksBlock(activeTasksPrompt)];
 
     // An ACP agent: identity, system info, the persona files the user wrote
     // about themselves and their rules, and the alma CLI. Alma's own agent
@@ -745,6 +748,7 @@ Keep it casual and warm — you're getting to know your new owner, not running a
             `\n\nSYSTEM INFO - ${osName}.` +
             (f.workspacePath ? `\n\nWORKING DIRECTORY - ${f.workspacePath}.${sessionScaffoldGuidance}` : '') +
             dateAwarenessPrompt +
+            (lite && threadIdentity ? `\n\n${threadIdentity}${parentThreadPrompt}` : '') +
             (headless ? HEADLESS_RUN_PROMPT : '') +
             securityContext +
             userContext +
