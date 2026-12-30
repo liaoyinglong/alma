@@ -1,6 +1,7 @@
 package app
 
 import (
+	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -17,8 +18,9 @@ import (
 // need you (a tool approval or a question waits), the ones still running
 // and the latest replies not read yet (Discord: Kayphoon, 待我处理和未读回复
 // 也放在一起), so what is happening reads before what exists. Only other
-// chats are listed: the open one shows its own state in the chat, and a
-// send there must not shift the list. Empty, the group is not drawn.
+// chats are listed in Full: the open one shows its own state in the chat.
+// Lite includes the open chat whenever it is running or waiting. Empty, the
+// group is not drawn.
 
 // The group's parts, in the order they are drawn.
 const (
@@ -128,6 +130,42 @@ func (a *App) sbStatusRows() []sbStatusRow {
 			a.sb.proj.statusListed = nil
 		}
 		return nil
+	}
+	// In Lite this is an overview of actual work, including the open chat.
+	// No Lead hierarchy or recency heuristic hides or invents a running row.
+	// Active chats remain reachable even when their project is folded,
+	// filtered or archived; idle archived chats remain in Archive only.
+	if os.Getenv("ALMA_LITE") != "0" {
+		var running, waiting, unread []sbStatusRow
+		seen := map[string]bool{}
+		for _, t := range a.threads {
+			if t.ID == "" || seen[t.ID] {
+				continue
+			}
+			kind := -1
+			switch {
+			case needs[t.ID]:
+				kind = sbStNeeds
+			case a.generating[t.ID] || sub[t.ID]:
+				kind = sbStRunning
+			case t.ID != a.current && a.threadUnread(t.ID) && !ux38Archived(&t) && len(unread) < sbStUnreadMax:
+				kind = sbStUnread
+			}
+			if kind < 0 || hiddenFromThreadList(t) {
+				continue
+			}
+			seen[t.ID] = true
+			row := sbStatusRow{t: t, kind: kind}
+			switch kind {
+			case sbStNeeds:
+				waiting = append(waiting, row)
+			case sbStRunning:
+				running = append(running, row)
+			case sbStUnread:
+				unread = append(unread, row)
+			}
+		}
+		return append(append(waiting, running...), unread...)
 	}
 	var n, r, u []sbStatusRow
 	for i := range a.threads {
@@ -241,7 +279,7 @@ func (a *App) sbStatusNest(rows []sbStatusRow) []sbStatusRow {
 // sbStatusSection draws the group; it glides open and shut on its
 // measured height as Pinned does, so the projects under it never jump.
 func (a *App) sbStatusSection(c *ui.Context, p *theme.Palette) {
-	if w3On() {
+	if w3On() && os.Getenv("ALMA_LITE") == "0" {
 		return
 	}
 	s := &a.sb.proj
@@ -376,7 +414,7 @@ func (a *App) sbStatusHead(c *ui.Context, p *theme.Palette, kind int, title stri
 	hov := hdr.Hovered()
 	hdr.Children(func() {
 		sbSectionTitle(c, p, title)
-		if folded {
+		if folded || os.Getenv("ALMA_LITE") != "0" {
 			ui.Text(c, strconv.Itoa(n)).FontSize(mgTextLabel).LineHeight(1.43).FontFeatures("tnum").TextColor(p.MutedForeground).NoWrap()
 		}
 		ui.Box(c).Grow(1)

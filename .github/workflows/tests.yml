@@ -226,6 +226,8 @@ jobs:
 
       - name: Local project picker, archives and worktree routing
         working-directory: desktop-native
+        env:
+          ALMA_PROJECT_SHOTS: ${{ runner.temp }}/lite-shots
         run: |
           go test -count=1 ./internal/projectinventory
           go test -count=1 ./internal/app -run 'Test(ProjectDiscovery|ProjectWorktreeNativeTree|ProjectPickerAndArchiveNative|SidebarGroupsWorktreeThreadsWithProject)'

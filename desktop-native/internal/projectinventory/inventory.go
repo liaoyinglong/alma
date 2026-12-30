@@ -20,7 +20,6 @@ type Checkout struct {
 }
 type Folder struct {
 	Path, Name string
-	Panels     []string
 }
 type Snapshot struct {
 	Folders []Folder

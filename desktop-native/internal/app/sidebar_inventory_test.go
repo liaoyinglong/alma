@@ -203,8 +203,7 @@ func TestProjectPickerAndArchiveNative(t *testing.T) {
 	p := &a.sb.discovery.picker
 	p.loaded = true
 	p.prefs = loadProjectPrefs(home)
-	p.labels = map[string]string{child: "Design / Native panel"}
-	p.offers = []projectOffer{{key: "/projects/winc", root: "/projects/winc", title: "Winc", detail: "Workbench / Review Center", path: "/projects/winc"}, {key: "/projects/winc-tabs", root: "/projects/winc", title: "feat/native-tabs", path: "/projects/winc-tabs", child: true}}
+	p.offers = []projectOffer{{key: "/projects/winc", root: "/projects/winc", title: "Winc", path: "/projects/winc"}, {key: "/projects/winc-tabs", root: "/projects/winc", title: "feat/native-tabs", path: "/projects/winc-tabs", child: true}}
 	tt := ui.NewTester(a.View, 1000, 680)
 	frames := func() {
 		for i := 0; i < 24; i++ {
@@ -235,8 +234,8 @@ func TestProjectPickerAndArchiveNative(t *testing.T) {
 		frames()
 	}
 	frames()
-	if !tt.HasText("Design / Native panel") {
-		t.Fatal("panel name not attached to worktree")
+	if tt.HasText("Design / Native panel") {
+		t.Fatal("Herdr pane names must not appear in project tree")
 	}
 	if e := tt.RightClick("Alma"); e != nil {
 		t.Fatal(e)
@@ -266,7 +265,7 @@ func TestProjectPickerAndArchiveNative(t *testing.T) {
 		t.Fatal("new offers were not preselected")
 	}
 	click("feat/native-tabs")
-	if p.checked["/projects/winc-tabs"] || !tt.HasText("Workbench / Review Center") {
+	if p.checked["/projects/winc-tabs"] || tt.HasText("Workbench / Review Center") || !tt.HasText("/projects/winc") {
 		t.Fatal("unchecked branch/name missing")
 	}
 	shot("chooser")
