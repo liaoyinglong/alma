@@ -27,7 +27,7 @@ func dial(path string) (io.ReadWriteCloser, error) {
 		return nil, e
 	}
 	f := os.NewFile(uintptr(h), path)
-	if e = f.SetDeadline(time.Now().Add(600 * time.Millisecond)); e != nil {
+	if e = f.SetDeadline(time.Now().Add(1200 * time.Millisecond)); e != nil {
 		f.Close()
 		return nil, e
 	}

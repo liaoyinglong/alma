@@ -16,7 +16,7 @@ func dial(path string) (io.ReadWriteCloser, error) {
 	}
 	c, e := net.DialTimeout("unix", path, 250*time.Millisecond)
 	if e == nil {
-		e = c.SetDeadline(time.Now().Add(600 * time.Millisecond))
+		e = c.SetDeadline(time.Now().Add(1200 * time.Millisecond))
 		if e != nil {
 			c.Close()
 		}
