@@ -371,7 +371,7 @@ fun ThreadsView(app: AppModel) {
         app.pendingIntent = null
         if (p.expired) return@LaunchedEffect
         app.settingsOpen = false
-        when (p.action) {
+        when (p.action.forProfile()) {
             me.yetone.alma.app.PendingShortcut.Action.NewChat -> {
                 path.set(listOf(app.newDraftThread()))
                 app.composerIntent = p

@@ -230,14 +230,14 @@ class AlmaActivity : ComponentActivity() {
         me.yetone.alma.chat.ShareIntent.parse(intent)?.let { app.pendingShare = it; return }
         AlmaShortcuts.parse(intent)?.let { action ->
             Log.app.info("shortcut $action")
-            app.pendingIntent = PendingShortcut(action)
+            app.pendingIntent = PendingShortcut(action.forProfile())
             return
         }
         val data = intent?.dataString ?: return
         PairingLink.parse(data)?.let { app.pendingPairingLink = it; return }
         AlmaWidgetRoute.parse(data)?.let { action ->
             Log.app.info("widget $action")
-            app.pendingIntent = PendingShortcut(action)
+            app.pendingIntent = PendingShortcut(action.forProfile())
             return
         }
         me.yetone.alma.support.ComposeLink.parse(data)?.let { app.composeLink = it; return }

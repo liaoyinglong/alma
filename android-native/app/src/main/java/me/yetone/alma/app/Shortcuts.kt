@@ -24,6 +24,15 @@ data class PendingShortcut(val action: Action, val at: Long = SystemClock.elapse
         Agents;
 
         val targetsPersonal: Boolean get() = this == VoiceChat || this == PersonalChat
+
+        /** Old pinned launcher/widget intents are still valid after an update.
+         * In Lite they land in a new ordinary chat, never a disabled page. */
+        fun forProfile(): Action = when {
+            this == VoiceChat && !me.yetone.alma.LiteProfile.voiceAvailable -> NewChat
+            targetsPersonal && !me.yetone.alma.LiteProfile.personalAvailable -> NewChat
+            this == Agents && !me.yetone.alma.LiteProfile.herdrAvailable -> NewChat
+            else -> this
+        }
     }
 
     val expired: Boolean get() = SystemClock.elapsedRealtime() - at > 30_000
