@@ -64,7 +64,7 @@ class Chat {
         const w=this.projects.find(w=>w.id===this.project&&!w.remoteHostId);if(!w)throw Error('Choose a local Alma project first');
         const t=await request('POST','/api/threads',{title:'New Chat',workspaceId:w.id});await this.refresh();await this.open(t.id);break;
       }
-      case 'stage':if(['document-loaded','script-error','promise-rejection','wasm-loaded','wasm-instantiated','main-started','app-created','window-created','go-exited'].includes(m.value))this.stages.push(m.value);break;
+      case 'stage':if(['document-loaded','script-error','promise-rejection','wasm-loaded','wasm-instantiated','main-started','app-created','window-created','go-exited','bridge-received','bridge-ack'].includes(m.value)){this.stages.push(m.value);if(this.stages.length>40)this.stages.shift()};break;
       case 'ready':this.ready=true;try{await this.refresh();if(this.active)await this.open(this.active)}catch{this.tell({kind:'offline'})}break;
       case 'ack':if(typeof m.id==='string'){const resolve=this.waiters.get(m.id);if(resolve){this.waiters.delete(m.id);resolve(m.ok===true)}}break;
       case 'toolDiff':if(m.threadId===this.active&&typeof m.value==='string'&&m.value.length<=2*1024*1024)await openToolChange(this,JSON.parse(m.value));break;
@@ -73,16 +73,16 @@ class Chat {
   }
   async command(kind,threadId,value){
     if(!this.view)throw Error('Open Alma first');
-    const view=this.view,id=crypto.randomUUID();let resolve;
+    const view=this.view,id=crypto.randomUUID();let resolve,attempts=0,accepted=0;
     const outcome=new Promise(r=>{resolve=r});
     this.waiters.set(id,resolve);
     try{
       return await retry({
         outcome,
         available:()=>this.view===view&&view.visible&&this.ready,
-        send:()=>this.view===view?this.tell({kind:'bridge',payload:{id,kind,threadId,value}}):Promise.resolve(false)
+        send:async()=>{attempts++;const ok=this.view===view?await this.tell({kind:'bridge',payload:{id,kind,threadId,value}}):false;if(ok)accepted++;return ok}
       });
-    } finally{this.waiters.delete(id)}
+    } finally{this.waiters.delete(id);this.lastCommand={kind,visible:view.visible,ready:this.ready,attempts,accepted,stages:this.stages.slice(-6)}}
   }
   async open(id){
     const t=this.threads.find(t=>t.id===id);
@@ -92,9 +92,10 @@ class Chat {
   }
   async insert(value,thread=this.active){
     if(!thread||thread!==this.active)throw Error('Select the review’s original Alma chat first');
-    await vscode.commands.executeCommand('alma.chat.focus');
+    if(!this.view)throw Error('Open Alma first');
+    if(!this.view.visible)this.view.show(true);
     if(this.active!==thread)throw Error('Selected Alma chat changed');
-    if(!await this.command('draft',thread,value))throw Error('Draft not changed; select the target chat and try again');
+    if(!await this.command('draft',thread,value))throw Error('Draft not changed; select the target chat and try again'+(this.context.extensionMode===vscode.ExtensionMode.Test?' '+JSON.stringify(this.lastCommand):''));
   }
   async scope(){
     if(vscode.env.remoteName)throw Error('Editor file operations require local VS Code; SSH/WSL paths cannot be mapped to a local Alma server');
@@ -161,7 +162,7 @@ function activate(ctx){
   const cmd=(id,fn)=>ctx.subscriptions.push(vscode.commands.registerCommand(id,(...args)=>Promise.resolve().then(()=>fn(...args)).catch(e=>{if(ctx.extensionMode===vscode.ExtensionMode.Test)throw e;void vscode.window.showErrorMessage('Alma: '+e.message)})));
   cmd('alma.addSelection',async()=>{const c=await selection(chat);await chat.insert(c.path+':'+c.line+'-'+c.endLine+' ('+c.side+')\n\n'+c.code)});
   cmd('alma.addFile',async uri=>{uri=uri||vscode.window.activeTextEditor?.document.uri;if(!uri||uri.scheme!=='file')throw Error('Select a local file');const loc=await resolveFile(chat,uri.fsPath);const mt={'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.gif':'image/gif'}[path.extname(loc.file).toLowerCase()];
-    if(mt){const st=await fs.stat(loc.file);if(st.size>10*1024*1024)throw Error('Select an image under 10 MB or paste it inside Alma');const value=JSON.stringify({Name:path.basename(loc.file),MediaType:mt,Base64:(await fs.readFile(loc.file)).toString('base64')});await vscode.commands.executeCommand('alma.chat.focus');if(!await chat.command('image',chat.active,value))throw Error('Image not attached')}
+    if(mt){const st=await fs.stat(loc.file);if(st.size>10*1024*1024)throw Error('Select an image under 10 MB or paste it inside Alma');const value=JSON.stringify({Name:path.basename(loc.file),MediaType:mt,Base64:(await fs.readFile(loc.file)).toString('base64')});if(!chat.view)throw Error('Open Alma first');if(!chat.view.visible)chat.view.show(true);if(!await chat.command('image',chat.active,value))throw Error('Image not attached')}
     else await chat.insert(loc.file.includes(' ')?'"'+loc.file+'"':loc.file)});
   cmd('alma.diff',async()=>{const c=await selection(chat);await openLink(chat,c.path,true)});
   cmd('alma.review.add',async()=>{const c=await selection(chat),comment=await vscode.window.showInputBox({prompt:'Review comment (not sent to Alma)'});if(!comment?.trim())return;reviews.items.push({...c,id:crypto.randomUUID(),comment});reviews.save()});
