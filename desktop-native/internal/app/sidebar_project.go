@@ -65,7 +65,6 @@ const (
 	sbPKThreadGroup // sb_groups.go: collapsible thread group header inside a project
 	sbPKCheckout
 	sbPKImport
-	sbPKPanels
 	sbPKLgRow // legion_nest.go: virtual commander, Level-1 agent, or Level-2 herdr session
 )
 
@@ -891,9 +890,6 @@ func (a *App) sbProjBuild() {
 			items = a.appendCheckoutRows(items, gi, g.id, bs, g.threads, recentN, row)
 			continue
 		}
-		if !g.filtered {
-			items = a.appendProjectPanels(items, gi, g.id)
-		}
 		if g.filtered { // sb_filter.go: every match, unfolded
 			if len(g.shown) == 0 {
 				items = append(items, sbProjItem{key: sbProjItemKey{sbPKEmpty, g.id}, kind: sbPKEmpty, g: gi})
@@ -1611,8 +1607,6 @@ func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 	}
 	g := &s.proj.groups[it.g]
 	switch it.kind {
-	case sbPKPanels:
-		ui.Text(c.Key(it.key), it.sub).Padding(2, 8, 3, sbNavSubInset+16).MaxLines(1).Ellipsis("…").Tooltip(it.sub).FontSize(10.5).TextColor(p.MutedForeground)
 	case sbPKCheckout:
 		a.sbWorktreeView(c, p, it)
 	case sbPKHeader:

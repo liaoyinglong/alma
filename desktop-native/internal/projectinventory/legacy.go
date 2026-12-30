@@ -5,11 +5,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 )
 
-// Three bounded, read-only metadata calls, at most. The socket client has no
+// Two bounded, read-only metadata calls, at most. The socket client has no
 // subscription, process launch, input, scrollback, transcript or command API.
 func legacyFolders() []Folder {
 	path := socketPath()
@@ -48,15 +46,9 @@ type legacySpace struct {
 		Root     string `json:"repo_root"`
 	}
 }
-type legacyTab struct {
-	ID        string `json:"tab_id"`
-	Workspace string `json:"workspace_id"`
-	Label     string
-}
 type legacyPane struct {
-	Workspace           string `json:"workspace_id"`
-	Tab                 string `json:"tab_id"`
-	Label, Cwd, Machine string
+	Workspace    string `json:"workspace_id"`
+	Cwd, Machine string
 }
 
 func readLegacy(call func(string, any) bool) []Folder {
@@ -64,9 +56,7 @@ func readLegacy(call func(string, any) bool) []Folder {
 	if !call("workspace.list", &ws) || len(ws.Workspaces) == 0 {
 		return nil
 	}
-	var tabs struct{ Tabs []legacyTab }
 	var panes struct{ Panes []legacyPane }
-	call("tab.list", &tabs)
 	call("pane.list", &panes)
 	var result []Folder
 	home, _ := os.UserHomeDir()
@@ -84,13 +74,6 @@ func readLegacy(call func(string, any) bool) []Folder {
 		f := Folder{Name: w.Label}
 		var best string
 		counts := map[string]int{}
-		tabName := map[string]string{}
-		named := map[string]bool{}
-		for _, t := range tabs.Tabs {
-			if t.Workspace == w.ID {
-				tabName[t.ID] = strings.TrimSpace(t.Label)
-			}
-		}
 		for _, p := range panes.Panes {
 			if p.Workspace != w.ID || p.Machine != "" {
 				continue
@@ -100,20 +83,6 @@ func readLegacy(call func(string, any) bool) []Folder {
 				if best == "" || counts[p.Cwd] > counts[best] {
 					best = p.Cwd
 				}
-			}
-			if n := strings.TrimSpace(p.Label); n != "" {
-				if t := tabName[p.Tab]; t != "" && t != n {
-					n = t + " / " + n
-				}
-				named[p.Tab] = true
-				if !slices.Contains(f.Panels, n) {
-					f.Panels = append(f.Panels, n)
-				}
-			}
-		}
-		for _, t := range tabs.Tabs {
-			if name := tabName[t.ID]; t.Workspace == w.ID && !named[t.ID] && name != "" && !slices.Contains(f.Panels, name) {
-				f.Panels = append(f.Panels, name)
 			}
 		}
 		// The same most-common pane cwd fallback as electron/herdr/task.ts
