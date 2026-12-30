@@ -1,0 +1,634 @@
+/* A lightweight DOM projection of Alma's existing REST/WS protocol.
+   No model API, history database, arbitrary navigation or remote command bridge. */
+export function startChat(mountView) {
+    const $ = s => document.getElementById(s),
+        { request, socket, emit } = AlmaBridge,
+        { Store, draftAppend, fileChange } = AlmaState;
+    const store = new Store(),
+        drafts = new Map(),
+        pendingTurns = new Map(),
+        images = new Map(),
+        activeRequests = new Map();
+    let catalog = {},
+        active = '',
+        thread = null,
+        models = [],
+        connected = false,
+        ws = null,
+        loadVersion = 0,
+        loading = false,
+        queued = [],
+        snapshotTimer = 0,
+        renderTimer = 0,
+        olderCount = 80,
+        changesOpen = false,
+        selectedText = '';
+    let view;
+    const test = document.body.dataset.test === 'true';
+    const notice = s => view.update({ notice: s || '' });
+    const error = e => notice(e?.message || 'Alma request failed');
+    const read = async (path, options) => {
+        const r = await request(path, options);
+        if (!r.ok) throw Error('Alma HTTP ' + r.status);
+        return r.json();
+    };
+    const post = (path, body, method = 'POST') => read(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const threadPath = () => '/api/threads/' + encodeURIComponent(active);
+    const draftOf = (id = active) => {
+        if (!drafts.has(id)) drafts.set(id, { text: '', files: [] });
+        return drafts.get(id);
+    };
+    const status = () => {
+        const d = draftOf(),
+            pending = pendingTurns.has(active);
+        view.update({
+            active,
+            connected,
+            generating: !!thread?.isGenerating,
+            awaiting: pending,
+            activity: thread?.isGenerating ? 'Generating…' : pending ? 'Waiting for server…' : '',
+            threadReady: !!thread,
+            sendDisabled: !active || !connected || !thread || pending || d.files.some(f => f.uploading) || !(d.text.trim() || d.files.length),
+        });
+    };
+    function catalogDraw() {
+        view.update({
+            project: catalog.project || '',
+            projects: (catalog.projects || []).map(w => ({ id: w.id, title: (w.parent ? '↳ ' : '') + w.name + (w.branch ? ' · ' + w.branch : '') })),
+            threads: (catalog.threads || [])
+                .filter(t => !catalog.project || t.workspaceId === catalog.project)
+                .map(t => ({ id: t.id, title: (t.busy ? '• ' : '') + t.title })),
+            remote: !!catalog.remote,
+        });
+    }
+    function modelDraw() {
+        const model = thread?.model || '';
+        const opts = models.map(m => ({ id: m.providerId + ':' + m.id, title: m.name || m.id }));
+        if (model && !opts.some(o => o.id === model)) opts.push({ id: model, title: model });
+        const current = models.find(m => m.providerId + ':' + m.id === model),
+            levels = current?.capabilities?.reasoningLevels || [],
+            efforts = levels.map(l => ({
+                id: typeof l === 'string' ? l : l.value || l.id,
+                title: typeof l === 'string' ? l : l.label || l.name || l.value || l.id,
+            }));
+        const effort = thread?.reasoningEffort || '';
+        if (effort && !efforts.some(o => o.id === effort)) efforts.push({ id: effort, title: effort });
+        view.update({ model, models: opts, effort, efforts, effortDisabled: !active || (!levels.length && !current?.capabilities?.reasoning) });
+    }
+    let stateTimer = 0;
+    function snapshotState() {
+        if (test) {
+            clearTimeout(stateTimer);
+            stateTimer = setTimeout(
+                () =>
+                    emit({
+                        kind: 'testState',
+                        state: {
+                            active,
+                            draft: $('draft').value,
+                            attachments: draftOf().files.map(f => ({ name: f.name, uploaded: !!f.url })),
+                            text: $('messages').innerText,
+                            connected,
+                            approvals: $('handoffs').innerText,
+                            model: $('model').value,
+                            effort: $('effort').value,
+                        },
+                    }),
+                35
+            );
+        }
+    }
+    function nativeLink(target, kind = 'file') {
+        emit({ kind, threadId: active, value: target });
+    }
+    const safeAttachment = url => {
+        try {
+            const u = new URL(url, 'http://127.0.0.1');
+            if (!['127.0.0.1', 'localhost', 'alma.invalid'].includes(u.hostname) || !/^\/api\/(?:attachments|gallery)\//.test(u.pathname)) return null;
+            return u.pathname + u.search;
+        } catch {
+            return null;
+        }
+    };
+    async function imageURL(url) {
+        const route = safeAttachment(url);
+        if (!route) return null;
+        if (images.has(route)) return images.get(route);
+        const pending = (async () => {
+            const r = await request(route);
+            if (!r.ok) return null;
+            const blob = await r.blob();
+            return /^image\/(?:png|jpeg|gif|webp|bmp)$/i.test(blob.type) ? URL.createObjectURL(blob) : null;
+        })();
+        images.set(route, pending);
+        if (images.size > 64) {
+            const key = images.keys().next().value;
+            const old = images.get(key);
+            images.delete(key);
+            old.then(src => {
+                if (src) URL.revokeObjectURL(src);
+            }).catch(() => {});
+        }
+        return pending;
+    }
+    function render() {
+        renderTimer = 0;
+        view.timeline(store.values());
+        status();
+        snapshotState();
+    }
+    function scheduleRender() {
+        if (!renderTimer) renderTimer = setTimeout(render, 40);
+    }
+    function drawDraft() {
+        const d = draftOf();
+        view.update({ draft: d.text, attachments: d.files.map(f => ({ ...f })) });
+        status();
+        snapshotState();
+    }
+    function updateDraft(value) {
+        draftOf().text = value;
+        view.update({ draft: value });
+        status();
+        snapshotState();
+    }
+    async function upload(blob, name, target = active) {
+        if (!target) throw Error('Choose an Alma conversation');
+        if (!blob.size || blob.size > 16 * 1024 * 1024) throw Error('Attachment must be under 16 MB');
+        const d = draftOf(target),
+            image = /^image\/(png|jpeg|webp|gif|bmp)$/i.test(blob.type),
+            f = { id: crypto.randomUUID(), name, uploading: true, preview: image ? URL.createObjectURL(blob) : null };
+        d.files.push(f);
+        if (target === active) drawDraft();
+        try {
+            const r = await read('/api/attachments/' + (image ? 'image' : 'file'), {
+                method: 'POST',
+                headers: { 'Content-Type': blob.type || 'application/octet-stream', ...(image ? {} : { 'X-Alma-Filename': encodeURIComponent(name) }) },
+                body: blob,
+            });
+            if (!image) {
+                if (!r.filePath) throw Error('Alma did not return a file path');
+                d.files = d.files.filter(x => x !== f);
+                d.text = draftAppend(d.text, r.filePath.includes(' ') ? '"' + r.filePath + '"' : r.filePath);
+                return;
+            }
+            if (!r.url) throw Error('Alma did not return an attachment');
+            Object.assign(f, { url: r.url, mediaType: r.mediaType || blob.type || 'application/octet-stream', name: r.filename || name, uploading: false });
+        } catch (e) {
+            d.files = d.files.filter(x => x !== f);
+            if (f.preview) URL.revokeObjectURL(f.preview);
+            throw e;
+        } finally {
+            if (active === target) drawDraft();
+        }
+    }
+    function ackPending(row) {
+        const p = pendingTurns.get(row.threadId || active);
+        const id = row.metadata?.optimisticId || row.message?.metadata?.optimisticId;
+        if (p && id === p.id) {
+            pendingTurns.delete(row.threadId || active);
+            if ((row.threadId || active) === active) {
+                view.update({ recover: false });
+                notice('');
+            }
+        }
+    }
+    function applyEvent(frame) {
+        const d = frame.data || {};
+        const id = d.threadId || d.id;
+        if (frame.type === 'thread_deleted' && d.id === active) {
+            active = '';
+            thread = null;
+            loadVersion++;
+            loading = false;
+            store.reset([]);
+            view.timeline([]);
+            drawDraft();
+            render();
+            notice('Conversation was removed on Alma. Its local draft is retained in this window.');
+        }
+        if (frame.type === 'thread_created' || frame.type === 'thread_deleted' || frame.type === 'thread_updated') {
+            emit({ kind: 'refresh' });
+            if (d.id === active && frame.type === 'thread_updated') {
+                thread = { ...thread, ...d };
+                modelDraw();
+            }
+        }
+        if (frame.type === 'thread_generating' && d.id === active) {
+            thread = { ...thread, isGenerating: !!d.isGenerating };
+            scheduleRender();
+            return;
+        }
+        if (['generation_completed', 'generation_stopped', 'generation_error'].includes(frame.type) && id === active) {
+            if (thread) thread.isGenerating = false;
+            resnapshot();
+            if (frame.type === 'generation_error') notice('Generation failed on Alma.');
+            status();
+            return;
+        }
+        if (d.threadId !== active) return;
+        if (frame.type === 'message_added' || frame.type === 'message_updated') {
+            const row = d.message?.parts ? d : d.message?.message ? d.message : d;
+            ackPending(row);
+            if (store.upsert(row)) scheduleRender();
+        } else if (frame.type === 'message_deleted') {
+            store.delete(d.messageId || d.id);
+            scheduleRender();
+        } else if (frame.type === 'message_delta') {
+            for (const delta of d.deltas || [d]) {
+                const r = store.delta(delta);
+                if (r === 'gap') {
+                    resnapshot();
+                    break;
+                } else if (r === 'applied') scheduleRender();
+            }
+        }
+    }
+    async function loadSnapshot(target = active) {
+        if (!target) return;
+        const version = ++loadVersion;
+        loading = true;
+        queued = [];
+        try {
+            const t = await read('/api/threads/' + encodeURIComponent(target) + '?tail=' + olderCount);
+            if (version !== loadVersion || target !== active) return;
+            thread = t;
+            store.reset(t.messages);
+            for (const row of t.messages || []) ackPending(row);
+            const wait = queued;
+            queued = [];
+            loading = false;
+            // Authoritative live snapshots include streamEpoch/streamSeq. Replay only
+            // marked known deltas; unmarked buffered deltas trigger another snapshot.
+            for (const frame of wait) {
+                if (frame.type === 'message_delta') {
+                    const d = frame.data || {};
+                    if (!(d.deltas || [d]).every(x => store.marks.get(x.messageId)?.known)) {
+                        resnapshot();
+                        continue;
+                    }
+                }
+                applyEvent(frame);
+            }
+            view.update({ older: t.messagesOffset > 0 });
+            modelDraw();
+            render();
+            if (changesOpen) loadChanges().catch(error);
+            if (pendingTurns.has(target) && !thread.isGenerating && connected) {
+                notice('Previous send not confirmed. It will not be resent automatically.');
+                view.update({ recover: true });
+            }
+        } catch (e) {
+            if (version === loadVersion) {
+                loading = false;
+                error(e);
+            }
+            throw e;
+        }
+    }
+    function resnapshot() {
+        clearTimeout(snapshotTimer);
+        snapshotTimer = setTimeout(() => loadSnapshot().catch(() => {}), 180);
+    }
+    function connect(path, onMessage, onOpen) {
+        let delay = 500;
+        function start() {
+            const s = socket(path);
+            if (path === '/ws/threads') ws = s;
+            s.addEventListener('open', () => {
+                delay = 500;
+                onOpen?.();
+            });
+            s.addEventListener('message', e => {
+                try {
+                    onMessage(JSON.parse(e.data));
+                } catch {
+                    notice('Invalid response from Alma');
+                }
+            });
+            s.addEventListener('close', () => {
+                if (path === '/ws/threads') {
+                    connected = false;
+                    status();
+                    notice(
+                        pendingTurns.has(active) ? 'Connection lost. The previous send will not be repeated automatically.' : 'Connection lost; reconnecting…'
+                    );
+                }
+                setTimeout(start, delay);
+                delay = Math.min(8000, delay * 2);
+            });
+        }
+        start();
+    }
+    async function openThread(id) {
+        if (id === active && thread) return;
+        active = id;
+        thread = null;
+        olderCount = 80;
+        view.update({ recover: pendingTurns.has(id), changes: [] });
+        store.reset([]);
+        view.timeline([]);
+        catalogDraw();
+        drawDraft();
+        render();
+        drawHandoffs();
+        refreshHandoffs();
+        await loadSnapshot(id);
+        requestAnimationFrame(() => {
+            $('scroll').scrollTop = $('scroll').scrollHeight;
+        });
+    }
+    function send(retry = false, messageId = null) {
+        if (!active || !thread || !connected || ws?.readyState !== 1) throw Error('Connect to Alma first');
+        if (pendingTurns.has(active)) throw Error('Previous send has not been confirmed; reconnect or inspect the conversation first');
+        const d = draftOf(),
+            text = d.text,
+            parts = d.files.filter(f => f.url).map(f => ({ type: 'file', url: f.url, mediaType: f.mediaType, filename: f.name }));
+        if (!retry) {
+            if (d.files.some(f => f.uploading)) throw Error('Wait for attachments');
+            if (!text.trim() && !parts.length) return;
+            parts.push({ type: 'text', text });
+        }
+        const id = crypto.randomUUID();
+        const data = {
+            threadId: active,
+            model: thread.model || undefined,
+            tools: ['__auto__'],
+            enabledMCPServerIds: [],
+            userMessage: retry ? null : { role: 'user', parts },
+            retryOfMessageId: retry ? messageId : null,
+            replaceMessageId: null,
+            reasoningEffort: thread.reasoningEffort || undefined,
+            userMessageMetadata: { ...(retry ? {} : { optimisticId: id }), sentAtTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone },
+            fromQuickChat: false,
+        };
+        ws.send(JSON.stringify({ type: !retry && thread.isGenerating ? 'steer_generation' : 'generate_response', data }));
+        if (!retry) {
+            pendingTurns.set(active, { id, text, files: d.files });
+            d.text = '';
+            d.files = [];
+            drawDraft();
+            setTimeout(() => {
+                if (pendingTurns.get(data.threadId)?.id === id && active === data.threadId) {
+                    notice('Send not yet confirmed by Alma. Check the conversation or restore the draft.');
+                    view.update({ recover: true });
+                    resnapshot();
+                }
+            }, 5000);
+        }
+        status();
+    }
+    function recoverDraft() {
+        const p = pendingTurns.get(active);
+        if (!p) return;
+        const d = draftOf();
+        d.text = draftAppend(d.text, p.text);
+        d.files.push(...p.files);
+        pendingTurns.delete(active);
+        drawDraft();
+        view.update({ recover: false });
+        notice('Draft restored. Verify Alma did not already receive the prior message before sending again.');
+    }
+    async function loadChanges() {
+        if (!active) return;
+        const id = active,
+            reply = await read(threadPath() + '/file-writes');
+        if (id !== active) return;
+        const changes = (reply.fileWrites || []).map(fileChange).filter(Boolean);
+        view.update({ changes, changesOpen });
+    }
+    const handoffs = { approvals: '/api/handoff/tool-approvals', questions: '/api/handoff/user-questions' };
+    async function reloadHandoff(kind) {
+        const list = await read(handoffs[kind]);
+        activeRequests.set(kind, Array.isArray(list) ? list : []);
+        drawHandoffs();
+    }
+    function refreshHandoffs() {
+        for (const k of Object.keys(handoffs)) reloadHandoff(k).catch(() => {});
+    }
+    function drawHandoffs() {
+        view.update({
+            approvals: (activeRequests.get('approvals') || []).filter(r => r.threadId === active),
+            questions: (activeRequests.get('questions') || []).filter(r => r.threadId === active),
+        });
+        snapshotState();
+    }
+    async function respond(kind, requestId, response) {
+        await post(handoffs[kind], { requestId, response });
+        await reloadHandoff(kind);
+    }
+    const mailbox = AlmaMailbox.inbox(async m => {
+        emit({ kind: 'stage', value: 'bridge-received' });
+        let ok = false;
+        try {
+            if (m.kind === 'open') {
+                await openThread(m.threadId);
+                ok = true;
+            } else if (m.threadId === active && m.kind === 'draft' && typeof m.value === 'string') {
+                updateDraft(draftAppend(draftOf().text, m.value));
+                ok = true;
+            } else if (m.threadId === active && m.kind === 'image') {
+                const v = JSON.parse(m.value),
+                    bytes = Uint8Array.from(atob(v.Base64), c => c.charCodeAt(0));
+                await upload(new Blob([bytes], { type: v.MediaType }), v.Name, m.threadId);
+                ok = true;
+            }
+        } catch (e) {
+            error(e);
+        } finally {
+            mailbox.ack({ kind: 'ack', id: m.id, ok });
+            emit({ kind: 'stage', value: 'bridge-ack' });
+        }
+    }, emit);
+    AlmaBridge.listen = m => {
+        if (m.kind === 'catalog') {
+            catalog = m;
+            catalogDraw();
+        } else if (m.kind === 'active') {
+            catalog.active = m.id;
+            catalog.project = m.project;
+            catalogDraw();
+        } else if (m.kind === 'bridge') mailbox.receive(m.payload);
+        else if (m.kind === 'offline') notice('Start Alma then refresh.');
+        else if (test && m.kind === 'testProbe') {
+            snapshotState();
+        } else if (test && m.kind === 'testClick') {
+            const target = m.target;
+            if (target === 'link') [...$('messages').querySelectorAll('.filelink')].find(b => b.textContent.endsWith(':2'))?.click();
+            else if (target === 'changes') $('changeButton').click();
+            else if (target === 'recorded') $('changes').querySelector('button')?.click();
+            else if (target === 'send') $('send').click();
+            else if (target === 'allow') $('handoffs').querySelector('button')?.click();
+            else if (target === 'composition') {
+                const input = $('draft');
+                input.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }));
+                input.value = draftAppend(input.value, '中文输入测试');
+                input.dispatchEvent(new InputEvent('input', { bubbles: true, data: '中文输入测试', isComposing: true }));
+                input.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter', cancelable: true }));
+                input.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true }));
+            } else if (target === 'quote') {
+                const text = $('messages').querySelectorAll('.assistant .markdown p')[1];
+                if (text) {
+                    const r = document.createRange();
+                    r.selectNodeContents(text);
+                    window.getSelection().removeAllRanges();
+                    window.getSelection().addRange(r);
+                    document.dispatchEvent(new Event('selectionchange'));
+                    setTimeout(() => $('quote').click(), 60);
+                }
+            } else if (target === 'pasteFile') {
+                const dt = new DataTransfer();
+                dt.items.add(new File(['fixture notes'], 'review notes.txt', { type: 'text/plain' }));
+                $('draft').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+            } else if (target === 'dropImage') {
+                const bytes = Uint8Array.from(atob(m.value), c => c.charCodeAt(0)),
+                    dt = new DataTransfer();
+                dt.items.add(new File([bytes], 'dropped.png', { type: 'image/png' }));
+                document.body.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
+            } else if (target === 'model' || target === 'effort') {
+                const select = $(target);
+                select.value = m.value;
+                select.dispatchEvent(new Event('change', { bubbles: true }));
+            }
+        }
+    };
+    // Solid view actions. The protocol controller owns Alma IDs/drafts/events;
+    // presentation components do not know about the REST / WS transport.
+    const act =
+        fn =>
+        (...args) =>
+            Promise.resolve()
+                .then(() => fn(...args))
+                .catch(error);
+    view = mountView({
+        refresh: () => {
+            emit({ kind: 'refresh' });
+            resnapshot();
+            refreshHandoffs();
+        },
+        project: id => emit({ kind: 'project', id }),
+        open: id => {
+            if (id) emit({ kind: 'open', id });
+        },
+        newThread: () => emit({ kind: 'new' }),
+        addProject: () => emit({ kind: 'addProject' }),
+        edit: updateDraft,
+        send: act(() => send()),
+        retry: act(id => send(true, id)),
+        recover: recoverDraft,
+        stop: act(() => {
+            if (!connected) throw Error('Not connected');
+            ws.send(JSON.stringify({ type: 'stop_generation', data: { threadId: active } }));
+        }),
+        model: act(async id => {
+            if (active && id) {
+                await post(threadPath(), { model: id }, 'PUT');
+                await loadSnapshot();
+            }
+        }),
+        effort: act(async value => {
+            if (active) {
+                await post(threadPath(), { reasoningEffort: value || null }, 'PUT');
+                await loadSnapshot();
+            }
+        }),
+        older: act(async () => {
+            const sc = $('scroll'),
+                prev = sc.scrollHeight;
+            olderCount = Math.min(2000, olderCount + 80);
+            await loadSnapshot();
+            requestAnimationFrame(() => {
+                sc.scrollTop = sc.scrollHeight - prev;
+            });
+        }),
+        changes: act(async () => {
+            changesOpen = !changesOpen;
+            view.update({ changesOpen });
+            if (changesOpen) await loadChanges();
+        }),
+        upload: f => upload(f, f.name, active).catch(error),
+        removeAttachment: f => {
+            const d = draftOf();
+            const item = d.files.find(x => x.id === f.id);
+            d.files = d.files.filter(x => x.id !== f.id);
+            if (item?.preview) URL.revokeObjectURL(item.preview);
+            drawDraft();
+        },
+        file: nativeLink,
+        imageURL,
+        approve: act((id, action) => respond('approvals', id, { action })),
+        answer: act((id, action, answers) => respond('questions', id, { action, answers })),
+        quote: () => {
+            if (selectedText)
+                updateDraft(
+                    draftAppend(
+                        draftOf().text,
+                        selectedText
+                            .split('\n')
+                            .map(l => '> ' + l)
+                            .join('\n')
+                    )
+                );
+            selectedText = '';
+            view.update({ quotation: '' });
+            $('draft').focus();
+        },
+        selection: text => {
+            selectedText = text;
+            view.update({ quotation: text });
+        },
+    });
+    document.body.addEventListener('dragover', e => {
+        if (e.dataTransfer.types.includes('Files')) {
+            e.preventDefault();
+            document.body.classList.add('dragging');
+        }
+    });
+    document.body.addEventListener('dragleave', () => document.body.classList.remove('dragging'));
+    document.body.addEventListener('drop', e => {
+        if (e.dataTransfer.files.length) {
+            e.preventDefault();
+            const target = active;
+            for (const f of e.dataTransfer.files) upload(f, f.name, target).catch(error);
+        }
+        document.body.classList.remove('dragging');
+    });
+    document.addEventListener('selectionchange', () => {
+        const s = window.getSelection(),
+            messages = $('messages');
+        selectedText = s && messages.contains(s.anchorNode) && messages.contains(s.focusNode) ? s.toString().slice(0, 20000) : '';
+        view.update({ quotation: selectedText });
+    });
+    addEventListener('error', () => emit({ kind: 'stage', value: 'script-error' }));
+    addEventListener('unhandledrejection', () => emit({ kind: 'stage', value: 'promise-rejection' }));
+    emit({ kind: 'stage', value: 'document-loaded' });
+    emit({ kind: 'ready' });
+    read('/api/models')
+        .then(r => {
+            models = r.data || [];
+            modelDraw();
+        })
+        .catch(error);
+    connect(
+        '/ws/threads',
+        frame => {
+            if (loading) {
+                if (queued.length < 512) queued.push(frame);
+                else resnapshot();
+            } else applyEvent(frame);
+        },
+        () => {
+            connected = true;
+            notice('');
+            status();
+            if (active) resnapshot();
+            emit({ kind: 'refresh' });
+        }
+    );
+    for (const [kind, route] of Object.entries(handoffs))
+        connect(
+            route.replace('/api/', '/ws/'),
+            () => reloadHandoff(kind).catch(() => {}),
+            () => reloadHandoff(kind).catch(() => {})
+        );
+}

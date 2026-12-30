@@ -2,10 +2,7 @@ const path=require('node:path'),crypto=require('node:crypto');
 function directHTML(webview,dir,toUri,test=false){
  const nonce=crypto.randomBytes(16).toString('hex'),script=n=>'<script nonce="'+nonce+'" src="'+toUri(path.join(dir,n))+'"></script>';
  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src ${webview.cspSource}; img-src blob: data:; font-src none; connect-src none; form-action none; base-uri none"><link rel="stylesheet" href="${toUri(path.join(dir,'chat.css'))}"></head><body data-test="${test}">
- <header><div class="bar"><strong>Alma</strong><span id="status" role="status">Connecting…</span><button id="refresh" title="Refresh projects and connection">↻</button></div><select id="projects" aria-label="Alma project"></select><div class="bar"><select id="threads" aria-label="Alma conversations"></select><button id="new" title="New chat">+</button><button id="addProject" title="Add current VS Code workspace">Folder+</button></div></header>
- <div id="notice" role="status" hidden></div><main id="scroll"><button id="older" hidden>Load earlier messages</button><div id="messages"><div class="empty">Select an existing Alma conversation.</div></div><div id="changes" hidden></div></main>
- <button id="quote" hidden title="Insert selected message text into draft">Quote selection</button>
- <section id="handoffs"></section><footer><div id="attachments"></div><textarea id="draft" aria-label="Message Alma" placeholder="Ask Alma…  Drop or paste attachments" rows="3" disabled></textarea><div class="bar"><label class="attach" title="Attach files">＋<input id="files" type="file" multiple aria-label="Attach files"></label><select id="model" aria-label="Model"></select><select id="effort" aria-label="Reasoning"><option value="">Default</option></select><button id="changeButton" title="Recorded changes">Diff</button></div><div class="bar"><small id="activity"></small><button id="restoreDraft" hidden>Restore draft</button><button id="stop" hidden>Stop</button><button id="send" class="primary" disabled>Send</button></div></footer>
- ${script('media/marked.umd.js')}${script('bridge-mailbox.js')}${script('chat-state.js')}${script('webview-runtime.js')}${script('chat.js')}</body></html>`
+ <div id="app"></div>
+ ${script('bridge-mailbox.js')}${script('chat-state.js')}${script('webview-runtime.js')}${script('media/chat.js')}</body></html>`
 }
 module.exports={directHTML};

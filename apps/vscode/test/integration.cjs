@@ -22,11 +22,13 @@ async function run(){
   if(u.pathname==='/api/workspaces')res.end(JSON.stringify(workspaces));
   else if(u.pathname==='/api/threads')res.end(JSON.stringify([thread]));
   else if(u.pathname==='/api/threads/'+thread.id+'/file-writes')res.end(JSON.stringify({fileWrites:[{type:'edit',filePath:'src/App.tsx',oldString:'const count = 0;\n',newString:'const count = 1;\n'}]}));
+  else if(u.pathname==='/api/threads/'+thread.id&&req.method==='PUT'){let body='';req.on('data',c=>body+=c);req.on('end',()=>{Object.assign(thread,JSON.parse(body));res.end(JSON.stringify(thread))})}
   else if(u.pathname==='/api/threads/'+thread.id)res.end(JSON.stringify({...thread,messages}));
-  else if(u.pathname==='/api/models')res.end(JSON.stringify({data:[{id:'model',name:'Test Model',providerId:'fixture',providerName:'Fixture',providerType:'openai',capabilities:{reasoning:true,vision:true}}]}));
+  else if(u.pathname==='/api/models')res.end(JSON.stringify({data:[{id:'model',name:'Test Model',providerId:'fixture',providerName:'Fixture',providerType:'openai',capabilities:{reasoning:true,vision:true,reasoningLevels:['low','high']}},{id:'model2',name:'Second Model',providerId:'fixture',providerName:'Fixture',capabilities:{reasoning:true,reasoningLevels:['low','high']}}]}));
   else if(u.pathname==='/api/settings')res.end('{}');
   else if(u.pathname==='/api/workspaces/'+workspaces[0].id)res.end(JSON.stringify(workspaces[0]));
   else if(u.pathname==='/api/attachments/image'&&req.method==='POST'){const chunks=[];req.on('data',c=>chunks.push(c));req.on('end',()=>{assert.deepEqual(Buffer.concat(chunks),png);res.end(JSON.stringify({url:'http://127.0.0.1:'+server.address().port+'/api/gallery/fixture.png',filename:'fixture.png',mediaType:'image/png'}))});}
+  else if(u.pathname==='/api/attachments/file'&&req.method==='POST'){let body='';req.on('data',c=>body+=c);req.on('end',()=>{assert.equal(body,'fixture notes');assert.equal(decodeURIComponent(req.headers['x-alma-filename']),'review notes.txt');res.end(JSON.stringify({filePath:path.join(root,'review notes.txt'),filename:'review notes.txt',size:body.length}))})}
   else if(u.pathname==='/api/gallery/fixture.png'){res.setHeader('Content-Type','image/png');res.end(png)}
   else if(u.pathname==='/api/handoff/tool-approvals'){
    if(req.method==='POST'){let body='';req.on('data',c=>body+=c);req.on('end',()=>{assert.deepEqual(JSON.parse(body),{requestId:'fixture-approval',response:{action:'allow_once'}});approvals.splice(0);res.end('{}')})}else res.end(JSON.stringify(approvals))
@@ -34,7 +36,7 @@ async function run(){
   else res.end('[]');
  });
  const wss=new WebSocketServer({noServer:true}),threadSockets=new Set();
- server.on('upgrade',(r,s,h)=>wss.handleUpgrade(r,s,h,ws=>{if(r.url==='/ws/threads'){threadSockets.add(ws);ws.on('close',()=>threadSockets.delete(ws))}ws.on('message',raw=>{requests.push(['WS',raw.toString()]);const frame=JSON.parse(raw);if(frame.type==='generate_response'){const d=frame.data;assert.equal(d.threadId,thread.id);const m={id:'sent-fixture',threadId:thread.id,metadata:{optimisticId:d.userMessageMetadata.optimisticId},message:{...d.userMessage,id:'sent'}};messages.push(m);for(const t of threadSockets)t.send(JSON.stringify({type:'message_added',data:m}));}});wss.emit('connection',ws,r)}));
+ server.on('upgrade',(r,s,h)=>wss.handleUpgrade(r,s,h,ws=>{if(r.url==='/ws/threads'){threadSockets.add(ws);ws.on('close',()=>threadSockets.delete(ws))}ws.on('message',raw=>{requests.push(['WS',raw.toString()]);const frame=JSON.parse(raw);if(frame.type==='generate_response'){const d=frame.data;assert.equal(d.threadId,thread.id);assert.equal(d.model,'fixture:model2');assert.equal(d.reasoningEffort,'high');assert.equal(d.userMessage.parts.filter(p=>p.type==='file').length,2);const m={id:'sent-fixture',threadId:thread.id,metadata:{optimisticId:d.userMessageMetadata.optimisticId},message:{...d.userMessage,id:'sent'}};messages.push(m);for(const t of threadSockets)t.send(JSON.stringify({type:'message_added',data:m}));}});wss.emit('connection',ws,r)}));
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});
  try{
    await vscode.workspace.getConfiguration('alma').update('port',server.address().port,vscode.ConfigurationTarget.Global);
@@ -91,9 +93,21 @@ async function run(){
    await vscode.commands.executeCommand('alma.addSelection');
    await until(()=>chat.testState?.draft.includes('const count = 0;')&&chat.testState.draft.includes('tool before excerpt'),'historical before code inserted');
    await vscode.commands.executeCommand('alma.chat.focus');await shot('vscode-before-selection-in-draft');
+   console.log('Alma phase: real DOM IME composition and quoted selection');
+   await chat.tell({kind:'testClick',target:'composition'});
+   await until(()=>chat.testState?.draft.includes('中文输入测试'),'Chinese composition retained');
+   assert.equal(requests.filter(r=>r[0]==='WS'&&r[1].includes('generate_response')).length,0,'IME Enter must not send');
+   await chat.tell({kind:'testClick',target:'quote'});
+   await until(()=>chat.testState?.draft.includes('> Use the existing shared type.'),'selected message text quoted');
    console.log('Alma phase: attach image from native host');
    await vscode.commands.executeCommand('alma.addFile',vscode.Uri.file(path.join(root,'fixture.png')));
    await until(()=>chat.testState?.attachments.some(a=>a.uploaded),'real image attachment upload');
+   await chat.tell({kind:'testClick',target:'dropImage',value:png.toString('base64')});
+   await until(()=>chat.testState?.attachments.filter(a=>a.uploaded).length===2,'real dropped image upload');
+   await chat.tell({kind:'testClick',target:'pasteFile'});
+   await until(()=>chat.testState?.draft.includes('review notes.txt'),'pasted nonimage becomes persisted path');
+   await chat.tell({kind:'testClick',target:'model',value:'fixture:model2'});await until(()=>thread.model==='fixture:model2'&&chat.testState?.model==='fixture:model2','model update persisted');
+   await chat.tell({kind:'testClick',target:'effort',value:'high'});await until(()=>thread.reasoningEffort==='high','reasoning level persisted');
    await shot('vscode-attachment');
    console.log('Alma phase: synthetic streaming message');
    await until(()=>threadSockets.size>0,'live thread socket');

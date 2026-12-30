@@ -1,5 +1,7 @@
 /media/
-/.build-deps/
 /*.vsix
 /LICENSE
 /test/.deps/
+
+/ui/node_modules/
+/.build-deps/

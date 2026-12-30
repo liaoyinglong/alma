@@ -30,7 +30,7 @@ class Chat {
     view.webview.onDidReceiveMessage(m=>this.receive(m).catch(e=>vscode.window.showErrorMessage('Alma: '+e.message)));
     try{
       const dir=this.context.extensionPath;
-      await fs.access(path.join(dir,'media','marked.umd.js'));
+      await fs.access(path.join(dir,'media','chat.js'));
       this.transport=new HostTransport(configuredPort(),m=>this.tell(m));
       view.webview.html=directHTML(view.webview,dir,p=>view.webview.asWebviewUri(vscode.Uri.file(p)).toString(),this.context.extensionMode===vscode.ExtensionMode.Test);
       const refresh=()=>this.refresh().catch(()=>this.tell({kind:'offline'}));
