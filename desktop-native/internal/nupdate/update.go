@@ -108,6 +108,9 @@ func (u *Updater) Check(ctx context.Context) (*Update, error) {
 	if c == nil {
 		return nil, ErrNotPackaged
 	}
+	if c.ManualOnly {
+		return nil, errors.New("nupdate: this Lite build is updated manually")
+	}
 	feedURL, err := checkURL(c.FeedURL())
 	if err != nil {
 		return nil, err
@@ -215,6 +218,9 @@ func (u *Updater) MarkRelaunch() error {
 func (up *Update) Install(ctx context.Context, progress func(done, total int64)) error {
 	u := up.u
 	c := u.Config
+	if c != nil && c.ManualOnly {
+		return errors.New("nupdate: this Lite build is updated manually")
+	}
 	if u.hd1AlreadyStaged(up.Version) {
 		return nil // hd1_supersede.go: downloaded once already
 	}

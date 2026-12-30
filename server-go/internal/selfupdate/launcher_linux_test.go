@@ -65,3 +65,42 @@ func TestServiceStartsDownloadedCopy(t *testing.T) {
 		}
 	}
 }
+
+// A preexisting higher Full version and saved settings must not supersede
+// the manual Lite archive. The executable fixtures just report their env.
+func TestLiteLauncherDoesNotStartOrDeleteCachedFull(t *testing.T) {
+	script, err := os.ReadFile("../../../electron/headless/alma-server-launcher.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tmp := t.TempDir()
+	pkg := filepath.Join(tmp, "pkg")
+	data := filepath.Join(tmp, "data")
+	full := filepath.Join(data, "server", "versions", "9.9.9")
+	for dir, version := range map[string]string{pkg: "1.0.0", full: "9.9.9"} {
+		for name, body := range map[string]string{"bin/alma-server": string(script), "VERSION": version + "\n", "runtime/node": "#!/bin/sh\n", "lib/server.mjs": "", "go/alma-server": "#!/bin/sh\nprintf '%s|%s|%s|%s' \"$ALMA_SERVER_HOME\" \"$ALMA_SERVER_VERSIONS\" \"$ALMA_AUTO_UPDATE\" \"$ALMA_LITE\"\n"} {
+			file := filepath.Join(dir, name)
+			if err := os.MkdirAll(filepath.Dir(file), 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(file, []byte(body), 0755); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(pkg, "resources"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkg, "resources", "ALMA_BUILD_PROFILE"), []byte("lite\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(filepath.Join(pkg, "bin", "alma-server"), "--version")
+	cmd.Env = append(os.Environ(), "ALMA_DATA_DIR="+data, "ALMA_SERVER_VERSIONS="+filepath.Dir(full), "ALMA_AUTO_UPDATE=1", "ALMA_LITE=0")
+	got, err := cmd.CombinedOutput()
+	if err != nil || string(got) != pkg+"||0|1" {
+		t.Fatalf("%q %v", got, err)
+	}
+	if _, err := os.Stat(filepath.Join(full, "bin", "alma-server")); err != nil {
+		t.Fatal(err)
+	}
+}

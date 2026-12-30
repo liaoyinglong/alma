@@ -123,3 +123,8 @@ Compare [actual request fixtures in both profiles](docs/lite-tool-wire.md), incl
 ### P4b — dedicated runtime dependency inputs
 - Standalone and desktop Lite no longer install the Discord SDK or stage the compiled Whisper worker. Native desktop additionally omits Whisper's JavaScript loader and platform-specific CPU/GPU runtime packages. The Full build still loads and checks its binding.
 - No claim that all Channel/Voice implementation is gone from server.mjs: the paths above are artifact boundaries. Shared `ws`, screen JPEG, file/text, embedding and presentation infrastructure stay. Both package audit jobs verify omissions on real distributions; no inference of a byte saving from dev node_modules.
+
+### P5 — maintenance and safe local rollout
+- `docs/lite-maintainer.md`: branch roles, safe upstream replay, package selection and rollback, Full/Lite and Android acceptance gates.
+- Lite desktop and standalone packages use manual updates only; inherited upstream Full feeds/cached versions must not replace them. The package audit has read-only repository permissions and never publishes. Existing release automation is unchanged; do not dispatch it or push release tags for these review builds. No release, pairing or deployment.
+- A future signed update channel, actual real-phone pairing and platform-specific size measurements are **not** implemented or implied by Linux evidence.

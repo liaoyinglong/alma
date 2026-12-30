@@ -21,6 +21,14 @@
 self=$(readlink -f "$0")
 root=$(dirname "$(dirname "$self")")
 
+# A physically Lite package must never choose an older Full/upstream
+# installation from the user's shared versions directory. This fork ships
+# review builds, not a signed update feed. Leave every old install untouched.
+if [ "$(cat "$root/resources/ALMA_BUILD_PROFILE" 2>/dev/null)" = lite ]; then
+    unset ALMA_SERVER_VERSIONS
+    export ALMA_AUTO_UPDATE=0 ALMA_LITE=1 ALMA_SERVER_SUPERVISED=1
+fi
+
 if [ "${ALMA_SERVER_SUPERVISED:-}" = 1 ]; then
     unset ALMA_SERVER_SUPERVISED
     export ALMA_SERVER_HOME="$root"
