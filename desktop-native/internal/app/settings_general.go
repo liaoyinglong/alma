@@ -127,7 +127,7 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 		sGroup(c.Key("behavior"), p, T("settings.generalGroups.behavior", "Behavior"), func() {
 			a.hdsModeRow(c, p)  // hds_off.go: Alma and Herdr, Alma only, Herdr only
 			a.featuresRow(c, p) // features_shown.go: which optional features show (X: @Ecc1esia_)
-			if s.on("general.herdrEnabled") {
+			if liteSectionAvailable("herdr") && s.on("general.herdrEnabled") {
 				a.hdsAgentsSetting(c, p)    // hds_agents_setting.go: installed, or Install (X: @heyiwei5)
 				a.hdsAccountsSetting(c, p)  // hds_accounts.go: further logins of Claude Code and Codex (X: @denia37x)
 				a.hdsDefaultAgentRow(c, p)  // hds_default_agent.go: default agent for new Herdr chats (X: @DesperateGuts)
@@ -146,7 +146,9 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 			}
 			// electron/herdr/send-skill.ts: alma-send-file and alma-swarm in the agents' skills folders; off takes Alma's copies away.
 			// settings_agent_skills.go: one check per skill under it (Discord: royce).
-			s.agentSkillsRow(c, p, mac && !a.rcRemote())
+			if liteSectionAvailable("herdr") {
+				s.agentSkillsRow(c, p, mac && !a.rcRemote())
+			}
 			s.d1HerdrNotifyRows(c, p) // d1_herdr_notify.go
 			s.toggleRow(c, p, "settings-general-keep-awake", "general.keepAwakeWhileAgentsWork",
 				T("settings.general.keepAwake", "Keep the computer awake while agents work"), "", false) // ux22_awake.go
@@ -155,7 +157,7 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 				T("settings.generalShort.autoResumeUsageLimit", "Automatically snooze rate-limited chats and send Continue when the limit resets"), false)
 			s.toggleRow(c, p, "settings-general-quick-chat", "general.quickChatHideOnBlur",
 				T("settings.quickChat.hideOnBlur", "Hide quick chat on blur"), "", false)
-			a.generalConfirmRows(c, p, s.on("general.herdrEnabled"))
+			a.generalConfirmRows(c, p, liteSectionAvailable("herdr") && s.on("general.herdrEnabled"))
 		})
 
 		sGroup(c.Key("system"), p, T("settings.generalGroups.system", "System"), func() {

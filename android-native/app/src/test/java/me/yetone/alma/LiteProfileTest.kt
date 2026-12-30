@@ -8,6 +8,13 @@ class LiteProfileTest {
         assertEquals(!BuildConfig.LITE_PROFILE, LiteProfile.voiceAvailable)
         assertEquals(!BuildConfig.LITE_PROFILE, LiteProfile.channelsAvailable)
         assertEquals(!BuildConfig.LITE_PROFILE, LiteProfile.personalAvailable)
+        assertEquals(!BuildConfig.LITE_PROFILE, LiteProfile.herdrAvailable)
+    }
+
+    @Test fun herdrPaneRestoreKeepsChatAndIndependentBoard() {
+        val ids = listOf(me.yetone.alma.agents.AgentRoute.HOME, me.yetone.alma.agents.AgentRoute.pane("old"), "saved-chat", me.yetone.alma.agents.AgentRoute.BOARDS)
+        val actual = me.yetone.alma.threads.NavRestore.sanitizeIds(ids, false) { false }
+        assertEquals(if (LiteProfile.herdrAvailable) ids else listOf("saved-chat", me.yetone.alma.agents.AgentRoute.BOARDS), actual)
     }
 
     @Test fun oldHomeRouteDoesNotHideRegularChat() {

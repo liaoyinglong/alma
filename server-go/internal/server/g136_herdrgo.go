@@ -61,6 +61,9 @@ var herdrGoSocketPaths = map[string]bool{"/ws/herdr": true, "/ws/herdr/chat": tr
 // herdrGoRuntime builds the runtime for the Service when the gate is on
 // (nil otherwise). Nothing runs until herdrGoStart.
 func (s *Server) herdrGoRuntime(o herdr.RuntimeOptions) *herdr.Runtime {
+	if liteprofile.Enabled() {
+		return nil
+	}
 	if s.herdrSvc == nil || !herdrGoOn(os.Getenv(herdrGoKey), testing.Testing()) {
 		return nil
 	}

@@ -711,6 +711,10 @@ func (a *App) updRestoreStep() {
 		}
 	}
 
+	if liteHerdrRouteUnavailable(snap.Route) {
+		a.updRestoreFinish("home")
+		return
+	}
 	if herdr.IsAgentsPath(snap.Route) {
 		a.updRestoreAgents(snap)
 		return

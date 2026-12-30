@@ -556,6 +556,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     private var socket: BackendSocket? = null
 
     fun start() {
+        if (!me.yetone.alma.LiteProfile.herdrAvailable) return
         if (loop != null) return
         loop = scope.launch { run() }
         prLoop = scope.launch { pollPRs() }
@@ -588,6 +589,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
     /** After a resume: an Alma that lacked herdr may have been updated, and
      *  a socket on a dead link redials. */
     fun kick() {
+        if (!me.yetone.alma.LiteProfile.herdrAvailable) return
         if (recheckIfUnavailable()) return
         refreshPRs()
         refreshGoalLoops()
@@ -601,6 +603,7 @@ class AgentsModel(val backend: Backend, private val scope: CoroutineScope, val c
      *  so it redials by itself). Closing it on every foreground only made
      *  the page lose the Mac for a beat. */
     fun recheckIfUnavailable(): Boolean {
+        if (!me.yetone.alma.LiteProfile.herdrAvailable) return false
         if (available != false) return false
         available = null
         stop()

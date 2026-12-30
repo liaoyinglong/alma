@@ -61,6 +61,7 @@ object NavRestore {
         return ids.filter { id ->
             id.isNotEmpty() &&
                 (me.yetone.alma.LiteProfile.personalAvailable || !me.yetone.alma.personal.PersonalRoute.isPersonalPage(id)) &&
+                (me.yetone.alma.LiteProfile.herdrAvailable || !AgentRoute.isAgentPage(id) || id == AgentRoute.BOARDS || id == AgentRoute.LEGION || id.startsWith(AgentRoute.BOARD_PREFIX)) &&
                 !id.startsWith(AgentRoute.NEW_PREFIX) &&
                 (!id.startsWith("draft-") || hasLiveThread(id))
         }

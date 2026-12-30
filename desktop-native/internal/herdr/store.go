@@ -12,6 +12,7 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -497,6 +498,13 @@ func sleepCtx(ctx context.Context, d time.Duration) {
 }
 
 func (s *Store) run(ctx context.Context) {
+	if os.Getenv("ALMA_LITE") != "0" {
+		s.update(func(st *State) { st.Available = AvailNo; st.HerdrOnline = false })
+		// Remote display/Chat keep the registry and tunnel, but no agent
+		// socket or polling. Health still provides display capability.
+		s.loadDisplay(ctx)
+		return
+	}
 	// An older Alma answers unknown routes with its web app, not JSON.
 	// A 5xx is no answer from the host's Alma at all: the remote proxy's
 	// host_unreachable while the computer sleeps. Taking it for "too old"

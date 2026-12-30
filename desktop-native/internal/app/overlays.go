@@ -17,6 +17,9 @@ import (
 
 // navigate enters id ("" = new chat), recording where we came from.
 func (a *App) navigate(id string) {
+	if liteHerdrRouteUnavailable(id) {
+		id = ""
+	}
 	a.rcRoot().updRestoreUserNav()
 	if a.rc.parent != nil && herdr.IsAgentsPath(id) { // herdr is this computer's side (rc_host.go)
 		a.rc.parent.navigate(id)
@@ -53,6 +56,9 @@ func (a *App) pushNav(id string) {
 // routeAlive reports whether a history entry can still be entered.
 // With Use set to Herdr only, Alma's routes are not (hds_off.go).
 func (a *App) routeAlive(id string) bool {
+	if liteHerdrRouteUnavailable(id) {
+		return false
+	}
 	if id == "/team" && !liteSectionAvailable("team") {
 		return false
 	}
@@ -420,3 +426,9 @@ func (a *App) toolModelReminder(c *ui.Context, p *theme.Palette) {
 }
 
 var _ = time.Second
+
+// Boards & Legion and Remote Desktop are independent of the Herdr
+// pane browser; never block them or ordinary ACP here.
+func liteHerdrRouteUnavailable(id string) bool {
+	return !liteSectionAvailable("herdr") && !hdsAlmaRoute(id) && !hdsOnScreen(id) && id != bdRoute && id != lgRoute
+}

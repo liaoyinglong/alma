@@ -620,6 +620,9 @@ func storedSettings(ctx context.Context, db *sql.DB) *jsonx.Object {
 // herdrSkillsNeed: with the kill switch set, a skill file Node's boot would
 // write wakes it at boot. Node's boot writes nothing with the setting off.
 func (s *Server) herdrSkillsNeed(ctx context.Context, db *sql.DB) string {
+	if liteprofile.Enabled() {
+		return ""
+	}
 	if os.Getenv(herdrSkillsKill) != "1" {
 		return ""
 	}
@@ -640,6 +643,9 @@ func (s *Server) herdrSkillsNeed(ctx context.Context, db *sql.DB) string {
 // syncAgentSkills(true) when the setting is on; off, the boot removes
 // nothing (only turning it off does, herdrSkillsWritten).
 func (s *Server) installHerdrSkills(ctx context.Context, db *sql.DB) {
+	if liteprofile.Enabled() {
+		return
+	}
 	if os.Getenv(herdrSkillsKill) == "1" {
 		return
 	}
@@ -657,6 +663,9 @@ func (s *Server) installHerdrSkills(ctx context.Context, db *sql.DB) {
 // flipped, syncAgentSkills(on) installs or removes Alma's copies. With the
 // kill switch set Node does it: it is woken and handed the write.
 func (s *Server) herdrSkillsWritten(previous, current *jsonx.Object) {
+	if liteprofile.Enabled() {
+		return
+	}
 	on := herdr.AgentSkillsOn(current)
 	off := herdr.AgentSkillsOff(current)
 	if herdr.AgentSkillsOn(previous) == on && slices.Equal(herdr.AgentSkillsOff(previous), off) {

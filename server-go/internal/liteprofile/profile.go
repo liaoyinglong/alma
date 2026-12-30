@@ -97,3 +97,26 @@ func PersonalPath(path string) bool {
 	}
 	return false
 }
+
+// HerdrPath removes the coding-agent surface, not the shared transport or
+// historical attachments. Keep /api/herdr-remote and /api/alma-remote,
+// health, screen/Chrome and the remembered-computer discovery API.
+func HerdrPath(path string) bool {
+	if !Enabled() {
+		return false
+	}
+	path = strings.ToLower(path)
+	if path == "/ws/herdr" || strings.HasPrefix(path, "/ws/herdr/") {
+		return true
+	}
+	if path != "/api/herdr" && !strings.HasPrefix(path, "/api/herdr/") {
+		return false
+	}
+	for _, name := range []string{"info", "sysinfo", "computers", "file", "image", "sent", "upload", "dirs", "put", "open-url"} {
+		base := "/api/herdr/" + name
+		if path == base || strings.HasPrefix(path, base+"/") {
+			return false
+		}
+	}
+	return true
+}

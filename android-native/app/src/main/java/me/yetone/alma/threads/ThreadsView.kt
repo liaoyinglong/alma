@@ -136,7 +136,7 @@ fun ThreadsView(app: AppModel) {
     LaunchedEffect(shownKey, shownLive) {
         if (shownLive != null && shownLive != shownKept) { shownKept = shownLive; Defaults.set(shownKey, shownLive) }
     }
-    val shown = shownLive ?: shownKept ?: use.ALMA
+    val shown = if (!me.yetone.alma.LiteProfile.herdrAvailable) use.ALMA else shownLive ?: shownKept ?: use.ALMA
     val herdrShown = shown != use.ALMA
     // Use herdr only (the phone's, or the computer's, desktop hds_off.go;
     // Discord: royce): the phone opens on herdr and has no Alma side. Only
@@ -185,10 +185,10 @@ fun ThreadsView(app: AppModel) {
         stateSaver = Saver(
             save = { it.name },
             restore = { name ->
-                if (!safeMode && name == SidebarSide.Herdr.name) SidebarSide.Herdr else SidebarSide.Alma
+                if (me.yetone.alma.LiteProfile.herdrAvailable && !safeMode && name == SidebarSide.Herdr.name) SidebarSide.Herdr else SidebarSide.Alma
             },
         ),
-    ) { mutableStateOf(if (safeMode) SidebarSide.Alma else (fallback?.side ?: if (herdrOnly) SidebarSide.Herdr else SidebarSide.Alma)) }
+    ) { mutableStateOf(if (safeMode || !me.yetone.alma.LiteProfile.herdrAvailable) SidebarSide.Alma else (fallback?.side ?: if (herdrOnly) SidebarSide.Herdr else SidebarSide.Alma)) }
     var herdrWarmed by remember { mutableStateOf(phoneSide == SidebarSide.Herdr) }
     var draggingSide by remember { mutableStateOf(false) }
     val sideSlide = remember { Animatable(if (phoneSide == SidebarSide.Herdr) 1f else 0f) }

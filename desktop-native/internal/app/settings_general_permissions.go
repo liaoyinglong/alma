@@ -33,7 +33,7 @@ func (a *App) permissionRows(c *ui.Context, p *theme.Palette) {
 			T("settings.general.permissionRequest.highRiskOnly", "Ask only for high-risk commands"),
 			T("settings.generalShort.highRiskOnly", "Commands the tool model rates low or medium risk run without asking"), false)
 	}
-	if !s.on("general.herdrEnabled") {
+	if !liteSectionAvailable("herdr") || !s.on("general.herdrEnabled") {
 		return
 	}
 	s.toggleRow(c, p, "settings-general-herdr-skip-perms", "general.herdrSkipPermissions",

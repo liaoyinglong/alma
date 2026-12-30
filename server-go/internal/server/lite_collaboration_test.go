@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
@@ -176,6 +177,39 @@ func TestLiteCollaborationPersonalHTTP(t *testing.T) {
 	for _, path := range []string{"/api/threads", "/api/threads/old-bot-thread", "/api/cron/jobs", "/api/webhooks", "/api/mcp-servers", "/api/mobile-relay/status", "/api/people-search"} {
 		if liteprofile.PersonalPath(path) {
 			t.Errorf("core %s blocked", path)
+		}
+	}
+}
+
+func TestLiteCollaborationHerdrHTTP(t *testing.T) {
+	t.Setenv("ALMA_LITE", "1")
+	t.Setenv("ALMA_GO_HERDR", "1")
+	s := New(Config{DataDir: t.TempDir(), Routes: "all"})
+	if s.herdrRT != nil {
+		t.Fatal("Herdr runtime installed in Lite")
+	}
+	// Settings changes and the lazy boot no longer access user agent folders.
+	if (*Server)(nil).herdrSkillsNeed(context.Background(), nil) != "" {
+		t.Fatal("skills wake before profile check")
+	}
+	(*Server)(nil).installHerdrSkills(context.Background(), nil)
+	(*Server)(nil).herdrSkillsWritten(nil, nil)
+	s.early.Store(true)
+	for _, path := range []string{"/api/herdr/launch", "/api/herdr/setup/install", "/api/herdr/rpc", "/api/herdr/agents", "/api/herdr/workspaces", "/ws/herdr", "/ws/herdr/chat"} {
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, httptest.NewRequest("POST", "http://127.0.0.1"+path, nil))
+		if w.Code != 404 {
+			t.Errorf("%s: %d", path, w.Code)
+		}
+	}
+	w := httptest.NewRecorder()
+	s.ServeHTTP(w, httptest.NewRequest("GET", "http://127.0.0.1/api/herdr/info", nil))
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"online":false`) {
+		t.Fatal("legacy computer discovery response", w.Code, w.Body)
+	}
+	for _, path := range []string{"/api/herdr-remote/token/id/api/health", "/api/herdr-remote/token/id/ws/screen", "/api/alma-remote/token/id/api/threads", "/api/herdr/computers", "/api/herdr/open-url", "/api/herdr/file", "/api/herdr/image/old.png", "/api/health", "/ws/screen", "/ws/chrome", "/api/mobile-relay/status", "/api/mcp-servers"} {
+		if liteprofile.HerdrPath(path) {
+			t.Errorf("shared path blocked %s", path)
 		}
 	}
 }

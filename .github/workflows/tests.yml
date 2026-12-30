@@ -171,7 +171,8 @@ jobs:
           ALMA_LITE_UI_SHOTS: ${{ runner.temp }}/lite-shots
         run: |
           mkdir -p "$ALMA_LITE_UI_SHOTS"
-          go test -count=1 ./internal/app -run '^TestLiteCollaboration(Settings|LegacyRestore)$'
+          go test -count=1 ./internal/app -run '^TestLiteCollaboration'
+          go test -count=1 ./internal/herdr -run '^TestLiteStoreKeepsDisplayButNotAgentSocket$'
 
       - uses: actions/upload-artifact@v4
         with:

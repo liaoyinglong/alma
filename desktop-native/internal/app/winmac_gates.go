@@ -21,7 +21,7 @@ func settingsTabShown(id string) bool {
 // The hosted Team workspace and People directory are not device pairing or
 // Remote Access. Hide these product entries without rewriting stored settings.
 func liteSectionAvailable(id string) bool {
-	return (id != "team" && id != "people" && id != "whisper" && id != "tts" && id != "channels" && id != "personal" && id != "bots") || os.Getenv("ALMA_LITE") == "0"
+	return (id != "team" && id != "people" && id != "whisper" && id != "tts" && id != "channels" && id != "personal" && id != "bots" && id != "herdr") || os.Getenv("ALMA_LITE") == "0"
 }
 
 func settingsTabShownOn(goos, id string) bool {

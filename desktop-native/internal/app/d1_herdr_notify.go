@@ -15,8 +15,10 @@ func (s *settingsWindow) d1HerdrNotifyRows(c *ui.Context, p *theme.Palette) {
 	T := i18n.T
 	s.toggleRow(c, p, "settings-general-chat-notifications", "general.chatNotifications",
 		T("herdr.notify.chat", "Notify when a chat finishes"), "", false)
-	s.toggleRow(c, p, "settings-general-herdr-notifications", "general.herdrNotifications",
-		T("herdr.notify.setting", "Notify when an agent asks or finishes"), "", false)
+	if liteSectionAvailable("herdr") {
+		s.toggleRow(c, p, "settings-general-herdr-notifications", "general.herdrNotifications",
+			T("herdr.notify.setting", "Notify when an agent asks or finishes"), "", false)
+	}
 	s.toggleRow(c, p, "settings-general-notification-sound", "general.notificationSound",
 		T("herdr.notify.sound", "Notification sound"), "", false)
 	// Notification Center instead of the card (hdn_notify.go); how long
@@ -55,6 +57,9 @@ func (a *App) d1ChatNotificationsEnabled() bool {
 // general.herdrNotifications, default on. The settings window writes
 // a.settingsTree on save, so every window obeys it at once.
 func (a *App) d1HerdrNotificationsEnabled() bool {
+	if !liteSectionAvailable("herdr") {
+		return false
+	}
 	g, _ := a.settingsTree["general"].(map[string]any)
 	if g == nil {
 		return true
