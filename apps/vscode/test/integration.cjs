@@ -33,7 +33,7 @@ async function run(){
    await vscode.workspace.getConfiguration('alma').update('port',server.address().port,vscode.ConfigurationTarget.Global);
    const ext=vscode.extensions.getExtension('alma-local.alma-lite');
    const {chat,reviews}=await ext.activate();
-   const started=Date.now();await vscode.commands.executeCommand('alma.chat.focus');
+   const started=Date.now();console.log('Alma phase: focus view');await vscode.commands.executeCommand('alma.chat.focus');console.log('Alma phase: view focused');
    let wait;try {
      await until(()=>!!chat.transport||!!chat.proxy,'local transport created',20000);
      await pause(3000);
@@ -46,23 +46,23 @@ async function run(){
    }
    console.log('WASM bridge ready in '+wait+' ms');
    await until(()=>chat.threads.some(t=>t.id===thread.id),'thread list');
-   await chat.open(thread.id);
+   console.log('Alma phase: open thread');await chat.open(thread.id);console.log('Alma phase: open ack');
    await until(()=>requests.some(r=>r[1].startsWith('/api/threads/'+thread.id+'?'))||requests.some(r=>r[1]==='/api/threads/'+thread.id),'real renderer requests thread');
-   await chat.insert('Existing unsent text');
+   console.log('Alma phase: draft insertion');await chat.insert('Existing unsent text');
    console.log('First acknowledged draft after '+(Date.now()-started)+' ms');
-   await chat.receive({kind:'file',threadId:thread.id,value:'src/App.tsx:2'});
+   console.log('Alma phase: native editor');await chat.receive({kind:'file',threadId:thread.id,value:'src/App.tsx:2'});
    assert.equal(vscode.window.activeTextEditor.document.uri.fsPath,path.join(root,'src/App.tsx'));
    assert.equal(vscode.window.activeTextEditor.selection.start.line,1);
    const dir=process.env.ALMA_VSCODE_SHOTS;
    async function shot(name){if(dir){await pause(900);await exec('import',['-window','root',path.join(dir,name+'.png')])}}
    await shot('vscode-before');
    reviews.items.push({id:'fixture-comment',threadId:thread.id,path:'src/App.tsx',line:2,endLine:2,side:'current',code:'const count = 1;',comment:'Reuse the existing shared type.'});reviews.save();
-   await vscode.commands.executeCommand('alma.review.insertAll');
+   console.log('Alma phase: review insert');await vscode.commands.executeCommand('alma.review.insertAll');
    await shot('vscode-review-inserted');
    assert.equal(requests.filter(r=>r[0]==='WS'&&r[1].includes('generate_response')).length,0,'review must not send');
-   await chat.receive({kind:'diff',threadId:thread.id,value:'src/App.tsx'});
+   console.log('Alma phase: Git diff');await chat.receive({kind:'diff',threadId:thread.id,value:'src/App.tsx'});
    await shot('vscode-native-diff');
-   await chat.receive({kind:'toolDiff',threadId:thread.id,value:JSON.stringify({path:'src/App.tsx',before:'const count = 0;\n',after:'const count = 1;\n',excerpt:true})});
+   console.log('Alma phase: historical diff');await chat.receive({kind:'toolDiff',threadId:thread.id,value:JSON.stringify({path:'src/App.tsx',before:'const count = 0;\n',after:'const count = 1;\n',excerpt:true})});
    await until(()=>vscode.window.visibleTextEditors.some(e=>e.document.uri.scheme==='alma-before'&&e.document.getText().includes('count = 0')),'recorded before excerpt');
    assert(vscode.window.visibleTextEditors.some(e=>e.document.uri.scheme==='alma-before'&&e.document.getText().includes('count = 1')));
    await shot('vscode-recorded-tool-diff');
@@ -72,4 +72,4 @@ async function run(){
    assert.equal(requests.filter(r=>r[0]==='WS'&&r[1].includes('generate_response')).length,0,'before selection must not send');
  }finally{for(const ws of wss.clients)ws.terminate();wss.close();server.close()}
 }
-module.exports={run};
+module.exports={run:()=>Promise.race([run(),new Promise((_,reject)=>setTimeout(()=>reject(Error('Whole VS Code integration timed out')),170000))])};

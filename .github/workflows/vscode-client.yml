@@ -42,6 +42,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/alma-code"
           curl -fL --retry 2 https://update.code.visualstudio.com/latest/linux-x64/stable | tar xzf - -C "$RUNNER_TEMP/alma-code"
       - name: Actual VS Code Webview and Review Center
+        timeout-minutes: 5
         env:
           ALMA_VSCODE_SHOTS: ${{ runner.temp }}/alma-vscode-shots
         run: |
@@ -55,7 +56,7 @@ jobs:
           git commit -m before
           printf 'export const demo = true;\nconst count = 1;\n' > src/App.tsx
           cd "$GITHUB_WORKSPACE"
-          xvfb-run -a -s '-screen 0 1440x960x24' "$RUNNER_TEMP/alma-code/VSCode-linux-x64/code" --no-sandbox --use-gl=angle --use-angle=swiftshader --disable-workspace-trust --skip-welcome --skip-release-notes --user-data-dir "$RUNNER_TEMP/alma-code-data" --extensions-dir "$RUNNER_TEMP/alma-code-extensions" --extensionDevelopmentPath "$GITHUB_WORKSPACE/apps/vscode" --extensionTestsPath "$GITHUB_WORKSPACE/apps/vscode/test/integration.cjs" "$RUNNER_TEMP/alma-test-repo"
+          xvfb-run -a -s '-screen 0 1440x960x24' timeout --signal=TERM --kill-after=15s 240s "$RUNNER_TEMP/alma-code/VSCode-linux-x64/code" --no-sandbox --use-gl=angle --use-angle=swiftshader --disable-workspace-trust --skip-welcome --skip-release-notes --user-data-dir "$RUNNER_TEMP/alma-code-data" --extensions-dir "$RUNNER_TEMP/alma-code-extensions" --extensionDevelopmentPath "$GITHUB_WORKSPACE/apps/vscode" --extensionTestsPath "$GITHUB_WORKSPACE/apps/vscode/test/integration.cjs" "$RUNNER_TEMP/alma-test-repo"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
