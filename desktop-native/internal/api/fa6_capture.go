@@ -34,3 +34,12 @@ const Fa6PowerPath = "/api/native-power"
 func (c *Client) Fa6Power(ctx context.Context, update map[string]any) error {
 	return c.do(ctx, http.MethodPost, Fa6PowerPath, update, nil)
 }
+
+// Fa6RegisterFallback is a separate route never accepted by an upstream
+// server, unlike new fields on its existing native-host endpoint.
+func (c *Client) Fa6RegisterFallback(ctx context.Context, url, token string, session map[string]string) error {
+	return c.do(ctx, http.MethodPost, "/api/d-alma/capture-fallback", map[string]any{"url": url, "token": token, "session": session}, nil)
+}
+func (c *Client) Fa6FallbackPower(ctx context.Context, token string, update map[string]any) error {
+	return c.do(ctx, http.MethodPost, "/api/d-alma/power-fallback", map[string]any{"lease": token, "update": update}, nil)
+}

@@ -22,6 +22,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"github.com/yetone/alma/desktop-native/internal/clientidentity"
 	"io"
 	"log"
 	"net/http"
@@ -55,6 +56,9 @@ const (
 // gb1PHConfig is the key and host, the build's unless ALMA_POSTHOG_KEY /
 // ALMA_POSTHOG_HOST override them (tests point these at a fake server).
 func gb1PHConfig() (key, host string) {
+	if clientidentity.Shared() {
+		return "", ""
+	}
 	key, host = gb1PHKey, gb1PHHost
 	if v := os.Getenv("ALMA_POSTHOG_KEY"); v != "" {
 		key = v

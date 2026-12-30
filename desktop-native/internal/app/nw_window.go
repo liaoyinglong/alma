@@ -1,6 +1,7 @@
 package app
 
 import (
+	"github.com/yetone/alma/desktop-native/internal/clientidentity"
 	"log"
 	"runtime"
 
@@ -143,7 +144,7 @@ var nwNewWindow = func(o mygo.WindowOptions) *mygo.Window {
 // the window it was opened from, so the new one doesn't hide it exactly.
 func nwOptions(k *App, from *mygo.Window) mygo.WindowOptions {
 	o := mygo.WindowOptions{
-		Title:                "Alma",
+		Title:                clientidentity.DisplayName(),
 		Width:                1200,
 		Height:               800,
 		MinWidth:             500, // as main.go

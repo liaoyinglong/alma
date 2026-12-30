@@ -111,6 +111,10 @@ jobs:
         working-directory: desktop-native
         run: go test -count=1 -timeout 2m -v ./internal/projectinventory
 
+      - name: D-Alma Windows identity and shared server attach fixtures
+        working-directory: desktop-native
+        run: go test -count=1 ./internal/clientidentity ./internal/sidecar ./cmd/almapack -run '^TestShared'
+
       - name: Windows quota CLI/path fixtures (no agent launch)
         working-directory: server-go
         env:
@@ -156,6 +160,10 @@ jobs:
           ./internal/dataimport ./internal/promptapps ./internal/workspaces
           ./internal/turnprompt ./internal/liteprofile ./internal/toolapproval
           ./internal/acphost ./internal/acpsession ./ai/acp
+
+      - name: D-Alma shared backend and native capture lease (local SQLite/HTTP fixtures)
+        working-directory: server-go
+        run: go test -count=1 ./internal/server ./internal/threadshttp ./internal/capturehost ./internal/nativepower ./cmd/alma-server -run '^(TestDAlma|TestSharedDAlma|TestListenDaemonStrict)'
 
       - name: Agent quota recovery (local fixture only)
         working-directory: server-go
@@ -237,6 +245,15 @@ jobs:
           mkdir -p "$ALMA_LITE_UI_SHOTS"
           go test -count=1 ./internal/app -run '^TestLite(Collaboration|Slash)'
           go test -count=1 ./internal/herdr -run '^TestLiteStoreKeepsDisplayButNotAgentSocket$'
+
+      - name: D-Alma native client identity and attach-only recovery
+        working-directory: desktop-native
+        env:
+          ALMA_LITE_UI_SHOTS: ${{ runner.temp }}/lite-shots
+        run: |
+          mkdir -p "$ALMA_LITE_UI_SHOTS"
+          go test -count=1 ./internal/clientidentity ./internal/sidecar ./cmd/almapack -run '^TestShared'
+          go test -count=1 ./internal/app -run '^TestDAlmaClientNative$'
 
       - name: Native quota recovery and hover details (isolated fixtures)
         working-directory: desktop-native
@@ -321,6 +338,20 @@ jobs:
             --tests 'me.yetone.alma.relay.RelayFallbackTest' \
             --tests 'me.yetone.alma.artifacts.ScreenPhoneFitTest' \
             --tests 'me.yetone.alma.artifacts.ScreenPictureAreaTest'
+
+      - name: Verify D-Alma APK identity (no install or upstream Firebase)
+        run: |
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          aapt="$(find "$sdk/build-tools" -name aapt -type f | sort -V | tail -1)"
+          test -x "$aapt"
+          apk="$(find android-native/app/build/outputs/apk/debug -name '*.apk' -type f -print -quit)"
+          test -f "$apk"
+          "$aapt" dump badging "$apk" > "$RUNNER_TEMP/d-alma-apk-identity.txt"
+          grep -F "package: name='com.liaoyinglong.dalma'" "$RUNNER_TEMP/d-alma-apk-identity.txt"
+          grep -F "application-label:'D-Alma'" "$RUNNER_TEMP/d-alma-apk-identity.txt"
+          "$aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/d-alma-manifest.txt"
+          grep -F 'd-alma' "$RUNNER_TEMP/d-alma-manifest.txt"
+          grep -F 'com.liaoyinglong.dalma.files' "$RUNNER_TEMP/d-alma-manifest.txt"
 
       - uses: actions/upload-artifact@v4
         with:

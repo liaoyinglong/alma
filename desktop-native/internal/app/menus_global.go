@@ -1,6 +1,7 @@
 package app
 
 import (
+	"github.com/yetone/alma/desktop-native/internal/clientidentity"
 	"log"
 	"net/url"
 	"os"
@@ -19,6 +20,9 @@ import (
 // settings.keybindings.quickChat: missing is the platform default, ""
 // unregisters.
 func (a *App) menusQuickChat() {
+	if clientidentity.Shared() {
+		return
+	}
 	s := &a.menus.sys
 	acc := "Ctrl+Shift+Space"
 	if runtime.GOOS == "darwin" {
@@ -53,6 +57,9 @@ func (a *App) menusQuickChat() {
 // app with a shortcut, and unregisterPromptAppShortcut for the rest, each
 // time the list loads.
 func (a *App) menusAppsChanged() {
+	if clientidentity.Shared() {
+		return
+	}
 	s := &a.menus.sys
 	if !s.setUp {
 		return
@@ -105,7 +112,7 @@ func (a *App) MenusRegisterOpenHandlers() {
 // instance without one only brings the window forward.
 func (a *App) menusLinks() {
 	if mygo.App.IsPackaged() {
-		if err := mygo.App.RegisterURLScheme("alma"); err != nil {
+		if err := mygo.App.RegisterURLScheme(clientidentity.URLScheme()); err != nil {
 			log.Printf("[DeepLink] %v", err)
 		}
 	}
@@ -147,6 +154,7 @@ var menusArgs = func() []string { return os.Args[1:] }
 // a new chat with the prompt in its composer, and alma://open?path=…
 // (open a local folder or file in Alma).
 func (a *App) menusDeliverLink(raw string) {
+	raw = clientidentity.ProtocolLink(raw)
 	a.menusShowWindow()
 	u, err := url.Parse(raw)
 	if err != nil || !strings.EqualFold(u.Scheme, "alma") {

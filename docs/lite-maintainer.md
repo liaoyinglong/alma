@@ -19,9 +19,9 @@ cd desktop-native
 go run ./cmd/almapack -profile lite -skip-feed -self-test
 ```
 
-Output is under `desktop-native/build/package-lite/app/<os>-<arch>/`. The headless Linux server is separate: build the Web UI and vendors, then `ALMA_BUILD_PROFILE=lite pnpm package:server`. For a Full comparison, pass `-profile full` or `ALMA_BUILD_PROFILE=full` and set `ALMA_LITE=0` while running. Never package credentials or put your own data directory in a PR; use a temporary data dir first.
+Output is under `desktop-native/build/package-lite/app/<os>-<arch>/` as the separately identified D-Alma client. The client attaches only to a compatible existing server. See [shared server and explicit startup](../README.md#install-beside-alma-use-one-shared-server). The headless Linux server is separate: build the Web UI and vendors, then `ALMA_BUILD_PROFILE=lite pnpm package:server`. For a Full comparison, pass `-profile full` or `ALMA_BUILD_PROFILE=full` and set `ALMA_LITE=0` while running. Never package credentials or put your own data directory in a PR; use a temporary data dir first.
 
-Android is distinct from native desktop packaging. Set `ALMA_LITE=1` when building `:app:assembleDebug`. The JVM/AVD suite uses synthetic conversations, notifications and loopback Relay, not a phone paired with a real account. Do not infer APK-size savings from Linux archives.
+Android is distinct from native desktop packaging. D-Alma uses its own app ID and independent pairing; upstream FCM configuration and APK updates are not used. Set `ALMA_LITE=1` when building `:app:assembleDebug`. The JVM/AVD suite uses synthetic conversations, notifications and loopback Relay, not a phone paired with a real account. Do not infer APK-size savings from Linux archives.
 
 ## Pulling upstream
 

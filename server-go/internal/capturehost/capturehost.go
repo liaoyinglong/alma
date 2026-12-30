@@ -25,6 +25,7 @@ package capturehost
 import (
 	"bytes"
 	"context"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -74,14 +75,18 @@ type Service struct {
 	NodeUp func() bool
 	// Client reaches the native app (nil: direct, no proxy).
 	Client *http.Client
+	// AllowFallback is true only for the explicitly launched D-Alma backend.
+	AllowFallback bool
 	// Now and TempDir are new Date() and os.tmpdir() (tests set them).
 	Now     func() time.Time
 	TempDir func() string
 
-	mu        sync.Mutex
-	host      *host
-	session   map[string]string
-	nodeOwned bool
+	mu           sync.Mutex
+	host         *host
+	session      map[string]string
+	nodeOwned    bool
+	hostFallback bool
+	hostSeen     time.Time
 }
 
 // Session is the graphical session the native app reported it runs in
@@ -104,6 +109,9 @@ func (s *Service) Session() map[string]string {
 func (s *Service) Register(r *router.Registry) {
 	r.Handle(http.MethodPost, "/api/window-capture/native-host", Group, true, s.register)
 	r.Handle(http.MethodPost, "/api/window-capture", Group, true, s.capture)
+	if s.AllowFallback {
+		r.Handle(http.MethodPost, "/api/d-alma/capture-fallback", Group, true, s.register)
+	}
 }
 
 func isLoopback(remoteAddr string) bool {
@@ -121,7 +129,12 @@ func jsLength(s string) int { return len(utf16.Encode([]rune(s))) }
 func (s *Service) register(w http.ResponseWriter, r *http.Request, body []byte, over bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	fallback := r.URL.Path == "/api/d-alma/capture-fallback"
 	if s.nodeOwned {
+		if fallback {
+			httpx.Error(w, r, 409, "capture host belongs to Node")
+			return nil
+		}
 		return httpx.ErrDefer
 	}
 	if !isLoopback(r.RemoteAddr) {
@@ -130,6 +143,10 @@ func (s *Service) register(w http.ResponseWriter, r *http.Request, body []byte, 
 	}
 	in, ok := httpx.JSONBody(r, body, over)
 	if !ok {
+		if fallback {
+			httpx.Error(w, r, 400, "invalid fallback registration")
+			return nil
+		}
 		s.nodeOwned = true
 		return httpx.ErrDefer
 	}
@@ -139,11 +156,26 @@ func (s *Service) register(w http.ResponseWriter, r *http.Request, body []byte, 
 		httpx.Error(w, r, 400, "url and token (16+ characters) are required")
 		return nil
 	}
+	now := time.Now()
+	if fallback {
+		if !s.AllowFallback {
+			httpx.Error(w, r, 404, "fallback is unavailable")
+			return nil
+		}
+		if s.host != nil && (!s.hostFallback || s.host.token != tok || s.host.url != strings.TrimRight(u, "/")) && now.Sub(s.hostSeen) < 90*time.Second {
+			httpx.Error(w, r, 409, "another native capture host owns this server")
+			return nil
+		}
+	}
 	m := plainURL.FindStringSubmatch(u)
 	if m != nil && m[1] != "" {
 		if p, _ := strconv.Atoi(m[1]); p > 65535 {
 			m = nil
 		}
+	}
+	if fallback && (m == nil || s.Node == nil) {
+		httpx.Error(w, r, 400, "unsupported fallback host")
+		return nil
 	}
 	if m == nil && !nodeMayAccept(u) {
 		// Node rejects it with a 400 and keeps no host: nothing changes.
@@ -161,6 +193,7 @@ func (s *Service) register(w http.ResponseWriter, r *http.Request, body []byte, 
 			go s.postKeepAwake(next)
 		}
 		s.host, s.session = next, session
+		s.hostFallback, s.hostSeen = fallback, now
 		out := jsonx.NewObject()
 		out.Set("success", true)
 		httpx.JSON(w, r, 200, out)
@@ -169,11 +202,16 @@ func (s *Service) register(w http.ResponseWriter, r *http.Request, body []byte, 
 	// Node keeps the raw url (its own replace(/\/+$/, '')), posts keep-awake
 	// on a change and lists capture sources from it.
 	if err := s.Node(r.Context(), "set", u, tok, session); err != nil {
+		if fallback {
+			httpx.Error(w, r, 503, "fallback host unavailable")
+			return nil
+		}
 		s.nodeOwned = true
 		s.host, s.session = nil, nil
 		return httpx.ErrDefer
 	}
 	s.host, s.session = next, session
+	s.hostFallback, s.hostSeen = fallback, now
 	out := jsonx.NewObject()
 	out.Set("success", true)
 	httpx.JSON(w, r, 200, out)
@@ -574,4 +612,18 @@ func uvError(err error, path string) string {
 		desc = uvErrors[syscall.ENOENT]
 	}
 	return desc + ", open '" + path + "'"
+}
+
+// WithFallback validates the lease at admission. Never hold the lock across
+// Node readiness/forwarding (a newly ready Node resyncs capture). Every new
+// fallback update is rejected as soon as the original host registers.
+func (s *Service) WithFallback(token string, fn func()) bool {
+	s.mu.Lock()
+	if !s.AllowFallback || s.nodeOwned || s.host == nil || !s.hostFallback || time.Since(s.hostSeen) >= 90*time.Second || token == "" || subtle.ConstantTimeCompare([]byte(token), []byte(s.host.token)) != 1 {
+		s.mu.Unlock()
+		return false
+	}
+	s.mu.Unlock()
+	fn()
+	return true
 }

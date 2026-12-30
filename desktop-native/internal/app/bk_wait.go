@@ -1,6 +1,7 @@
 package app
 
 import (
+	"github.com/yetone/alma/desktop-native/internal/clientidentity"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -37,8 +38,15 @@ func (a *App) bkStuck() bool {
 func (a *App) bkPanel(c *ui.Context, p *theme.Palette) {
 	ui.Column(c).Grow(1).Gap(8).Padding(32).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
 		if a.backendErr != "" {
-			ui.Text(c, i18n.T("chat.serverDidNotStart", "The Alma server didn't start")).FontWeight(600).FontSize(textBody)
+			title := i18n.T("chat.serverDidNotStart", "The Alma server didn't start")
+			if clientidentity.Shared() {
+				title = "D-Alma · Waiting for shared server"
+			}
+			ui.Text(c, title).FontWeight(600).FontSize(textBody)
 			ui.Text(c, a.backendErr).Selectable().FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).MaxWidth(560)
+			if clientidentity.Shared() {
+				ui.Text(c, "Start the matching original Alma server or run D-Alma --serve-shared in a terminal. Keep one backend owner; Retry attaches without starting another.").Selectable().FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).MaxWidth(560)
+			}
 		} else {
 			ui.Text(c, i18n.T("chat.serverNotAnswering", "The Alma server isn't answering")).FontWeight(600).FontSize(textBody)
 		}

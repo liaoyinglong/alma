@@ -15,6 +15,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/yetone/alma/desktop-native/internal/clientidentity"
 	"log"
 	"os"
 	"os/exec"
@@ -85,6 +86,9 @@ var gd1StoreFn = func() *gd1Store {
 func gd1SettingsDBPath(userData string) string { return filepath.Join(userData, "chat_threads.db") }
 
 func (s *gd1Store) run(mode, patch string) (string, error) {
+	if clientidentity.Shared() {
+		return "", nil
+	}
 	if _, err := os.Stat(s.dbPath); err != nil {
 		return "", nil // fresh install: no settings yet
 	}

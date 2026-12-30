@@ -355,3 +355,54 @@ func TestG202iSession(t *testing.T) {
 		t.Fatal(s.Session(), f.node)
 	}
 }
+
+func TestDAlmaFallbackDoesNotReplaceOwner(t *testing.T) {
+	reg, s, _, server := rig(t)
+	// Original (unmodified) server never creates this route.
+	request := httptest.NewRequest("POST", "/api/d-alma/capture-fallback", nil)
+	if reg.Lookup(request) != nil {
+		t.Fatal("original server exposes fallback")
+	}
+	s.AllowFallback = true
+	reg = router.New("")
+	s.Register(reg)
+	const fallback = "/api/d-alma/capture-fallback"
+	const primary = "/api/window-capture/native-host"
+	const ft = "fallback-0123456789"
+	const pt = "original-0123456789"
+	body := func(token string) string {
+		b, _ := json.Marshal(map[string]any{"url": server.URL, "token": token})
+		return string(b)
+	}
+	// Standalone D-Alma acquires the lease. Wrong token never receives power.
+	if status, _, err := do(t, reg, fallback, body(ft)); status != 200 || err != nil {
+		t.Fatal(status, err)
+	}
+	calls := 0
+	if !s.WithFallback(ft, func() { calls++ }) || s.WithFallback(pt, func() { calls++ }) || calls != 1 {
+		t.Fatal("wrong lease admitted")
+	}
+	// A primary original UI can attach and takes precedence immediately.
+	if status, _, err := do(t, reg, primary, body(pt)); status != 200 || err != nil {
+		t.Fatal(status, err)
+	}
+	if s.WithFallback(ft, func() { calls++ }) {
+		t.Fatal("old fallback power still admitted")
+	}
+	if status, _, err := do(t, reg, fallback, body(ft)); status != 409 || err != nil {
+		t.Fatal(status, err)
+	}
+	if s.host.token != pt {
+		t.Fatal("original owner overwritten")
+	}
+	// If the original stopped refreshing, standalone D-Alma recovers.
+	s.mu.Lock()
+	s.hostSeen = time.Now().Add(-91 * time.Second)
+	s.mu.Unlock()
+	if status, _, err := do(t, reg, fallback, body(ft)); status != 200 || err != nil {
+		t.Fatal(status, err)
+	}
+	if !s.WithFallback(ft, func() { calls++ }) || calls != 2 {
+		t.Fatal("lease not recovered")
+	}
+}

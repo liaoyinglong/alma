@@ -233,7 +233,7 @@ class AlmaActivity : ComponentActivity() {
             app.pendingIntent = PendingShortcut(action.forProfile())
             return
         }
-        val data = intent?.dataString ?: return
+        val data = me.yetone.alma.ClientIdentity.protocolLink(intent?.dataString ?: return)
         PairingLink.parse(data)?.let { app.pendingPairingLink = it; return }
         AlmaWidgetRoute.parse(data)?.let { action ->
             Log.app.info("widget $action")

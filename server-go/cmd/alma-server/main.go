@@ -376,6 +376,7 @@ func main() {
 		Routes:       os.Getenv("ALMA_GO_ROUTES"),
 		DataDir:      dataDir,
 		Daemon:       o.daemon,
+		DAlmaShared:  o.daemon && isTruthyEnv(os.Getenv("D_ALMA_SERVER")),
 		ExecPath:     resolvedExecPath(),
 		BuildVersion: strings.TrimSpace(buildVersion),
 		Child: nodechild.Config{

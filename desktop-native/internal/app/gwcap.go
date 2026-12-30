@@ -25,6 +25,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/yetone/alma/desktop-native/internal/clientidentity"
 	"image"
 	"image/draw"
 	_ "image/jpeg" // presets and wallpapers
@@ -156,7 +157,10 @@ func gwcNormalize(b []byte) gwcOptions {
 }
 
 func gwcDataDir() string {
-	dir := sidecar.DataDir()
+	dir := clientidentity.LocalDir()
+	if dir == "" {
+		dir = sidecar.DataDir()
+	}
 	if dir == "" {
 		d, err := os.UserConfigDir()
 		if err != nil {

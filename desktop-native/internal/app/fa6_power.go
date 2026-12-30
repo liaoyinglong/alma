@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"github.com/yetone/alma/desktop-native/internal/clientidentity"
 	"log"
 	"net/http"
 	"sync"
@@ -105,7 +106,7 @@ func (a *App) fa6PowerStart(client *api.Client) {
 				rctx, rcancel := context.WithTimeout(ctx, 5*time.Second)
 				update := map[string]any{"idleSeconds": idle.Seconds(), "focused": focused}
 				slPowerScreen(update) // sl_screen.go: displays + Screen Recording
-				err := client.Fa6Power(rctx, update)
+				err := a.fa6SendPower(client, rctx, update)
 				rcancel()
 				if err == nil {
 					s.fed.Add(1)
@@ -134,7 +135,7 @@ func (a *App) fa6PowerEvent(name string) {
 	}
 	ctx, cancel := context.WithTimeout(a.ctx, 5*time.Second)
 	defer cancel()
-	if err := client.Fa6Power(ctx, map[string]any{"event": name}); err != nil {
+	if err := a.fa6SendPower(client, ctx, map[string]any{"event": name}); err != nil {
 		log.Printf("power feed: %s: %v", name, err)
 	}
 }
@@ -182,4 +183,20 @@ func (a *App) fa6KeepAwakeHeld() (held, display bool) {
 	s.awakeMu.Lock()
 	defer s.awakeMu.Unlock()
 	return s.awakeRelease != nil, s.awakeDisplay
+}
+
+func (a *App) fa6SendPower(client *api.Client, ctx context.Context, update map[string]any) error {
+	if clientidentity.Shared() {
+		h := a.fa6Cap()
+		if !h.leased.Load() {
+			return errors.New("capture lease not held")
+		}
+		err := client.Fa6FallbackPower(ctx, h.token, update)
+		var ae *api.Error
+		if errors.As(err, &ae) && (ae.Status == http.StatusConflict || ae.Status == http.StatusNotFound) {
+			h.leased.Store(false)
+		}
+		return err
+	}
+	return client.Fa6Power(ctx, update)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/yetone/alma/desktop-native/internal/clientidentity"
 	"math"
 	"strings"
 	"time"
@@ -37,7 +38,7 @@ var (
 		}
 		return "0.0.0"
 	}
-	aboutUpdatesEnabled = func() bool { return pkgUpdatesEnabled() } // pkgupd_updater.go
+	aboutUpdatesEnabled = func() bool { return !clientidentity.Shared() && pkgUpdatesEnabled() } // pkgupd_updater.go
 )
 
 // aboutUpdate is the main process's AutoUpdateStatusPayload snapshot: it
@@ -98,6 +99,11 @@ func (a *App) settingsAbout(c *ui.Context, p *theme.Palette) {
 	}
 
 	sgStack(c.Key("about-page"), func() {
+		if clientidentity.Shared() {
+			sGroup(c.Key("d-alma-identity"), p, "D-Alma", func() {
+				sRow(c, p, "Unofficial Alma fork", "Shared backend · local client only", func() {})
+			})
+		}
 		// This Alma: its version, its update, and when updates come
 		// (upd_schedule.go).
 		sGroup(c.Key("about"), p, "", func() {
@@ -120,11 +126,15 @@ func (a *App) settingsAbout(c *ui.Context, p *theme.Palette) {
 			}
 			// Official support: a chat on this computer's own models, so not
 			// on one that is only a client.
-			if !a.swClientOnly() && open("support", T("support.entryTitle", "Official support"), T("support.entryDescription", ""), T("support.entryButton", "Start a chat")) {
+			if !clientidentity.Shared() && !a.swClientOnly() && open("support", T("support.entryTitle", "Official support"), T("support.entryDescription", ""), T("support.entryButton", "Start a chat")) {
 				st.supportOpen = true
 			}
 			if open("feedback", T("settings.about.feedbackTitle", "Feedback"), "", T("settings.about.feedback", "Send feedback")) {
-				openExternal(aboutFeedbackURL)
+				if clientidentity.Shared() {
+					openExternal("https://github.com/liaoyinglong/alma/issues")
+				} else {
+					openExternal(aboutFeedbackURL)
+				}
 			}
 			if open("discord", T("settings.about.discord", "Discord community"), "", T("settings.about.joinDiscord", "Join Discord")) {
 				openExternal(aboutDiscordURL)

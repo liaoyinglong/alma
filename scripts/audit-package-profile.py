@@ -61,7 +61,7 @@ def main():
         if not a.resources_only:
             server=resources.parent
             required=[server/'lib/server.mjs',server/'lib/jpegEncoder.worker.js',server/'lib/presentationRenderer.worker.js',server/'go/alma-server',resources/'web/index.html']
-            required += [root/'bin/alma-server' if a.product=='server' else root/'alma']
+            required += [root/'bin/alma-server' if a.product=='server' else root/('alma' if full else 'd-alma')]
             full = profile == 'full'
             for p in ['lib/whisper.worker.js', 'lib/node_modules/discord.js/package.json']:
                 if (server/p).is_file()!=full: raise SystemExit('Wrong server package dependency: '+p)

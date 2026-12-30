@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"github.com/yetone/alma/desktop-native/internal/clientidentity"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -64,8 +65,10 @@ func (a *App) SetupSystem() {
 		a.update(func() { a.menus.sys.suspended, a.menus.sys.resumedAt = false, time.Now() })
 	})
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { a.menus.sys.quitting = true })
-	a.c3WillQuitHooks() // c3_quit.go: app.willQuit plugin hooks
-	a.qhInstall()       // ux14_quithold.go: hold Cmd+Q to quit
+	if !clientidentity.Shared() {
+		a.c3WillQuitHooks()
+	} // c3_quit.go: app.willQuit plugin hooks
+	a.qhInstall() // ux14_quithold.go: hold Cmd+Q to quit
 	mygo.App.OnQuit(func() { mygo.GlobalShortcut.UnregisterAll() })
 	// macOS keeps the app running when its window closes (window-all-closed
 	// quits elsewhere); the Dock icon brings the window back (activate).
@@ -136,7 +139,9 @@ func (a *App) menusSync() {
 	}
 	first := s.tree == 0
 	s.tree = ptr
-	a.menusQuickChat()
+	if !clientidentity.Shared() {
+		a.menusQuickChat()
+	}
 	a.menusTrayMenu() // a language switch rebuilds it in the new language
 	a.menusApplyTrayIcon(a.menusTrayStyle())
 	if first {
@@ -144,8 +149,10 @@ func (a *App) menusSync() {
 		// the prompt apps' shortcuts (initializePromptAppShortcuts).
 		icon, _ := a.settingAt("general.appIcon").(string)
 		menusSetAppIcon(icon)
-		go appIconSync(icon, false) // an update drops the bundle / .desktop icon
-		a.dockWindowsSetup()        // dock_follow.go: dockIconWithWindows
+		if !clientidentity.Shared() {
+			go appIconSync(icon, false)
+		} // an update drops the bundle / .desktop icon
+		a.dockWindowsSetup() // dock_follow.go: dockIconWithWindows
 		a.pmLoadApps(true)
 	}
 	if first || !a.sw.dirty() { // Settings applied its newer copy itself
@@ -169,6 +176,9 @@ func menusSetTrayIconStyle(style string) {
 // off the UI thread, the last value asked for winning: on macOS the login
 // item is a system daemon's, which can hang (Discord: D2).
 func menusSetAutoStart(v bool) {
+	if clientidentity.Shared() {
+		return
+	}
 	if !mygo.App.IsReady() {
 		return
 	}
@@ -287,7 +297,7 @@ func pmLocalSet(key string, v bool) {
 // menusDeepLink is deepLinkIn: the first alma:// argument.
 func menusDeepLink(args []string) string {
 	for _, s := range args {
-		if strings.HasPrefix(strings.ToLower(s), "alma://") {
+		if strings.HasPrefix(strings.ToLower(clientidentity.ProtocolLink(s)), "alma://") {
 			return s
 		}
 	}

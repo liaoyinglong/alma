@@ -51,6 +51,7 @@ type Service struct {
 	DB           func() *sql.DB // nil until the database is open
 	Ready        func() bool    // the server is ready (Ready)
 	DataDir      string         // where chat_threads.db and the device id live
+	DAlmaShared  bool           // opt-in fallback native capture host on the explicit fork server
 	Daemon       bool           // true when running as a background OS daemon (ALMA_DAEMON=1 / --daemon)
 	Version      string         // server version (ALMA_VERSION or bundle VERSION / server.mjs header)
 	BuildVersion string         // Go binary build version stamped via -ldflags -X main.buildVersion
@@ -100,6 +101,9 @@ func (s *Service) Get(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) 
 		// Whose server this is: another user's desktop app on the same
 		// computer must not attach to it (desktop sidecar fa6Claim).
 		o.Set("uid", uid)
+	}
+	if s.DAlmaShared {
+		o.Set("dAlmaShared", true)
 	}
 	if s.Daemon {
 		// Tells the desktop app (sidecar fa6Claim) this server is the user's

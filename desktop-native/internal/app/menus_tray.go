@@ -2,6 +2,7 @@ package app
 
 import (
 	_ "embed"
+	"github.com/yetone/alma/desktop-native/internal/clientidentity"
 	"log"
 	"runtime"
 	"time"
@@ -80,7 +81,7 @@ func (a *App) menusTray(show bool) {
 	}
 	style := a.menusTrayStyle()
 	icon, template := menusTrayIcon(runtime.GOOS, style, false)
-	t, err := mygo.NewTray(mygo.TrayOptions{ID: "alma", Icon: icon, IconIsTemplate: template, ToolTip: "Alma"})
+	t, err := mygo.NewTray(mygo.TrayOptions{ID: clientidentity.URLScheme(), Icon: icon, IconIsTemplate: template, ToolTip: clientidentity.DisplayName()})
 	if err != nil {
 		log.Printf("[Tray] %v", err)
 		return
@@ -162,7 +163,7 @@ func (a *App) menusTrayItems(rec, toggle string) []*mygo.MenuItem {
 		return func(*mygo.MenuItem, *mygo.Window) { a.update(fn) }
 	}
 	return []*mygo.MenuItem{
-		{Label: i18n.T("tray.showApp", "Show Alma"), Click: click(a.menusShowWindow)},
+		{Label: clientTrayName("tray.showApp", "Show Alma", "Show D-Alma"), Click: click(a.menusShowWindow)},
 		{Label: i18n.T("tray.quickChat", "Quick Chat"), Click: click(a.qwQcShow)}, // qw_a3.go
 		mygo.Separator(),
 		{Label: rec, Submenu: []*mygo.MenuItem{
@@ -173,7 +174,7 @@ func (a *App) menusTrayItems(rec, toggle string) []*mygo.MenuItem {
 		mygo.Separator(),
 		{Label: i18n.T("tray.settings", "Settings"), Click: click(func() { a.showSettings("", "") })},
 		mygo.Separator(),
-		{Label: i18n.T("tray.quit", "Quit Alma"), Click: func(*mygo.MenuItem, *mygo.Window) {
+		{Label: clientTrayName("tray.quit", "Quit Alma", "Quit D-Alma"), Click: func(*mygo.MenuItem, *mygo.Window) {
 			a.menus.sys.quitting = true // isIntentionalQuit
 			lcNoteQuit("tray-menu", nil)
 			mygo.App.Quit()
@@ -268,4 +269,11 @@ func (a *App) menusDigest() {
 			Buttons: []string{"OK"},
 		})
 	}()
+}
+
+func clientTrayName(key, def, fork string) string {
+	if clientidentity.Shared() {
+		return fork
+	}
+	return i18n.T(key, def)
 }

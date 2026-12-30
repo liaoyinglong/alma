@@ -1,6 +1,7 @@
 package app
 
 import (
+	"github.com/yetone/alma/desktop-native/internal/clientidentity"
 	"io"
 	"log"
 	"os"
@@ -33,6 +34,9 @@ var (
 
 // fa6UserData is Electron's userData, which the server's data shares.
 func fa6UserData() string {
+	if dir := clientidentity.LocalDir(); dir != "" {
+		return dir
+	}
 	if d := os.Getenv("ALMA_DATA_DIR"); d != "" {
 		return d
 	}
