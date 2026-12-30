@@ -7,6 +7,7 @@ const {execFile}=require('node:child_process');
 const {promisify}=require('node:util');
 const {HostTransport}=require('./transport.cjs');
 const {directHTML}=require('./direct.cjs');
+const {retry}=require('./bridge-mailbox.js');
 const {formatReview,splitLocation,contained}=require('./review.cjs');
 const git=promisify(execFile);
 function configuredPort(){const p=vscode.workspace.getConfiguration('alma').get('port',23001);if(!Number.isInteger(p)||p<1024||p>65535)throw Error('Invalid Alma port');return p}
@@ -71,11 +72,17 @@ class Chat {
     }
   }
   async command(kind,threadId,value){
-    if(!this.ready||!this.view)throw Error('Open Alma and wait for chat to load');
-    const id=crypto.randomUUID();
-    const result=new Promise(resolve=>{this.waiters.set(id,resolve);setTimeout(()=>{this.waiters.delete(id);resolve(false)},8000)});
-    await this.tell({kind:'bridge',payload:{id,kind,threadId,value}});
-    return result
+    if(!this.view)throw Error('Open Alma first');
+    const view=this.view,id=crypto.randomUUID();let resolve;
+    const outcome=new Promise(r=>{resolve=r});
+    this.waiters.set(id,resolve);
+    try{
+      return await retry({
+        outcome,
+        available:()=>this.view===view&&view.visible&&this.ready,
+        send:()=>this.view===view?this.tell({kind:'bridge',payload:{id,kind,threadId,value}}):Promise.resolve(false)
+      });
+    } finally{this.waiters.delete(id)}
   }
   async open(id){
     const t=this.threads.find(t=>t.id===id);
@@ -86,6 +93,7 @@ class Chat {
   async insert(value,thread=this.active){
     if(!thread||thread!==this.active)throw Error('Select the review’s original Alma chat first');
     await vscode.commands.executeCommand('alma.chat.focus');
+    if(this.active!==thread)throw Error('Selected Alma chat changed');
     if(!await this.command('draft',thread,value))throw Error('Draft not changed; select the target chat and try again');
   }
   async scope(){

@@ -52,3 +52,13 @@ test('direct transport opens only chat WS and preserves message boundaries',asyn
   const data=events.filter(m=>m.id==='2'&&m.op==='ws-data').map(m=>Buffer.from(m.data,'base64'));assert.equal(Buffer.concat(data).toString(),'ok');
  }finally{pipe?.dispose();server.close()}
 });
+test('visibility races and retries preserve exactly one insertion and replay its ack',async()=>{
+ const {inbox,retry}=require('../bridge-mailbox.js');
+ let visible=false,executions=0,sends=0,deliveries=0,resolve;
+ const outcome=new Promise(r=>{resolve=r});
+ let box;
+ box=inbox(m=>{executions++;box.ack({kind:'ack',id:m.id,ok:true})},m=>{deliveries++;if(deliveries>1)resolve(m.ok)});
+ setTimeout(()=>{visible=true},40);
+ const result=await retry({outcome,available:()=>visible,maxMs:2000,interval:50,send:async()=>{sends++;if(sends===1)return false;box.receive({id:'same-id',kind:'draft',value:'review'});return true}});
+ assert.equal(result,true);assert.equal(executions,1);assert.equal(deliveries,2);assert.equal(sends,3);
+});

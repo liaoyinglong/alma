@@ -41,7 +41,8 @@
  for(const [k,v] of Object.entries({CONNECTING:0,OPEN:1,CLOSING:2,CLOSED:3})){BridgedWS[k]=v;BridgedWS.prototype[k]=v}
  window.WebSocket=BridgedWS;
  let receiveCommand;
- window.almaVSCode={prefix:'/session/direct/',base,emit(m){emit(m)},register(cb){receiveCommand=cb;emit({kind:'ready'})}};
+ const mailbox=AlmaMailbox.inbox(m=>receiveCommand?.(m),emit);
+ window.almaVSCode={prefix:'/session/direct/',base,emit(m){if(m.kind==='ack')mailbox.ack(m);else emit(m)},register(cb){receiveCommand=cb;emit({kind:'ready'})}};
  const $=x=>document.getElementById(x);let catalog={},ready=false;
  function opts(select,items,value,empty){select.replaceChildren(new Option(empty,''));for(const i of items)select.add(new Option(i.title,i.id));select.value=value||''}
  function draw(){opts($('projects'),(catalog.projects||[]).map(w=>({id:w.id,title:w.name+(w.branch?' · '+w.branch:'')})),catalog.project,'Choose project');opts($('threads'),(catalog.threads||[]).filter(t=>!catalog.project||t.workspaceId===catalog.project).map(t=>({id:t.id,title:(t.busy?'• ':'')+t.title})),catalog.active,'Select existing chat');$('new').disabled=!catalog.project||!ready;$('status').textContent=ready?'Connected to existing Alma':'Loading Alma renderer…'}
@@ -51,7 +52,7 @@
  addEventListener('message',e=>{
   const m=e.data;if(!m||typeof m!=='object')return;
   if(m.kind==='catalog'){catalog=m;draw();return}if(m.kind==='active'){catalog.active=m.id;catalog.project=m.project;draw();return}if(m.kind==='offline'){$('status').textContent='Alma unavailable — start it, then refresh';return}
-  if(m.kind==='bridge'){receiveCommand?.(m.payload);return}
+  if(m.kind==='bridge'){if(receiveCommand)mailbox.receive(m.payload);return}
   if(m.kind!=='transport')return;
   const p=pending.get(m.id),s=sockets.get(m.id);
   switch(m.op){

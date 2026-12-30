@@ -8,7 +8,7 @@ const pause=ms=>new Promise(r=>setTimeout(r,ms));
 async function until(fn,name,max=90000){const start=Date.now();while(Date.now()-start<max){if(await fn())return Date.now()-start;await pause(150)}throw Error('Timed out: '+name)}
 async function run(){
  const root=vscode.workspace.workspaceFolders[0].uri.fsPath;
- const thread={id:'fixture-thread',title:'Review checkout',model:'fixture/model',workspaceId:'fixture-project',createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),isGenerating:false};
+ const thread={id:'fixture-thread',title:'Review checkout',model:'fixture:model',workspaceId:'fixture-project',createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),isGenerating:false};
  const message=(id,role,content,depth)=>({id,threadId:thread.id,metadata:{depth},message:{id,role,parts:[{type:'text',text:content}]}});
  const messages=[message('m1','user','Review this change in src/App.tsx.',0),message('m2','assistant','The implementation is in [src/App.tsx:2](src/App.tsx:2).\n\nUse the existing shared type.',1)];
  const workspaces=[{id:'fixture-project',name:'Alma demo checkout',path:root,showInList:true}];
@@ -20,7 +20,7 @@ async function run(){
   if(u.pathname==='/api/workspaces')res.end(JSON.stringify(workspaces));
   else if(u.pathname==='/api/threads')res.end(JSON.stringify([thread]));
   else if(u.pathname==='/api/threads/'+thread.id)res.end(JSON.stringify({...thread,messages}));
-  else if(u.pathname==='/api/models')res.end(JSON.stringify([{id:'fixture/model',name:'Test Model',provider:'fixture'}]));
+  else if(u.pathname==='/api/models')res.end(JSON.stringify([{id:'model',name:'Test Model',providerId:'fixture',providerName:'Fixture',providerType:'openai',capabilities:{reasoning:true,vision:true}}]));
   else if(u.pathname==='/api/settings')res.end('{}');
   else if(u.pathname==='/api/workspaces/'+workspaces[0].id)res.end(JSON.stringify(workspaces[0]));
   else if(u.pathname.includes('/api/handoff/'))res.end('[]');
