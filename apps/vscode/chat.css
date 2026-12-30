@@ -476,3 +476,226 @@ footer {
 .composer textarea {
     max-height: 24vh;
 }
+
+/* Keep one toolbar and one composer; all uncommon controls are on demand. */
+.toolbar {
+    position: relative;
+    display: block;
+    padding: 3px 8px;
+    border-bottom: 1px solid var(--vscode-panel-border);
+    z-index: 4;
+    flex: none;
+}
+.toolbar-row {
+    height: 24px;
+    gap: 2px;
+}
+.connection-dot {
+    width: 6px;
+    height: 6px;
+    flex: none;
+    border-radius: 50%;
+    background: var(--vscode-descriptionForeground);
+    margin: 0 5px 0 2px;
+}
+.connection-dot.online {
+    background: var(--vscode-testing-iconPassed, #5b9d6f);
+}
+.thread-title {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    color: var(--vscode-descriptionForeground);
+}
+.icon-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    min-width: 24px;
+    height: 24px;
+    padding: 3px;
+    color: var(--vscode-descriptionForeground);
+    background: transparent;
+    border: 0;
+    border-radius: 4px;
+}
+.icon-btn:hover {
+    background: var(--vscode-toolbar-hoverBackground);
+    color: var(--vscode-foreground);
+}
+.popup {
+    position: absolute;
+    z-index: 8;
+    border: 1px solid var(--vscode-editorWidget-border, var(--vscode-panel-border));
+    background: var(--vscode-editorWidget-background);
+    border-radius: 7px;
+    box-shadow: 0 6px 16px #0004;
+    padding: 7px;
+    display: grid;
+    gap: 5px;
+}
+.history-popup {
+    top: 29px;
+    left: 8px;
+    right: 8px;
+    max-height: min(420px, 60vh);
+    overflow: auto;
+}
+.more-popup {
+    top: 29px;
+    right: 8px;
+    min-width: 174px;
+}
+.popup-title {
+    font-size: 11px;
+    color: var(--vscode-descriptionForeground);
+    font-weight: 600;
+    padding: 2px 4px;
+}
+.popup-item {
+    background: transparent;
+    color: var(--vscode-foreground);
+    border: 0;
+    display: block;
+    width: 100%;
+    text-align: left;
+    white-space: normal;
+    padding: 5px 7px;
+    border-radius: 4px;
+    font-size: 12px;
+}
+.popup-item:hover,
+.popup-item.chosen {
+    background: var(--vscode-list-hoverBackground);
+}
+.popup-list {
+    overflow: auto;
+    max-height: 280px;
+}
+.popup .search {
+    background: var(--vscode-input-background);
+    color: var(--vscode-input-foreground);
+    border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+    border-radius: 4px;
+    padding: 5px 6px;
+    font: inherit;
+    font-size: 12px;
+    min-width: 0;
+}
+.popup .muted {
+    color: var(--vscode-descriptionForeground);
+    padding: 5px;
+}
+footer {
+    padding: 6px 10px 10px;
+}
+.composer {
+    position: relative;
+    border-radius: 10px;
+    padding: 5px 7px;
+    gap: 3px;
+}
+.composer textarea {
+    min-height: 52px;
+    max-height: 26vh;
+    font-size: 13px;
+    padding: 6px 4px;
+}
+.composer-toolbar {
+    position: relative;
+    gap: 3px;
+    min-height: 29px;
+}
+.composer-toolbar .model-trigger {
+    flex: 0 1 auto;
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    min-width: 0;
+    max-width: 75%;
+    padding: 3px 4px;
+    border: 0;
+    background: transparent;
+    color: var(--vscode-descriptionForeground);
+    font-size: 12px;
+}
+.model-trigger span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.model-trigger svg {
+    flex: none;
+    width: 13px;
+    height: 13px;
+}
+.model-popup {
+    bottom: 36px;
+    left: 0;
+    right: 0;
+}
+.toolbar-spacer {
+    flex: 1;
+}
+.send-icon {
+    width: 28px;
+    height: 28px;
+    padding: 3px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 7px;
+    flex: none;
+}
+.send-icon svg {
+    width: 17px;
+    height: 17px;
+}
+.subtle {
+    background: transparent;
+    border: 0;
+    color: var(--vscode-descriptionForeground);
+    font-size: 11px;
+    padding: 3px;
+}
+.draft-chips {
+    display: flex;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 5px;
+    overflow-x: auto;
+}
+.review-chip {
+    display: flex;
+    align-items: center;
+    flex: none;
+    border: 1px solid var(--vscode-panel-border);
+    border-radius: 5px;
+    font-size: 11px;
+    max-width: 170px;
+}
+.review-chip button {
+    padding: 2px 5px;
+    background: transparent;
+    border: 0;
+    color: var(--vscode-descriptionForeground);
+    font-size: 11px;
+}
+.review-pick {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+.review-pick svg {
+    width: 13px;
+    height: 13px;
+}
+.review-chip .clear-review {
+    width: 19px;
+    height: 20px;
+    padding: 0;
+}

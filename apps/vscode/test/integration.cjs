@@ -28,6 +28,8 @@ async function run() {
         updatedAt: new Date().toISOString(),
         isGenerating: false,
     };
+    const blankThread = { ...thread, id: 'fixture-blank', title: 'New conversation' };
+    let sentEcho;
     const message = (id, role, content, depth) => ({
         id,
         threadId: thread.id,
@@ -49,7 +51,8 @@ async function run() {
         res.setHeader('Content-Type', 'application/json');
         const u = new URL(req.url, 'http://localhost');
         if (u.pathname === '/api/workspaces') res.end(JSON.stringify(workspaces));
-        else if (u.pathname === '/api/threads') res.end(JSON.stringify([thread]));
+        else if (u.pathname === '/api/threads') res.end(JSON.stringify([thread, blankThread]));
+        else if (u.pathname === '/api/threads/' + blankThread.id) res.end(JSON.stringify({ ...blankThread, messages: [] }));
         else if (u.pathname === '/api/threads/' + thread.id + '/file-writes')
             res.end(
                 JSON.stringify({ fileWrites: [{ type: 'edit', filePath: 'src/App.tsx', oldString: 'const count = 0;\n', newString: 'const count = 1;\n' }] })
@@ -159,8 +162,12 @@ async function run() {
                         metadata: { optimisticId: d.userMessageMetadata.optimisticId },
                         message: { ...d.userMessage, id: 'sent' },
                     };
-                    messages.push(m);
-                    for (const t of threadSockets) t.send(JSON.stringify({ type: 'message_added', data: m }));
+                    const text = d.userMessage.parts.find(p => p.type === 'text').text;
+                    assert.equal(text.match(/Use the existing shared type as proposed\./g)?.length, 1);
+                    assert.equal(text.match(/Review the original zero\./g)?.length, 1);
+                    assert(text.includes('Existing unsent text') && text.includes('src/App.tsx:1 (tool before excerpt)') && text.includes('const count = 0;'));
+                    assert(!text.includes('Discard this note'));
+                    sentEcho = m; // controlled acknowledgement: no native review marked sent before this is published
                 }
             });
             wss.emit('connection', ws, r);
@@ -174,6 +181,12 @@ async function run() {
         await vscode.workspace.getConfiguration('alma').update('port', server.address().port, vscode.ConfigurationTarget.Global);
         const ext = vscode.extensions.getExtension('alma-local.alma-lite');
         const { chat, reviews } = await ext.activate();
+        assert.deepEqual(
+            ext.packageJSON.contributes.views.alma.map(v => v.id),
+            ['alma.chat'],
+            'no standalone Review Center view'
+        );
+        assert(!(await vscode.commands.getCommands(true)).includes('alma.review.focus'), 'no custom review view command');
         await vscode.workspace.getConfiguration('diffEditor').update('renderSideBySide', true, vscode.ConfigurationTarget.Global);
         await vscode.workspace.getConfiguration('diffEditor').update('useInlineViewWhenSpaceIsLimited', false, vscode.ConfigurationTarget.Global);
         await vscode.commands.executeCommand('workbench.action.closeAuxiliaryBar').then(
@@ -200,6 +213,29 @@ async function run() {
         }
         console.log('DOM bridge ready in ' + wait + ' ms');
         await until(() => chat.threads.some(t => t.id === thread.id), 'thread list');
+        const dir = process.env.ALMA_VSCODE_SHOTS;
+        async function shot(name) {
+            if (dir) {
+                await pause(700);
+                await exec('import', ['-window', 'root', path.join(dir, name + '.png')]);
+            }
+        }
+        await chat.tell({ kind: 'testProbe' });
+        await until(() => chat.testState?.viewport, 'real sidebar dimensions');
+        for (let i = 0; i < 5 && chat.testState.viewport.width < 350; i++) {
+            await vscode.commands.executeCommand('workbench.action.increaseViewWidth');
+            await chat.tell({ kind: 'testProbe' });
+            await pause(180);
+        }
+        assert(chat.testState.viewport.width >= 340 && chat.testState.viewport.width <= 460, 'sidebar width ' + chat.testState.viewport.width);
+        assert(chat.testState.viewport.header <= 40, 'slim toolbar actual height ' + chat.testState.viewport.header);
+        await chat.open(blankThread.id);
+        await until(() => chat.testState?.active === blankThread.id && chat.testState?.text.includes('No messages yet.'), 'empty conversation');
+        await shot('vscode-empty-chat');
+        await chat.tell({ kind: 'testClick', target: 'history' });
+        await until(() => chat.testState?.historyOpen, 'native-size history popup');
+        await shot('vscode-history');
+        await chat.tell({ kind: 'testClick', target: 'history' });
         console.log('Alma phase: open thread');
         await chat.open(thread.id);
         console.log('Alma phase: open ack');
@@ -224,35 +260,44 @@ async function run() {
         );
         assert.equal(vscode.window.activeTextEditor.document.uri.fsPath, path.join(root, 'src/App.tsx'));
         assert.equal(vscode.window.activeTextEditor.selection.start.line, 1);
-        const dir = process.env.ALMA_VSCODE_SHOTS;
-        async function shot(name) {
-            if (dir) {
-                await pause(900);
-                await exec('import', ['-window', 'root', path.join(dir, name + '.png')]);
-            }
-        }
-        await shot('vscode-before');
-        reviews.items.push({
-            id: 'fixture-comment',
-            threadId: thread.id,
-            path: 'src/App.tsx',
-            line: 2,
-            endLine: 2,
-            side: 'current',
-            code: 'const count = 1;',
-            comment: 'Reuse the existing shared type.',
-        });
-        reviews.save();
-        await vscode.commands.executeCommand('alma.review.focus');
-        console.log('Alma phase: review insert');
-        await vscode.commands.executeCommand('alma.review.insertAll');
-        await until(
-            () => chat.testState?.draft.includes('Reuse the existing shared type.') && chat.testState?.draft.includes('Existing unsent text'),
-            'review inserted into existing draft'
-        );
-        assert.equal(chat.testState.draft.match(/Reuse the existing shared type\./g).length, 1, 'exactly one review insertion');
+        await shot('vscode-chat');
+        await chat.tell({ kind: 'testClick', target: 'copySession' });
+        await until(async () => (await vscode.env.clipboard.readText()) === thread.id, 'copy session ID through VS Code clipboard');
+        console.log('Alma phase: actual native Comments review');
+        const nativeThread = await vscode.commands.executeCommand('alma.review.add');
+        assert(nativeThread && nativeThread.uri.fsPath === path.join(root, 'src/App.tsx'));
+        const first = await vscode.commands.executeCommand('alma.review.reply', { thread: nativeThread, text: 'Use the existing shared type.' });
+        assert(first && nativeThread.comments.length === 1 && nativeThread.comments[0].id === first.id);
+        const comment = nativeThread.comments[0];
+        await vscode.commands.executeCommand('alma.review.edit', comment);
+        assert.equal(comment.mode, vscode.CommentMode.Editing);
+        comment.body = 'Use the existing shared type as proposed.';
+        await vscode.commands.executeCommand('alma.review.save', comment);
+        assert.equal(comment.mode, vscode.CommentMode.Preview);
+        assert.equal(reviews.items[0].comment, 'Use the existing shared type as proposed.');
+        await until(() => chat.testState?.reviewCount === 1, 'one native pending review');
+        await vscode.commands.executeCommand('workbench.action.focusCommentsPanel');
+        await shot('vscode-native-comments');
         await vscode.commands.executeCommand('alma.chat.focus');
-        await shot('vscode-review-inserted');
+        await chat.tell({ kind: 'testClick', target: 'reviewPick' });
+        await pause(500);
+        await shot('vscode-native-review-picker');
+        await vscode.commands.executeCommand('quickInput.toggleCheckbox');
+        await vscode.commands.executeCommand('quickInput.accept');
+        await until(() => chat.testState?.selectedReviews.length === 1, 'native review picker selected exactly one');
+        await vscode.commands.executeCommand('alma.review.insert', comment);
+        await until(
+            () => chat.testState?.selectedReviews.length === 1 && chat.testState?.draft === 'Existing unsent text',
+            'selected review reference did not dump text or duplicate'
+        );
+        await chat.tell({ kind: 'testClick', target: 'reviewClear' });
+        await until(() => chat.testState?.selectedReviews.length === 0, 'clear selected reference without deleting native comment');
+        assert.equal(nativeThread.comments.length, 1);
+        await vscode.commands.executeCommand('alma.review.insert', comment);
+        await until(() => chat.testState?.selectedReviews.length === 1, 'native comment menu adds single review');
+        await vscode.commands.executeCommand('workbench.action.closePanel');
+        await vscode.commands.executeCommand('alma.chat.focus');
+        await shot('vscode-review-selected');
         assert.equal(requests.filter(r => r[0] === 'WS' && r[1].includes('generate_response')).length, 0, 'review must not send');
         console.log('Alma phase: Git diff');
         await chat.receive({ kind: 'diff', threadId: thread.id, value: 'src/App.tsx' });
@@ -279,6 +324,18 @@ async function run() {
         beforeEditor.selection = new vscode.Selection(0, 0, 0, beforeDoc.lineAt(0).text.length);
         assert.equal(vscode.window.activeTextEditor.document.getText().trim(), 'const count = 0;');
         console.log('Alma phase: historical before selection');
+        const oldThread = await vscode.commands.executeCommand('alma.review.add');
+        const oldReview = await vscode.commands.executeCommand('alma.review.reply', { thread: oldThread, text: 'Review the original zero.' });
+        assert.equal(oldReview.side, 'tool before excerpt');
+        assert.equal(oldReview.line, 1);
+        assert.equal(oldReview.code, 'const count = 0;');
+        const discardThread = await vscode.commands.executeCommand('alma.review.add');
+        const discard = await vscode.commands.executeCommand('alma.review.reply', { thread: discardThread, text: 'Discard this note' });
+        await vscode.commands.executeCommand('alma.review.remove', discardThread.comments[0]);
+        assert(!reviews.items.some(i => i.id === discard.id));
+        await vscode.commands.executeCommand('alma.review.insertAll');
+        await vscode.commands.executeCommand('alma.review.insertAll');
+        await until(() => chat.testState?.selectedReviews.length === 2, 'select all native comments exactly once');
         await vscode.commands.executeCommand('alma.addSelection');
         await until(
             () => chat.testState?.draft.includes('const count = 0;') && chat.testState.draft.includes('tool before excerpt'),
@@ -299,10 +356,14 @@ async function run() {
         await until(() => chat.testState?.attachments.filter(a => a.uploaded).length === 2, 'real dropped image upload');
         await chat.tell({ kind: 'testClick', target: 'pasteFile' });
         await until(() => chat.testState?.draft.includes('review notes.txt'), 'pasted nonimage becomes persisted path');
+        await chat.tell({ kind: 'testClick', target: 'modelOpen' });
+        await until(() => chat.testState?.modelOpen, 'single model/reasoning popup');
+        await shot('vscode-model-picker');
         await chat.tell({ kind: 'testClick', target: 'model', value: 'fixture:model2' });
         await until(() => thread.model === 'fixture:model2' && chat.testState?.model === 'fixture:model2', 'model update persisted');
         await chat.tell({ kind: 'testClick', target: 'effort', value: 'high' });
         await until(() => thread.reasoningEffort === 'high', 'reasoning level persisted');
+        await chat.tell({ kind: 'testClick', target: 'modelDone' });
         await chat.tell({ kind: 'testClick', target: 'changes' }); // close recorded history after verifying its native Diff
         await shot('vscode-attachment');
         console.log('Alma phase: synthetic streaming message');
@@ -383,7 +444,22 @@ async function run() {
         await until(() => chat.testState?.connected, 'socket connected');
         await chat.tell({ kind: 'testClick', target: 'send' });
         await until(() => requests.filter(r => r[0] === 'WS' && r[1].includes('generate_response')).length === 1, 'one deliberate send');
-        await until(() => chat.testState?.text.includes('tool before excerpt') && chat.testState?.draft === '', 'server-acknowledged sent fixture');
+        assert(
+            reviews.items.every(i => !i.sent),
+            'native reviews remain pending until server acknowledges'
+        );
+        assert(sentEcho);
+        messages.push(sentEcho);
+        for (const t of threadSockets) t.send(JSON.stringify({ type: 'message_added', data: sentEcho }));
+        await until(
+            () =>
+                chat.testState?.text.includes('tool before excerpt') &&
+                chat.testState?.draft === '' &&
+                reviews.items.every(i => i.sent) &&
+                chat.testState?.selectedReviews.length === 0,
+            'server-acknowledged sent fixture'
+        );
+        assert(reviews.items.every(i => i.sent && !i.selected));
         await shot('vscode-sent-fixture');
     } finally {
         for (const ws of wss.clients) ws.terminate();

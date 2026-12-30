@@ -35,7 +35,7 @@ export function startChat(mountView) {
     const post = (path, body, method = 'POST') => read(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const threadPath = () => '/api/threads/' + encodeURIComponent(active);
     const draftOf = (id = active) => {
-        if (!drafts.has(id)) drafts.set(id, { text: '', files: [] });
+        if (!drafts.has(id)) drafts.set(id, { text: '', files: [], reviews: { count: 0, selected: [], text: '' } });
         return drafts.get(id);
     };
     const status = () => {
@@ -48,11 +48,19 @@ export function startChat(mountView) {
             awaiting: pending,
             activity: thread?.isGenerating ? 'Generating…' : pending ? 'Waiting for server…' : '',
             threadReady: !!thread,
-            sendDisabled: !active || !connected || !thread || pending || d.files.some(f => f.uploading) || !(d.text.trim() || d.files.length),
+            sendDisabled:
+                !active ||
+                !connected ||
+                !thread ||
+                pending ||
+                d.reviewSyncPending ||
+                d.files.some(f => f.uploading) ||
+                !(d.text.trim() || d.files.length || d.reviews.selected.length),
         });
     };
     function catalogDraw() {
         view.update({
+            activeTitle: (catalog.threads || []).find(t => t.id === active)?.title || '',
             project: catalog.project || '',
             projects: (catalog.projects || []).map(w => ({ id: w.id, title: (w.parent ? '↳ ' : '') + w.name + (w.branch ? ' · ' + w.branch : '') })),
             threads: (catalog.threads || [])
@@ -86,12 +94,23 @@ export function startChat(mountView) {
                         state: {
                             active,
                             draft: $('draft').value,
+                            selectedReviews: draftOf().reviews.selected,
+                            reviewCount: draftOf().reviews.count,
+                            reviewLabel: $('reviewChip')?.innerText || '',
+                            viewport: {
+                                width: window.innerWidth,
+                                header: document.querySelector('header')?.getBoundingClientRect().height,
+                                composer: document.querySelector('footer')?.getBoundingClientRect().height,
+                                body: $('scroll')?.getBoundingClientRect().height,
+                            },
+                            historyOpen: !!$('historyPopup'),
+                            modelOpen: !!$('modelPopup'),
                             attachments: draftOf().files.map(f => ({ name: f.name, uploaded: !!f.url })),
                             text: $('messages').innerText,
                             connected,
                             approvals: $('handoffs').innerText,
-                            model: $('model').value,
-                            effort: $('effort').value,
+                            model: thread?.model || '',
+                            effort: thread?.reasoningEffort || '',
                         },
                     }),
                 35
@@ -142,7 +161,7 @@ export function startChat(mountView) {
     }
     function drawDraft() {
         const d = draftOf();
-        view.update({ draft: d.text, attachments: d.files.map(f => ({ ...f })) });
+        view.update({ draft: d.text, attachments: d.files.map(f => ({ ...f })), reviewCount: d.reviews.count, selectedReviews: d.reviews.selected });
         status();
         snapshotState();
     }
@@ -186,7 +205,19 @@ export function startChat(mountView) {
         const p = pendingTurns.get(row.threadId || active);
         const id = row.metadata?.optimisticId || row.message?.metadata?.optimisticId;
         if (p && id === p.id) {
-            pendingTurns.delete(row.threadId || active);
+            const target = row.threadId || active;
+            pendingTurns.delete(target);
+            if (p.references?.length) {
+                draftOf(target).reviewSyncPending = true;
+                emit({ kind: 'reviewSent', threadId: target, references: p.references });
+            }
+            if (target === active) {
+                const d = draftOf();
+                const ids = new Set(p.references?.map(r => r.id + '|' + r.revision) || []);
+                d.reviews.selected = d.reviews.selected.filter(r => !ids.has(r.id + '|' + r.revision));
+                drawDraft();
+            }
+
             if ((row.threadId || active) === active) {
                 view.update({ recover: false });
                 notice('');
@@ -226,13 +257,14 @@ export function startChat(mountView) {
             status();
             return;
         }
-        if (d.threadId !== active) return;
         if (frame.type === 'message_added' || frame.type === 'message_updated') {
             const row = d.message?.parts ? d : d.message?.message ? d.message : d;
             ackPending(row);
+            if (row.threadId !== active) return;
             if (frame.type === 'message_added' && store.rows.has(row.id)) return;
             if (store.upsert(row)) scheduleRender();
-        } else if (frame.type === 'message_deleted') {
+        } else if (d.threadId !== active) return;
+        else if (frame.type === 'message_deleted') {
             store.delete(d.messageId || d.id);
             scheduleRender();
         } else if (frame.type === 'message_delta') {
@@ -344,11 +376,13 @@ export function startChat(mountView) {
         if (pendingTurns.has(active)) throw Error('Previous send has not been confirmed; reconnect or inspect the conversation first');
         const d = draftOf(),
             text = d.text,
+            references = d.reviews.selected.map(r => ({ id: r.id, revision: r.revision })),
+            outgoing = d.reviews.text ? draftAppend(text, d.reviews.text) : text,
             parts = d.files.filter(f => f.url).map(f => ({ type: 'file', url: f.url, mediaType: f.mediaType, filename: f.name }));
         if (!retry) {
             if (d.files.some(f => f.uploading)) throw Error('Wait for attachments');
-            if (!text.trim() && !parts.length) return;
-            parts.push({ type: 'text', text });
+            if (!outgoing.trim() && !parts.length) return;
+            parts.push({ type: 'text', text: outgoing });
         }
         const id = crypto.randomUUID();
         const data = {
@@ -365,7 +399,7 @@ export function startChat(mountView) {
         };
         ws.send(JSON.stringify({ type: !retry && thread.isGenerating ? 'steer_generation' : 'generate_response', data }));
         if (!retry) {
-            pendingTurns.set(active, { id, text, files: d.files });
+            pendingTurns.set(active, { id, text, files: d.files, references });
             d.text = '';
             d.files = [];
             drawDraft();
@@ -449,6 +483,11 @@ export function startChat(mountView) {
             catalog.active = m.id;
             catalog.project = m.project;
             catalogDraw();
+        } else if (m.kind === 'reviews' && typeof m.threadId === 'string') {
+            const d = draftOf(m.threadId);
+            d.reviewSyncPending = false;
+            d.reviews = { count: m.count || 0, selected: Array.isArray(m.selected) ? m.selected : [], text: typeof m.text === 'string' ? m.text : '' };
+            if (m.threadId === active) drawDraft();
         } else if (m.kind === 'bridge') mailbox.receive(m.payload);
         else if (m.kind === 'offline') notice('Start Alma then refresh.');
         else if (test && m.kind === 'testProbe') {
@@ -456,9 +495,17 @@ export function startChat(mountView) {
         } else if (test && m.kind === 'testClick') {
             const target = m.target;
             if (target === 'link') [...$('messages').querySelectorAll('.filelink')].find(b => b.textContent.endsWith(':2'))?.click();
-            else if (target === 'changes') $('changeButton').click();
-            else if (target === 'recorded') $('changes').querySelector('button')?.click();
+            else if (target === 'changes') {
+                if (!$('changeButton')) $('moreButton').click();
+                setTimeout(() => $('changeButton')?.click(), 50);
+            } else if (target === 'recorded') $('changes').querySelector('button')?.click();
             else if (target === 'send') $('send').click();
+            else if (target === 'history') $('historyButton').click();
+            else if (target === 'modelOpen') $('modelButton').click();
+            else if (target === 'modelDone') $('modelDone')?.click();
+            else if (target === 'copySession') $('copySession').click();
+            else if (target === 'reviewPick') $('reviewChip')?.click();
+            else if (target === 'reviewClear') $('reviewClear')?.click();
             else if (target === 'allow') $('handoffs').querySelector('button')?.click();
             else if (target === 'latest') $('jumpLatest').click();
             else if (target === 'question') {
@@ -493,9 +540,11 @@ export function startChat(mountView) {
                 document.body.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
             } else if (target === 'model' || target === 'effort') {
                 const select = $(target);
+                if (!select) return;
                 select.value = m.value;
                 select.dispatchEvent(new Event('change', { bubbles: true }));
             }
+            snapshotState();
         }
     };
     // Solid view actions. The protocol controller owns Alma IDs/drafts/events;
@@ -512,6 +561,14 @@ export function startChat(mountView) {
             resnapshot();
             refreshHandoffs();
         },
+        copySession: () => emit({ kind: 'copySession', threadId: active }),
+        reviewPick: () => emit({ kind: 'reviewPick', threadId: active }),
+        reviewClear: () => {
+            draftOf().reviewSyncPending = true;
+            status();
+            emit({ kind: 'reviewClear', threadId: active });
+        },
+        openComments: () => emit({ kind: 'openComments' }),
         project: id => emit({ kind: 'project', id }),
         open: id => {
             if (id) emit({ kind: 'open', id });

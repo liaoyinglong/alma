@@ -1,155 +1,172 @@
 {
-  "name": "alma-lite",
-  "displayName": "Alma Lite",
-  "description": "Your existing Alma conversations in VS Code",
-  "version": "0.1.0",
-  "publisher": "alma-local",
-  "license": "MIT",
-  "engines": {
-    "vscode": "^1.90.0"
-  },
-  "main": "./extension.cjs",
-  "extensionKind": [
-    "ui"
-  ],
-  "activationEvents": [
-    "onView:alma.chat",
-    "onView:alma.review"
-  ],
-  "contributes": {
-    "viewsContainers": {
-      "activitybar": [
-        {
-          "id": "alma",
-          "title": "Alma",
-          "icon": "icon.svg"
-        }
-      ]
+    "name": "alma-lite",
+    "displayName": "Alma Lite",
+    "description": "Your existing Alma conversations in VS Code",
+    "version": "0.1.0",
+    "publisher": "alma-local",
+    "license": "MIT",
+    "engines": {
+        "vscode": "^1.90.0"
     },
-    "views": {
-      "alma": [
-        {
-          "type": "webview",
-          "id": "alma.chat",
-          "name": "Alma Chat"
-        },
-        {
-          "id": "alma.review",
-          "name": "Review Center",
-          "visibility": "collapsed"
-        }
-      ]
-    },
-    "configuration": {
-      "title": "Alma",
-      "properties": {
-        "alma.port": {
-          "type": "integer",
-          "minimum": 1024,
-          "maximum": 65535,
-          "default": 23001,
-          "description": "Alma's existing local HTTP server port. No server is started by this extension."
-        }
-      }
-    },
-    "commands": [
-      {
-        "command": "alma.addSelection",
-        "title": "Alma: Add Selection to Chat"
-      },
-      {
-        "command": "alma.addFile",
-        "title": "Alma: Add File to Chat"
-      },
-      {
-        "command": "alma.review.add",
-        "title": "Alma: Add Review Comment"
-      },
-      {
-        "command": "alma.review.insert",
-        "title": "Alma: Insert Review Comment into Draft",
-        "icon": "$(add)"
-      },
-      {
-        "command": "alma.review.insertAll",
-        "title": "Alma: Insert All Reviews into Draft",
-        "icon": "$(comment-discussion)"
-      },
-      {
-        "command": "alma.review.edit",
-        "title": "Alma: Edit Review Comment",
-        "icon": "$(edit)"
-      },
-      {
-        "command": "alma.review.remove",
-        "title": "Alma: Remove Review Comment",
-        "icon": "$(trash)"
-      },
-      {
-        "command": "alma.diff",
-        "title": "Alma: Open File Changes"
-      },
-      {
-        "command": "alma.review.reply",
-        "title": "Add review comment"
-      }
+    "main": "./extension.cjs",
+    "extensionKind": [
+        "ui"
     ],
-    "menus": {
-      "editor/context": [
-        {
-          "command": "alma.addSelection",
-          "when": "editorTextFocus",
-          "group": "alma@1"
+    "activationEvents": [
+        "onView:alma.chat",
+        "onCommand:alma.review.add"
+    ],
+    "contributes": {
+        "viewsContainers": {
+            "activitybar": [
+                {
+                    "id": "alma",
+                    "title": "Alma",
+                    "icon": "icon.svg"
+                }
+            ]
         },
-        {
-          "command": "alma.review.add",
-          "when": "editorTextFocus",
-          "group": "alma@2"
+        "views": {
+            "alma": [
+                {
+                    "type": "webview",
+                    "id": "alma.chat",
+                    "name": "Alma Chat"
+                }
+            ]
         },
-        {
-          "command": "alma.diff",
-          "when": "editorTextFocus",
-          "group": "alma@3"
-        }
-      ],
-      "explorer/context": [
-        {
-          "command": "alma.addFile",
-          "when": "resourceScheme == file",
-          "group": "alma@1"
-        }
-      ],
-      "view/title": [
-        {
-          "command": "alma.review.insertAll",
-          "when": "view == alma.review",
-          "group": "navigation"
-        }
-      ],
-      "view/item/context": [
-        {
-          "command": "alma.review.insert",
-          "when": "view == alma.review && viewItem == almaComment",
-          "group": "inline"
+        "configuration": {
+            "title": "Alma",
+            "properties": {
+                "alma.port": {
+                    "type": "integer",
+                    "minimum": 1024,
+                    "maximum": 65535,
+                    "default": 23001,
+                    "description": "Alma's existing local HTTP server port. No server is started by this extension."
+                }
+            }
         },
-        {
-          "command": "alma.review.edit",
-          "when": "view == alma.review && viewItem == almaComment",
-          "group": "inline"
-        },
-        {
-          "command": "alma.review.remove",
-          "when": "view == alma.review && viewItem == almaComment",
-          "group": "inline"
+        "commands": [
+            {
+                "command": "alma.addSelection",
+                "title": "Alma: Add Selection to Chat"
+            },
+            {
+                "command": "alma.addFile",
+                "title": "Alma: Add File to Chat"
+            },
+            {
+                "command": "alma.review.add",
+                "title": "Alma: Add Review Comment"
+            },
+            {
+                "command": "alma.review.insert",
+                "title": "Add review to Alma draft",
+                "icon": "$(add)"
+            },
+            {
+                "command": "alma.review.insertAll",
+                "title": "Alma: Select all pending reviews",
+                "icon": "$(comment-discussion)"
+            },
+            {
+                "command": "alma.review.edit",
+                "title": "Edit review",
+                "icon": "$(edit)"
+            },
+            {
+                "command": "alma.review.remove",
+                "title": "Delete review",
+                "icon": "$(trash)"
+            },
+            {
+                "command": "alma.diff",
+                "title": "Alma: Open File Changes"
+            },
+            {
+                "command": "alma.review.reply",
+                "title": "Add review comment"
+            },
+            {
+                "command": "alma.review.save",
+                "title": "Save comment"
+            },
+            {
+                "command": "alma.review.cancel",
+                "title": "Cancel edit"
+            },
+            {
+                "command": "alma.review.removeThread",
+                "title": "Delete review thread",
+                "icon": "$(trash)"
+            }
+        ],
+        "menus": {
+            "editor/context": [
+                {
+                    "command": "alma.addSelection",
+                    "when": "editorTextFocus",
+                    "group": "alma@1"
+                },
+                {
+                    "command": "alma.review.add",
+                    "when": "editorTextFocus",
+                    "group": "alma@2"
+                },
+                {
+                    "command": "alma.diff",
+                    "when": "editorTextFocus",
+                    "group": "alma@3"
+                }
+            ],
+            "explorer/context": [
+                {
+                    "command": "alma.addFile",
+                    "when": "resourceScheme == file",
+                    "group": "alma@1"
+                }
+            ],
+            "comments/commentThread/context": [
+                {
+                    "command": "alma.review.reply",
+                    "when": "commentController == almaReview && !commentIsEmpty"
+                }
+            ],
+            "comments/commentThread/title": [
+                {
+                    "command": "alma.review.removeThread",
+                    "when": "commentController == almaReview",
+                    "group": "navigation"
+                }
+            ],
+            "comments/comment/title": [
+                {
+                    "command": "alma.review.insert",
+                    "when": "commentController == almaReview && comment == almaReviewComment",
+                    "group": "inline@1"
+                },
+                {
+                    "command": "alma.review.edit",
+                    "when": "commentController == almaReview && comment == almaReviewComment",
+                    "group": "inline@2"
+                },
+                {
+                    "command": "alma.review.remove",
+                    "when": "commentController == almaReview && comment == almaReviewComment",
+                    "group": "inline@3"
+                }
+            ],
+            "comments/comment/context": [
+                {
+                    "command": "alma.review.save",
+                    "when": "commentController == almaReview && comment == almaReviewComment"
+                },
+                {
+                    "command": "alma.review.cancel",
+                    "when": "commentController == almaReview && comment == almaReviewComment"
+                }
+            ]
         }
-      ],
-      "comments/commentThread/context": [
-        {
-          "command": "alma.review.reply",
-          "when": "commentController == almaReview",
-          "group": "navigation"
-        }
-      ]
     }
-  }
 }

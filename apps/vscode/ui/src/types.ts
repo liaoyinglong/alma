@@ -71,6 +71,9 @@ export interface Answer {
 }
 export interface ViewState {
     active: string;
+    activeTitle: string;
+    reviewCount: number;
+    selectedReviews: { id: string; revision: number; label: string }[];
     connected: boolean;
     notice: string;
     activity: string;
@@ -99,6 +102,9 @@ export interface ViewState {
 }
 export const initialView: ViewState = {
     active: '',
+    activeTitle: '',
+    reviewCount: 0,
+    selectedReviews: [],
     connected: false,
     notice: '',
     activity: '',
@@ -127,6 +133,10 @@ export const initialView: ViewState = {
 };
 export interface Actions {
     refresh(): void;
+    copySession(): void;
+    reviewPick(): void;
+    reviewClear(): void;
+    openComments(): void;
     project(id: string): void;
     open(id: string): void;
     newThread(): void;

@@ -39,42 +39,195 @@ function Select(props: {
         </select>
     );
 }
-function ProjectPicker(props: { state: ViewState; actions: Actions }) {
+// Small consistent line icons, no icon font or external asset.
+function Icon(props: { name: 'history' | 'copy' | 'plus' | 'more' | 'chevron' | 'review' | 'send' | 'stop' | 'attach' }) {
+    const d = () =>
+        ({
+            history: 'M3 12a9 9 0 1 0 3-6.7M3 3v6h6M12 7v5l3 2',
+            copy: 'M8 8h12v12H8zM4 16V4h12',
+            plus: 'M12 5v14M5 12h14',
+            more: 'M5 12h.1M12 12h.1M19 12h.1',
+            chevron: 'm7 10 5 5 5-5',
+            review: 'M4 5h16v11H9l-5 4zM8 9h8M8 12h5',
+            send: 'M12 20V4M5 11l7-7 7 7',
+            stop: 'M7 7h10v10H7z',
+            attach: 'M7 12v5a5 5 0 0 0 10 0V7a3 3 0 0 0-6 0v9a1 1 0 0 0 2 0V8',
+        })[props.name];
     return (
-        <header>
-            <div class="bar topbar">
-                <span class="connection">
-                    <i class={{ online: props.state.connected }} />
-                    {props.state.connected ? 'Connected' : 'Reconnecting…'}
+        <svg
+            aria-hidden="true"
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.55"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+        >
+            <path d={d()} />
+        </svg>
+    );
+}
+function ProjectPicker(props: { state: ViewState; actions: Actions }) {
+    const [panel, setPanel] = createSignal<'history' | 'more' | null>(null),
+        [query, setQuery] = createSignal('');
+    const toggle = (p: 'history' | 'more') => setPanel(panel() === p ? null : p);
+    createEffect(
+        () => panel(),
+        p => {
+            if (!p) return;
+            const closeOutside = (e: PointerEvent) => {
+                if (e.target instanceof Node && !document.querySelector('.toolbar')?.contains(e.target)) setPanel(null);
+            };
+            document.addEventListener('pointerdown', closeOutside);
+            return () => document.removeEventListener('pointerdown', closeOutside);
+        }
+    );
+    const items = () => props.state.threads.filter(t => t.title.toLowerCase().includes(query().toLowerCase()));
+    const close = () => setPanel(null);
+    return (
+        <header class="toolbar">
+            <div class="bar toolbar-row">
+                <span class={['connection-dot', { online: props.state.connected }]} title={props.state.connected ? 'Alma connected' : 'Reconnecting to Alma'} />
+                <span class="thread-title" title={props.state.activeTitle || 'Alma'}>
+                    {props.state.activeTitle || 'Alma'}
                 </span>
-                <button id="refresh" title="Refresh Alma" onClick={() => props.actions.refresh()}>
-                    ↻
+                <button
+                    id="copySession"
+                    class="icon-btn"
+                    title="Copy session ID"
+                    aria-label="Copy session ID"
+                    disabled={!props.state.active}
+                    onClick={() => props.actions.copySession()}
+                >
+                    <Icon name="copy" />
+                </button>
+                <button
+                    id="historyButton"
+                    class="icon-btn"
+                    title="Session history"
+                    aria-label="Session history"
+                    aria-expanded={panel() === 'history' ? 'true' : 'false'}
+                    onClick={() => toggle('history')}
+                >
+                    <Icon name="history" />
+                </button>
+                <button
+                    id="new"
+                    class="icon-btn"
+                    title="New chat"
+                    aria-label="New chat"
+                    disabled={!props.state.project}
+                    onClick={() => {
+                        close();
+                        props.actions.newThread();
+                    }}
+                >
+                    <Icon name="plus" />
+                </button>
+                <button
+                    id="moreButton"
+                    class="icon-btn"
+                    title="More actions"
+                    aria-label="More actions"
+                    aria-expanded={panel() === 'more' ? 'true' : 'false'}
+                    onClick={() => toggle('more')}
+                >
+                    <Icon name="more" />
                 </button>
             </div>
-            <Select
-                id="projects"
-                label="Alma project"
-                placeholder="Choose project"
-                value={props.state.project}
-                options={props.state.projects}
-                onChange={props.actions.project}
-            />
-            <div class="bar">
-                <Select
-                    id="threads"
-                    label="Alma conversations"
-                    placeholder="Select existing chat"
-                    value={props.state.active}
-                    options={props.state.threads}
-                    onChange={props.actions.open}
-                />
-                <button id="new" title="New chat" disabled={!props.state.project} onClick={() => props.actions.newThread()}>
-                    +
-                </button>
-                <button id="addProject" title="Add VS Code workspace" disabled={props.state.remote} onClick={() => props.actions.addProject()}>
-                    Folder+
-                </button>
-            </div>
+            <Show when={panel() === 'history'}>
+                <div
+                    id="historyPopup"
+                    class="popup history-popup"
+                    onKeyDown={e => {
+                        if (e.key === 'Escape') close();
+                    }}
+                >
+                    <div class="popup-title">Session history</div>
+                    <Select
+                        id="projects"
+                        label="Alma project or worktree"
+                        placeholder="Choose project"
+                        value={props.state.project}
+                        options={props.state.projects}
+                        onChange={props.actions.project}
+                    />
+                    <input
+                        class="search"
+                        aria-label="Search conversations"
+                        placeholder="Search conversations…"
+                        value={query()}
+                        onInput={e => setQuery(e.currentTarget.value)}
+                    />
+                    <div class="popup-list">
+                        <For each={items()} fallback={<div class="muted">No matching conversations</div>}>
+                            {t => (
+                                <button
+                                    class={'popup-item ' + (props.state.active === t.id ? 'chosen' : '')}
+                                    onClick={() => {
+                                        props.actions.open(t.id);
+                                        close();
+                                    }}
+                                >
+                                    {t.title}
+                                </button>
+                            )}
+                        </For>
+                    </div>
+                </div>
+            </Show>
+            <Show when={panel() === 'more'}>
+                <div
+                    class="popup more-popup"
+                    onKeyDown={e => {
+                        if (e.key === 'Escape') close();
+                    }}
+                >
+                    <button
+                        id="changeButton"
+                        class="popup-item"
+                        disabled={!props.state.active}
+                        onClick={() => {
+                            close();
+                            props.actions.changes();
+                        }}
+                    >
+                        Recorded changes
+                    </button>
+                    <button
+                        id="addProject"
+                        class="popup-item"
+                        disabled={props.state.remote}
+                        onClick={() => {
+                            close();
+                            props.actions.addProject();
+                        }}
+                    >
+                        Add VS Code workspace
+                    </button>
+                    <button
+                        id="refresh"
+                        class="popup-item"
+                        onClick={() => {
+                            close();
+                            props.actions.refresh();
+                        }}
+                    >
+                        Refresh connection
+                    </button>
+                    <button
+                        class="popup-item"
+                        onClick={() => {
+                            close();
+                            props.actions.openComments();
+                        }}
+                    >
+                        Open native Comments
+                    </button>
+                </div>
+            </Show>
         </header>
     );
 }
@@ -330,8 +483,20 @@ function AttachmentChip(props: { file: Attachment; actions: Actions }) {
 function Composer(props: { state: ViewState; actions: Actions }) {
     let input!: HTMLTextAreaElement;
     let composing = false;
-    // Only programmatic updates assign the DOM value; native IME input stays in
-    // the real textarea during composition and never causes an entire remount.
+    const [modelOpen, setModelOpen] = createSignal(false);
+    createEffect(
+        () => modelOpen(),
+        open => {
+            if (!open) return;
+            const closeOutside = (e: PointerEvent) => {
+                if (e.target instanceof Node && !document.querySelector('.composer-toolbar')?.contains(e.target)) setModelOpen(false);
+            };
+            document.addEventListener('pointerdown', closeOutside);
+            return () => document.removeEventListener('pointerdown', closeOutside);
+        }
+    );
+    const modelLabel = () => props.state.models.find(m => m.id === props.state.model)?.title || 'Model';
+    const effortLabel = () => props.state.efforts.find(e => e.id === props.state.effort)?.title || props.state.effort;
     createEffect(
         () => props.state.draft,
         value => {
@@ -349,16 +514,42 @@ function Composer(props: { state: ViewState; actions: Actions }) {
     return (
         <footer>
             <div class="composer">
-                <div id="attachments">
+                <div id="attachments" class="draft-chips">
                     <For each={props.state.attachments}>{f => <AttachmentChip file={f} actions={props.actions} />}</For>
+                    <Show when={props.state.reviewCount > 0}>
+                        <div class="review-chip" title={props.state.selectedReviews.map(r => r.label).join(', ') || 'Choose native review comments'}>
+                            <button
+                                id="reviewChip"
+                                class="review-pick"
+                                aria-label={props.state.selectedReviews.length + ' selected of ' + props.state.reviewCount + ' pending reviews'}
+                                onClick={() => props.actions.reviewPick()}
+                            >
+                                <Icon name="review" />
+                                {props.state.selectedReviews.length
+                                    ? props.state.selectedReviews.length + (props.state.selectedReviews.length === 1 ? ' review selected' : ' reviews selected')
+                                    : props.state.reviewCount + ' review' + (props.state.reviewCount === 1 ? '' : 's')}
+                            </button>
+                            <Show when={props.state.selectedReviews.length > 0}>
+                                <button
+                                    id="reviewClear"
+                                    class="icon-btn clear-review"
+                                    aria-label="Remove reviews from draft"
+                                    title="Remove reviews from draft"
+                                    onClick={() => props.actions.reviewClear()}
+                                >
+                                    ×
+                                </button>
+                            </Show>
+                        </div>
+                    </Show>
                 </div>
                 <textarea
                     id="draft"
                     ref={input}
                     aria-label="Message Alma"
-                    rows="3"
+                    rows="2"
                     disabled={!props.state.active}
-                    placeholder="Ask Alma…  Drop or paste attachments"
+                    placeholder="Message Alma…"
                     onInput={e => props.actions.edit(e.currentTarget.value)}
                     onCompositionStart={() => {
                         composing = true;
@@ -374,9 +565,9 @@ function Composer(props: { state: ViewState; actions: Actions }) {
                         }
                     }}
                 />
-                <div class="bar controls">
-                    <label class="attach" title="Attach files">
-                        ＋
+                <div class="bar composer-toolbar">
+                    <label class="attach icon-btn" title="Attach files">
+                        <Icon name="plus" />
                         <input
                             id="files"
                             type="file"
@@ -388,37 +579,75 @@ function Composer(props: { state: ViewState; actions: Actions }) {
                             }}
                         />
                     </label>
-                    <Select
-                        id="model"
-                        label="Model"
-                        placeholder="Current model"
-                        value={props.state.model}
-                        options={props.state.models}
-                        onChange={props.actions.model}
-                    />
-                    <Select
-                        id="effort"
-                        label="Reasoning"
-                        placeholder="Default"
-                        value={props.state.effort}
-                        options={props.state.efforts}
-                        disabled={props.state.effortDisabled}
-                        onChange={props.actions.effort}
-                    />
-                    <button id="changeButton" title="Recorded tool changes" disabled={!props.state.active} onClick={() => props.actions.changes()}>
-                        Diff
+                    <button
+                        id="modelButton"
+                        class="model-trigger"
+                        title="Model and reasoning"
+                        aria-label="Model and reasoning"
+                        aria-expanded={modelOpen() ? 'true' : 'false'}
+                        onClick={() => setModelOpen(!modelOpen())}
+                    >
+                        <span>
+                            {modelLabel()}
+                            {effortLabel() ? ' · ' + effortLabel() : ''}
+                        </span>
+                        <Icon name="chevron" />
                     </button>
-                </div>
-                <div class="bar send-row">
-                    <small id="activity">{props.state.activity}</small>
-                    <button id="restoreDraft" hidden={!props.state.recover} onClick={() => props.actions.recover()}>
-                        Restore draft
-                    </button>
-                    <button id="stop" hidden={!props.state.generating} onClick={() => props.actions.stop()}>
-                        Stop
-                    </button>
-                    <button id="send" class="primary" disabled={props.state.sendDisabled} onClick={() => props.actions.send()}>
-                        {props.state.generating ? 'Steer' : 'Send'}
+                    <Show when={modelOpen()}>
+                        <div
+                            id="modelPopup"
+                            class="popup model-popup"
+                            onKeyDown={e => {
+                                if (e.key === 'Escape') setModelOpen(false);
+                            }}
+                        >
+                            <div class="popup-title">Model</div>
+                            <Select
+                                id="model"
+                                label="Model"
+                                placeholder="Current model"
+                                value={props.state.model}
+                                options={props.state.models}
+                                onChange={props.actions.model}
+                            />
+                            <div class="popup-title">Reasoning</div>
+                            <Select
+                                id="effort"
+                                label="Reasoning"
+                                placeholder="Default"
+                                value={props.state.effort}
+                                options={props.state.efforts}
+                                disabled={props.state.effortDisabled}
+                                onChange={props.actions.effort}
+                            />
+                            <button class="popup-item" id="modelDone" onClick={() => setModelOpen(false)}>
+                                Done
+                            </button>
+                        </div>
+                    </Show>
+                    <span class="toolbar-spacer" />
+                    <Show when={props.state.recover}>
+                        <button id="restoreDraft" class="subtle" onClick={() => props.actions.recover()}>
+                            Restore
+                        </button>
+                    </Show>
+                    <Show when={props.state.generating}>
+                        <button id="stop" class="icon-btn" title="Stop generation" aria-label="Stop generation" onClick={() => props.actions.stop()}>
+                            <Icon name="stop" />
+                        </button>
+                    </Show>
+                    <button
+                        id="send"
+                        class="send-icon primary"
+                        title={props.state.generating ? 'Steer' : 'Send'}
+                        aria-label={props.state.generating ? 'Steer' : 'Send'}
+                        disabled={props.state.sendDisabled}
+                        onClick={() => {
+                            setModelOpen(false);
+                            props.actions.send();
+                        }}
+                    >
+                        <Icon name="send" />
                     </button>
                 </div>
             </div>
