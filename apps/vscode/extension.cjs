@@ -64,7 +64,7 @@ class Chat {
         const w=this.projects.find(w=>w.id===this.project&&!w.remoteHostId);if(!w)throw Error('Choose a local Alma project first');
         const t=await request('POST','/api/threads',{title:'New Chat',workspaceId:w.id});await this.refresh();await this.open(t.id);break;
       }
-      case 'stage':if(['document-loaded','script-error','promise-rejection','wasm-loaded','wasm-instantiated','main-started','app-created','window-created'].includes(m.value))this.stages.push(m.value);break;
+      case 'stage':if(['document-loaded','script-error','promise-rejection','wasm-loaded','wasm-instantiated','main-started','app-created','window-created','go-exited'].includes(m.value))this.stages.push(m.value);break;
       case 'ready':this.ready=true;try{await this.refresh();if(this.active)await this.open(this.active)}catch{this.tell({kind:'offline'})}break;
       case 'ack':if(typeof m.id==='string'){const resolve=this.waiters.get(m.id);if(resolve){this.waiters.delete(m.id);resolve(m.ok===true)}}break;
       case 'toolDiff':if(m.threadId===this.active&&typeof m.value==='string'&&m.value.length<=2*1024*1024)await openToolChange(this,JSON.parse(m.value));break;

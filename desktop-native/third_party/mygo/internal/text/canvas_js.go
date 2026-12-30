@@ -768,7 +768,11 @@ func (e *canvasEngine) register(data []byte, family string) error {
 	face := js.Global().Get("FontFace").New(family, buf.Get("buffer"))
 	fonts := js.Global().Get("document").Get("fonts")
 	fonts.Call("add", face)
-	face.Call("load").Call("catch", js.Global().Get("Function").New(""))
+	// A Webview's CSP correctly disallows eval/new Function. Settle
+	// the Promise with a real Go callback on either outcome.
+	var settle js.Func
+	settle = js.FuncOf(func(js.Value, []js.Value) any { settle.Release(); return nil })
+	face.Call("load").Call("then", settle, settle)
 	e.names = append(e.names, family)
 	clear(e.words)
 	return nil

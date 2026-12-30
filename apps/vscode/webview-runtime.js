@@ -69,7 +69,7 @@
  window.almaFiles=config.files;
  window.almaBoot=async()=>{
    emit({kind:'stage',value:'document-loaded'});
-   try{const go=new Go(),res=await fetch(config.wasm);const bytes=await res.arrayBuffer();emit({kind:'stage',value:'wasm-loaded'});const mod=await WebAssembly.instantiate(bytes,go.importObject);emit({kind:'stage',value:'wasm-instantiated'});go.run(mod.instance)}catch(e){$('status').textContent='Alma renderer failed to start';emit({kind:'stage',value:'script-error'})}
+   try{const go=new Go(),res=await fetch(config.wasm);const bytes=await res.arrayBuffer();emit({kind:'stage',value:'wasm-loaded'});const mod=await WebAssembly.instantiate(bytes,go.importObject);emit({kind:'stage',value:'wasm-instantiated'});go.run(mod.instance).then(()=>emit({kind:'stage',value:'go-exited'}))}catch(e){$('status').textContent='Alma renderer failed to start';emit({kind:'stage',value:'script-error'})}
  };
  emit({kind:'refresh'});
 })();

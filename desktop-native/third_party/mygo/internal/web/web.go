@@ -48,7 +48,7 @@ type Backend struct {
 	clipData transfer.Data
 	// source is the appearance the app asked for: "light", "dark" or
 	// "system".
-	source string
+	source     string
 	mac        bool
 	funcs      []js.Func
 	openSeq    int
@@ -373,7 +373,7 @@ func (c clipboard) WriteText(text string) {
 	c.b.mu.Unlock()
 	if cb := js.Global().Get("navigator").Get("clipboard"); !cb.IsUndefined() {
 		p := cb.Call("writeText", text)
-		p.Call("catch", js.Global().Get("Function").New("")) // without the user acting
+		ignorePromise(p) // without the user acting
 		return
 	}
 	// A page of plain HTTP on another computer's address has no
@@ -451,10 +451,10 @@ func (c clipboard) Formats() []transfer.Format {
 	return c.b.clipData.Formats()
 }
 
-func (clipboard) Flush() error                 { return nil }
-func (clipboard) Close()                       {}
-func (clipboard) ReadHTML() string             { return "" }
-func (clipboard) WriteHTML(string)             {}
+func (clipboard) Flush() error     { return nil }
+func (clipboard) Close()           {}
+func (clipboard) ReadHTML() string { return "" }
+func (clipboard) WriteHTML(string) {}
 func (c clipboard) ReadImage() []byte {
 	c.b.mu.Lock()
 	d := c.b.clipData
@@ -559,3 +559,11 @@ func (power) Watch()                        {}
 func (power) KeepAwake(bool, string) func() { return func() {} }
 func (power) OnBattery() bool               { return false }
 func (power) IdleTime() time.Duration       { return 0 }
+
+// ignorePromise consumes an asynchronous browser operation without eval.
+// Release the callback on fulfillment as well as rejection.
+func ignorePromise(p js.Value) {
+	var settle js.Func
+	settle = js.FuncOf(func(js.Value, []js.Value) any { settle.Release(); return nil })
+	p.Call("then", settle, settle)
+}
