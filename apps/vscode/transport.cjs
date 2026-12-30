@@ -7,7 +7,7 @@ const LIMIT=64*1024*1024, CHUNK=256*1024, MAX_OPEN=32;
 const allowedHeaders=new Set(['content-type','x-alma-filename','x-alma-upload','x-alma-offset','if-none-match','range','idempotency-key']);
 function decodeChunk(s){if(typeof s!=='string'||s.length>Math.ceil(CHUNK/3)*4+4||!/^([A-Za-z0-9+/]*={0,2})$/.test(s))throw Error('Invalid bridge chunk');const b=Buffer.from(s,'base64');if(b.length>CHUNK)throw Error('Bridge chunk too large');return b}
 function route(raw){return typeof raw==='string'&&raw.length<=16*1024?cleanPath(PREFIX+raw.replace(/^\//,''),PREFIX):null}
-const wsAllowed=p=>/^\/ws\/(?:threads|settings|providers|handoff\/(?:tool-approvals|user-questions))(?:\?|$)/.test(p||'');
+const wsAllowed=p=>/^\/ws\/(?:threads|handoff\/(?:tool-approvals|user-questions))(?:\?|$)/.test(p||'');
 class HostTransport {
  constructor(port,emit){this.port=port;this.emit=emit;this.http=new Map();this.ws=new Map();this.counts={};this.closed=false}
  count(key){this.counts[key]=(this.counts[key]||0)+1}

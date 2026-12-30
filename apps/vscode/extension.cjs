@@ -29,15 +29,15 @@ class Chat {
     view.onDidDispose(()=>{clearInterval(this.refreshTimer);this.transport?.dispose();this.view=null;this.ready=false;for(const w of this.waiters.values())w(false);this.waiters.clear()});
     view.webview.onDidReceiveMessage(m=>this.receive(m).catch(e=>vscode.window.showErrorMessage('Alma: '+e.message)));
     try{
-      const dir=path.join(this.context.extensionPath,'web');
-      await fs.access(path.join(dir,'index.html'));
+      const dir=this.context.extensionPath;
+      await fs.access(path.join(dir,'media','marked.umd.js'));
       this.transport=new HostTransport(configuredPort(),m=>this.tell(m));
-      view.webview.html=directHTML(view.webview,dir,p=>view.webview.asWebviewUri(vscode.Uri.file(p)).toString());
+      view.webview.html=directHTML(view.webview,dir,p=>view.webview.asWebviewUri(vscode.Uri.file(p)).toString(),this.context.extensionMode===vscode.ExtensionMode.Test);
       const refresh=()=>this.refresh().catch(()=>this.tell({kind:'offline'}));
       view.onDidChangeVisibility(()=>{if(view.visible)void refresh()});
       this.refreshTimer=setInterval(()=>{if(view.visible)void refresh()},15000);
       await refresh();
-    }catch(e){view.webview.html='<p style="font:13px sans-serif">Alma Web assets or server are unavailable. Run Alma, then use the build/install instructions in the extension README.</p>';vscode.window.showErrorMessage('Alma: '+e.message);}
+    }catch(e){view.webview.html='<p style="font:13px sans-serif">Alma Webview assets or server are unavailable. Run Alma, then use the build/install instructions in the extension README.</p>';vscode.window.showErrorMessage('Alma: '+e.message);}
   }
   tell(m){return this.view?.webview.postMessage(m)}
   async refresh(){
@@ -64,8 +64,9 @@ class Chat {
         const w=this.projects.find(w=>w.id===this.project&&!w.remoteHostId);if(!w)throw Error('Choose a local Alma project first');
         const t=await request('POST','/api/threads',{title:'New Chat',workspaceId:w.id});await this.refresh();await this.open(t.id);break;
       }
-      case 'stage':if(['document-loaded','script-error','promise-rejection','wasm-loaded','wasm-instantiated','main-started','app-created','window-created','go-exited','bridge-received','bridge-ack'].includes(m.value)){this.stages.push(m.value);if(this.stages.length>40)this.stages.shift()};break;
+      case 'stage':if(['document-loaded','script-error','promise-rejection','bridge-received','bridge-ack'].includes(m.value)){this.stages.push(m.value);if(this.stages.length>40)this.stages.shift()};break;
       case 'ready':this.ready=true;try{await this.refresh();if(this.active)await this.open(this.active)}catch{this.tell({kind:'offline'})}break;
+      case 'testState':if(this.context.extensionMode===vscode.ExtensionMode.Test)this.testState=m.state;break;
       case 'ack':if(typeof m.id==='string'){const resolve=this.waiters.get(m.id);if(resolve){this.waiters.delete(m.id);resolve(m.ok===true)}}break;
       case 'toolDiff':if(m.threadId===this.active&&typeof m.value==='string'&&m.value.length<=2*1024*1024)await openToolChange(this,JSON.parse(m.value));break;
       case 'file':case 'diff':if(m.threadId===this.active&&typeof m.value==='string'&&m.value.length<4096)await openLink(this,m.value,m.kind==='diff');break;

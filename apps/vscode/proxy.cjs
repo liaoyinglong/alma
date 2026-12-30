@@ -11,17 +11,16 @@ function targetAllowed(route,method){
   try { p=decodeURIComponent(route.split('?')[0]); } catch { return false }
   if(/%(?:2e|2f|5c)|[\x00-\x1f\x7f]/i.test(p)||p.includes('//')||p.split('/').some(v=>v==='.'||v==='..'))return false;
   const reads=[
-    /^\/api\/(?:threads|messages|side-chats|models|settings|providers|tool-model|skills|prompts|search|refs|attachments|gallery|files-abs|files-abs-binary|handoff|workspaces|mcp-client|acp|usage)(?:\/|$)/
+    /^\/api\/threads\/[^/]+(?:\/file-writes)?$/,
+    /^\/api\/(?:threads|models)$/,
+    /^\/api\/(?:attachments|gallery)\/[^/]+(?:\/[^/]+)*$/,
+    /^\/api\/handoff\/(?:tool-approvals|user-questions)$/,
   ];
-  if(/^\/api\/(?:providers|settings)\//.test(p))return false; // no keys, OAuth or settings subroutes
   if(method==='GET'||method==='HEAD')return reads.some(r=>r.test(p));
   const write=[
-    /^(?:POST) \/api\/threads$/,
-    /^(?:POST|PUT|DELETE) \/api\/threads\/[^/]+(?:\/(?:read|branch|activate|compact|regenerate-title|dedupe-replies|context-images|scheduled-send|sidebar-pin))?$/,
-    /^(?:POST|DELETE) \/api\/messages\/[^/]+(?:\/(?:reactions|switch-version))?$/,
-    /^POST \/api\/attachments\/(?:image|file|chunk|chunk\/finish)$/,
-    /^(?:POST|PUT|DELETE) \/api\/handoff\/(?:tool-approvals(?:\/grants)?|user-questions)$/,
-    /^POST \/api\/(?:prompt\/optimize|refs\/resolve|refs\/unlink)$/,
+    /^PUT \/api\/threads\/[^/]+$/,
+    /^POST \/api\/attachments\/(?:image|file)$/,
+    /^POST \/api\/handoff\/(?:tool-approvals|user-questions)$/,
   ];
   return write.some(r=>r.test(method+' '+p));
 }

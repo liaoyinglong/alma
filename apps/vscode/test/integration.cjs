@@ -12,22 +12,29 @@ async function run(){
  const message=(id,role,content,depth)=>({id,threadId:thread.id,metadata:{depth},message:{id,role,parts:[{type:'text',text:content}]}});
  const messages=[message('m1','user','Review this change in src/App.tsx.',0),message('m2','assistant','The implementation is in [src/App.tsx:2](src/App.tsx:2).\n\nUse the existing shared type.',1)];
  const workspaces=[{id:'fixture-project',name:'Alma demo checkout',path:root,showInList:true}];
- const requests=[];
+ const requests=[], approvals=[];
+ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jK7cAAAAASUVORK5CYII=','base64');
+ await fs.writeFile(path.join(root,'fixture.png'),png);
  const server=http.createServer((req,res)=>{
   requests.push([req.method,req.url]);
   res.setHeader('Content-Type','application/json');
   const u=new URL(req.url,'http://localhost');
   if(u.pathname==='/api/workspaces')res.end(JSON.stringify(workspaces));
   else if(u.pathname==='/api/threads')res.end(JSON.stringify([thread]));
+  else if(u.pathname==='/api/threads/'+thread.id+'/file-writes')res.end(JSON.stringify({fileWrites:[{type:'edit',filePath:'src/App.tsx',oldString:'const count = 0;\n',newString:'const count = 1;\n'}]}));
   else if(u.pathname==='/api/threads/'+thread.id)res.end(JSON.stringify({...thread,messages}));
   else if(u.pathname==='/api/models')res.end(JSON.stringify({data:[{id:'model',name:'Test Model',providerId:'fixture',providerName:'Fixture',providerType:'openai',capabilities:{reasoning:true,vision:true}}]}));
   else if(u.pathname==='/api/settings')res.end('{}');
   else if(u.pathname==='/api/workspaces/'+workspaces[0].id)res.end(JSON.stringify(workspaces[0]));
-  else if(u.pathname.includes('/api/handoff/'))res.end('[]');
+  else if(u.pathname==='/api/attachments/image'&&req.method==='POST'){const chunks=[];req.on('data',c=>chunks.push(c));req.on('end',()=>{assert.deepEqual(Buffer.concat(chunks),png);res.end(JSON.stringify({url:'http://127.0.0.1:'+server.address().port+'/api/gallery/fixture.png',filename:'fixture.png',mediaType:'image/png'}))});}
+  else if(u.pathname==='/api/gallery/fixture.png'){res.setHeader('Content-Type','image/png');res.end(png)}
+  else if(u.pathname==='/api/handoff/tool-approvals'){
+   if(req.method==='POST'){let body='';req.on('data',c=>body+=c);req.on('end',()=>{assert.deepEqual(JSON.parse(body),{requestId:'fixture-approval',response:{action:'allow_once'}});approvals.splice(0);res.end('{}')})}else res.end(JSON.stringify(approvals))
+  }else if(u.pathname.includes('/api/handoff/'))res.end('[]');
   else res.end('[]');
  });
  const wss=new WebSocketServer({noServer:true}),threadSockets=new Set();
- server.on('upgrade',(r,s,h)=>wss.handleUpgrade(r,s,h,ws=>{if(r.url==='/ws/threads'){threadSockets.add(ws);ws.on('close',()=>threadSockets.delete(ws))}ws.on('message',raw=>requests.push(['WS',raw.toString()]));wss.emit('connection',ws,r)}));
+ server.on('upgrade',(r,s,h)=>wss.handleUpgrade(r,s,h,ws=>{if(r.url==='/ws/threads'){threadSockets.add(ws);ws.on('close',()=>threadSockets.delete(ws))}ws.on('message',raw=>{requests.push(['WS',raw.toString()]);const frame=JSON.parse(raw);if(frame.type==='generate_response'){const d=frame.data;assert.equal(d.threadId,thread.id);const m={id:'sent-fixture',threadId:thread.id,metadata:{optimisticId:d.userMessageMetadata.optimisticId},message:{...d.userMessage,id:'sent'}};messages.push(m);for(const t of threadSockets)t.send(JSON.stringify({type:'message_added',data:m}));}});wss.emit('connection',ws,r)}));
  await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});
  try{
    await vscode.workspace.getConfiguration('alma').update('port',server.address().port,vscode.ConfigurationTarget.Global);
@@ -39,21 +46,22 @@ async function run(){
    const started=Date.now();console.log('Alma phase: focus view');await vscode.commands.executeCommand('alma.chat.focus');console.log('Alma phase: view focused');
    let wait;try {
      await until(()=>!!chat.transport,'local transport created',20000);
-     await pause(3000);
      if(process.env.ALMA_VSCODE_SHOTS)await exec('import',['-window','root',path.join(process.env.ALMA_VSCODE_SHOTS,'vscode-startup.png')]);
-     wait=await until(()=>chat.ready,'WASM renderer bridge ready');
+     wait=await until(()=>chat.ready,'DOM renderer bridge ready');
    } catch(error) {
      console.log('Alma startup diagnostic',JSON.stringify({view:!!chat.view,ready:chat.ready,stages:chat.stages,counts:chat.transport?.counts}));
      if(process.env.ALMA_VSCODE_SHOTS)await exec('import',['-window','root',path.join(process.env.ALMA_VSCODE_SHOTS,'vscode-startup-failure.png')]).catch(()=>{});
      throw error;
    }
-   console.log('WASM bridge ready in '+wait+' ms');
+   console.log('DOM bridge ready in '+wait+' ms');
    await until(()=>chat.threads.some(t=>t.id===thread.id),'thread list');
    console.log('Alma phase: open thread');await chat.open(thread.id);console.log('Alma phase: open ack');
    await until(()=>requests.some(r=>r[1].startsWith('/api/threads/'+thread.id+'?'))||requests.some(r=>r[1]==='/api/threads/'+thread.id),'real renderer requests thread');
    console.log('Alma phase: draft insertion');await chat.insert('Existing unsent text');
    console.log('First acknowledged draft after '+(Date.now()-started)+' ms');
-   console.log('Alma phase: native editor');await chat.receive({kind:'file',threadId:thread.id,value:'src/App.tsx:2'});
+   await until(()=>chat.testState?.draft==='Existing unsent text'&&chat.testState?.text.includes('Use the existing shared type.'),'real composed draft and Markdown');
+   console.log('Alma phase: native editor from DOM link');await chat.tell({kind:'testClick',target:'link'});
+   await until(()=>vscode.window.activeTextEditor?.document.uri.fsPath===path.join(root,'src/App.tsx')&&vscode.window.activeTextEditor.selection.start.line===1,'native file link clicked');
    assert.equal(vscode.window.activeTextEditor.document.uri.fsPath,path.join(root,'src/App.tsx'));
    assert.equal(vscode.window.activeTextEditor.selection.start.line,1);
    const dir=process.env.ALMA_VSCODE_SHOTS;
@@ -62,11 +70,13 @@ async function run(){
    reviews.items.push({id:'fixture-comment',threadId:thread.id,path:'src/App.tsx',line:2,endLine:2,side:'current',code:'const count = 1;',comment:'Reuse the existing shared type.'});reviews.save();
    await vscode.commands.executeCommand('alma.review.focus');
    console.log('Alma phase: review insert');await vscode.commands.executeCommand('alma.review.insertAll');
-   await shot('vscode-review-inserted');
+   await until(()=>chat.testState?.draft.includes('Reuse the existing shared type.')&&chat.testState?.draft.includes('Existing unsent text'),'review inserted into existing draft');
+   assert.equal(chat.testState.draft.match(/Reuse the existing shared type\./g).length,1,'exactly one review insertion');
+   await vscode.commands.executeCommand('alma.chat.focus');await shot('vscode-review-inserted');
    assert.equal(requests.filter(r=>r[0]==='WS'&&r[1].includes('generate_response')).length,0,'review must not send');
    console.log('Alma phase: Git diff');await chat.receive({kind:'diff',threadId:thread.id,value:'src/App.tsx'});
    await shot('vscode-native-diff');
-   console.log('Alma phase: historical diff');await chat.receive({kind:'toolDiff',threadId:thread.id,value:JSON.stringify({path:'src/App.tsx',before:'const count = 0;\n',after:'const count = 1;\n',excerpt:true})});
+   console.log('Alma phase: recorded changes from real DOM');await chat.tell({kind:'testClick',target:'changes'});await until(()=>requests.some(r=>r[1]==='/api/threads/'+thread.id+'/file-writes'),'recorded changes fetched');await pause(300);await chat.tell({kind:'testClick',target:'recorded'});
    await until(()=>vscode.window.visibleTextEditors.some(e=>e.document.uri.scheme==='alma-before'&&e.document.getText().includes('count = 0')),'recorded before excerpt');
    assert(vscode.window.visibleTextEditors.some(e=>e.document.uri.scheme==='alma-before'&&e.document.getText().includes('count = 1')));
    await shot('vscode-recorded-tool-diff');
@@ -80,7 +90,12 @@ async function run(){
    assert.equal(vscode.window.activeTextEditor.document.getText().trim(),'const count = 0;');
    console.log('Alma phase: historical before selection');
    await vscode.commands.executeCommand('alma.addSelection');
-   await shot('vscode-before-selection-in-draft');
+   await until(()=>chat.testState?.draft.includes('const count = 0;')&&chat.testState.draft.includes('tool before excerpt'),'historical before code inserted');
+   await vscode.commands.executeCommand('alma.chat.focus');await shot('vscode-before-selection-in-draft');
+   console.log('Alma phase: attach image from native host');
+   await vscode.commands.executeCommand('alma.addFile',vscode.Uri.file(path.join(root,'fixture.png')));
+   await until(()=>chat.testState?.attachments.some(a=>a.uploaded),'real image attachment upload');
+   await shot('vscode-attachment');
    console.log('Alma phase: synthetic streaming message');
    await until(()=>threadSockets.size>0,'live thread socket');
    const publish=(type,data)=>{for(const ws of threadSockets)ws.send(JSON.stringify({type,data,timestamp:new Date().toISOString()}))};
@@ -90,10 +105,23 @@ async function run(){
    publish('message_delta',{type:'text_append',threadId:thread.id,messageId:live.id,seq:1,partIndex:0,partType:'text',text:'chunk one; '});
    await pause(150);
    publish('message_delta',{type:'text_append',threadId:thread.id,messageId:live.id,seq:2,partIndex:0,partType:'text',text:'chunk two.'});
+   await until(()=>chat.testState?.text.includes('Streaming fixture: chunk one; chunk two.'),'real incremental DOM rendering');
    await shot('vscode-streaming-fixture');
    live.message.parts[0].text='Streaming fixture: chunk one; chunk two.';
    publish('message_updated',live);publish('thread_generating',{id:thread.id,isGenerating:false});
    assert.equal(requests.filter(r=>r[0]==='WS'&&r[1].includes('generate_response')).length,0,'before selection must not send');
+   console.log('Alma phase: human-controlled approval');
+   approvals.push({requestId:'fixture-approval',threadId:thread.id,title:'Fixture: confirm tool',message:'Read a file?',source:'tool'});
+   for(const ws of wss.clients)ws.send(JSON.stringify({type:'show',request:approvals[0]}));
+   await until(()=>chat.testState?.approvals.includes('Fixture: confirm tool'),'approval UI');
+   await chat.tell({kind:'testClick',target:'allow'});
+   await until(()=>approvals.length===0&&!chat.testState?.approvals.includes('Fixture: confirm tool'),'approval accepted once');
+   console.log('Alma phase: explicit send only after all reviewing');
+   await until(()=>chat.testState?.connected,'socket connected');
+   await chat.tell({kind:'testClick',target:'send'});
+   await until(()=>requests.filter(r=>r[0]==='WS'&&r[1].includes('generate_response')).length===1,'one deliberate send');
+   await until(()=>chat.testState?.text.includes('tool before excerpt')&&chat.testState?.draft==='','server-acknowledged sent fixture');
+   await shot('vscode-sent-fixture');
  }finally{for(const ws of wss.clients)ws.terminate();wss.close();server.close()}
 }
 module.exports={run:()=>Promise.race([run(),new Promise((_,reject)=>setTimeout(()=>reject(Error('Whole VS Code integration timed out')),170000))])};

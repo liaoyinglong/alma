@@ -192,11 +192,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 			taPadR = 9.8
 		}
 		taBox.Children(func() { ta = ui.TextAreaBase(c, &text) })
-		maxLines := 10
-		if vscodeEmbedded {
-			maxLines = 6
-		}
-		ta.Lines(2, maxLines).Placeholder(placeholder).Label(cmpFieldName(home)).AutoFocus().TextColor(p.Foreground).
+		ta.Lines(2, 10).Placeholder(placeholder).Label(cmpFieldName(home)).AutoFocus().TextColor(p.Foreground).
 			Margin(4.875, 0, 0, 0).Padding(9.75, taPadR, 9.75, 9.8).FontSize(textSm).LineHeight(lhSm). // textarea top = form top + 5.875 with the 1px border (h-1.5 grip); p1: py 9.75 (was 4.9 / 9.7)
 			Background(ui.Transparent).BorderWidth(0).Disabled(noModel).
 			OnPaste(func(s string) bool { return a.cmpPaste(cmpSvc, key, s) }).

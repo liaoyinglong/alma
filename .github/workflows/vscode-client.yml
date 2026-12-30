@@ -3,9 +3,6 @@ on:
   pull_request:
     paths:
       - 'apps/vscode/**'
-      - 'desktop-native/main_js.go'
-      - 'desktop-native/vscode_embed_js.go'
-      - 'desktop-native/internal/app/vscode_embed*'
       - '.github/workflows/vscode-client.yml'
 permissions:
   contents: read
@@ -15,21 +12,12 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: desktop-native/go.mod
-          cache-dependency-path: desktop-native/go.sum
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - uses: pnpm/action-setup@v4
       - name: Unit contracts
         run: node --test apps/vscode/test/core.test.cjs
-      - name: CSP and nonblocking browser notification regressions
-        working-directory: desktop-native/third_party/mygo
-        run: GOOS=js GOARCH=wasm go test -exec "$(go env GOROOT)/lib/wasm/go_js_wasm_exec" ./internal/text ./internal/web -run '^Test(RegisterFontSettlesWithoutEval|PassiveNotificationReturnsBeforeDispatch)$' -v -count=1
-      - name: Build native WASM chat renderer
-        run: pnpm build:web
       - name: VSIX and isolated extension test dependencies
         run: |
           node apps/vscode/package.cjs

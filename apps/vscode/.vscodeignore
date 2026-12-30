@@ -1,3 +1,4 @@
 test/**
+.build-deps/**
 package.cjs
 *.vsix

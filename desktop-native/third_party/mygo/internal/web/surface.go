@@ -111,25 +111,6 @@ func (s *surface) on(target js.Value, event string, passive bool, fn func(e js.V
 	}
 }
 
-// Passive notifications do not need synchronous preventDefault. A focus
-// event may be dispatched during our own focus() JS call; never wait for
-// the Go UI goroutine that is still inside that call.
-func (s *surface) onNotify(target js.Value, event string, fn func()) {
-	f := js.FuncOf(func(js.Value, []js.Value) any {
-		s.w.b.postNotify(func() {
-			if !s.closed {
-				fn()
-			}
-		})
-		return nil
-	})
-	s.funcs = append(s.funcs, f)
-	target.Call("addEventListener", event, f, map[string]any{"passive": true})
-	if target.Equal(js.Global()) || target.Equal(js.Global().Get("document")) {
-		s.global = append(s.global, listener{target, event, f})
-	}
-}
-
 type listener struct {
 	target js.Value
 	event  string
@@ -143,7 +124,7 @@ func (s *surface) listen() {
 	ro := js.Global().Get("ResizeObserver")
 	if !ro.IsUndefined() {
 		f := js.FuncOf(func(js.Value, []js.Value) any {
-			s.w.b.postNotify(func() {
+			s.w.b.sync(func() {
 				if !s.closed && s.measure() {
 					s.RequestFrame()
 				}
@@ -154,12 +135,12 @@ func (s *surface) listen() {
 		s.observer = ro.New(f)
 		s.observer.Call("observe", c)
 	}
-	s.onNotify(js.Global(), "resize", func() {
+	s.on(js.Global(), "resize", true, func(js.Value) {
 		if s.measure() {
 			s.RequestFrame()
 		}
 	})
-	s.onNotify(js.Global().Get("document"), "visibilitychange", func() {
+	s.on(js.Global().Get("document"), "visibilitychange", true, func(js.Value) {
 		if s.Occluded() {
 			s.stopTouchCoast()
 			s.touchSend(s.touch.Cancel(), 0, 0)
@@ -342,25 +323,16 @@ func (s *surface) listen() {
 		})
 	})
 
-	// Read the final browser state when dispatched, so rapid focus switches
-	// do not replay stale state. The textarea remains the native IME target.
-	focusNotice := func() {
-		doc := js.Global().Get("document")
-		focused := doc.Call("hasFocus").Bool() && doc.Get("activeElement").Equal(s.input)
-		if focused == s.w.focused {
-			return
-		}
-		s.w.focused = focused
-		if focused {
-			s.w.h.Focused()
-			s.send(platform.SurfaceEvent{Kind: platform.SurfaceFocus})
-		} else {
-			s.send(platform.SurfaceEvent{Kind: platform.SurfaceBlur})
-			s.w.h.Blurred()
-		}
-	}
-	s.onNotify(in, "focus", focusNotice)
-	s.onNotify(in, "blur", focusNotice)
+	s.on(in, "focus", true, func(js.Value) {
+		s.w.focused = true
+		s.w.h.Focused()
+		s.send(platform.SurfaceEvent{Kind: platform.SurfaceFocus})
+	})
+	s.on(in, "blur", true, func(js.Value) {
+		s.w.focused = false
+		s.send(platform.SurfaceEvent{Kind: platform.SurfaceBlur})
+		s.w.h.Blurred()
+	})
 	s.on(in, "keydown", false, func(e js.Value) {
 		s.key(e, true)
 		if e.Get("key").String() == "Enter" {

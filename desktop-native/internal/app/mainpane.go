@@ -41,18 +41,12 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 		// tangcuyu, over the relay).
 		defer a.ux4ConnBanner(c, p)
 		defer a.relaySignInBanner(c, p) // relay_signin.go: over the pane too, for the same reason
-		if !vscodeEmbedded {
-			a.topBar(c, p)
-		}
+		a.topBar(c, p)
 		if a.backendErr != "" || a.bkStuck() {
 			a.bkPanel(c, p) // bk_wait.go: Retry, Open Log Folder
 			return
 		}
 		if a.current == "" {
-			if vscodeEmbedded {
-				ui.Column(c).Grow(1).AlignItems(ui.Center).Justify(ui.Center).Children(func() { ui.Text(c, "Choose an Alma conversation above").TextColor(p.MutedForeground).FontSize(13) })
-				return
-			}
 			if a.cvPage(c, p) {
 				return
 			}

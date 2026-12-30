@@ -9,7 +9,7 @@ test('host only accepts scoped routes and preserves escaped file paths',()=>{
  assert.equal(cleanPath(p+'api/files/a%20b.ts?q=1',p),'/api/files/a%20b.ts?q=1');
  assert.equal(cleanPath(p+'api/%2f../settings',p),null);
  assert.equal(targetAllowed('/api/%6dobile-relay/config','GET'),false);
- assert.equal(targetAllowed('/api/threads','POST'),true);
+ assert.equal(targetAllowed('/api/threads','POST'),false);
  assert.equal(targetAllowed('/api/settings','PUT'),false);
  assert.equal(targetAllowed('/api/providers/key','GET'),false);
  assert.equal(targetAllowed('/api/terminal/create','POST'),false);
@@ -61,4 +61,18 @@ test('visibility races and retries preserve exactly one insertion and replay its
  setTimeout(()=>{visible=true},40);
  const result=await retry({outcome,available:()=>visible,maxMs:2000,interval:50,send:async()=>{sends++;if(sends===1)return false;box.receive({id:'same-id',kind:'draft',value:'review'});return true}});
  assert.equal(result,true);assert.equal(executions,1);assert.equal(deliveries,2);assert.equal(sends,3);
+});
+
+test('Alma delta watermark, duplicate, gap, epoch and streamed tool tail',()=>{
+ const {Store,fileChange,localFile}=require('../chat-state.js'),s=new Store();
+ s.reset([{id:'a',threadId:'t',metadata:{streamEpoch:'e',streamSeq:2},message:{parts:[{type:'text',text:'first '},{type:'tool-exec',stream:{stdout:'a'}}]}}]);
+ const delta=(seq,more)=>({messageId:'a',threadId:'t',streamEpoch:'e',type:'text_append',partIndex:0,partType:'text',text:'next ',seq,...more});
+ assert.equal(s.delta(delta(2)), 'duplicate');assert.equal(s.delta(delta(4)), 'gap');assert.equal(s.delta(delta(3)), 'applied');
+ assert.equal(s.delta(delta(4,{streamEpoch:'other'})), 'gap');
+ assert.equal(s.delta(delta(4,{type:'tool_output_streaming',partIndex:1,stream:{stdout:'b'}})), 'applied');
+ assert.equal(s.values()[0].message.parts[0].text,'first next ');
+ assert.equal(s.values()[0].message.parts[1].stream.stdout,'ab');
+ assert.equal(localFile('src/App.tsx:2'),true);assert.equal(localFile('command:delete'),false);
+ assert.deepEqual(fileChange({type:'edit',filePath:'a.ts',oldString:'old',newString:'new'}),{path:'a.ts',before:'old',after:'new',excerpt:true});
+ assert.equal(fileChange({type:'write',filePath:'a.ts',content:'new'}).before,null);
 });

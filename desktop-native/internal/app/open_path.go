@@ -164,9 +164,6 @@ func (a *App) openPathReady() bool {
 // openPathLink opens the path of an alma://open link. A web page can hand one
 // over, so it only opens what is on this computer.
 func (a *App) openPathLink(raw string) {
-	if a.vscodeOpen("file", raw) {
-		return
-	}
 	wd, _ := openPathWorkDir()
 	if openPathIsAway(raw, wd, runtime.GOOS) {
 		a.menusShowWindow()

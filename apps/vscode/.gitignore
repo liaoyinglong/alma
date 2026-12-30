@@ -1,4 +1,5 @@
-/web/
+/media/
+/.build-deps/
 /*.vsix
 /LICENSE
 /test/.deps/

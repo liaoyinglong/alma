@@ -183,12 +183,12 @@ func (w *window) SetFullScreen(v bool) {
 	doc := js.Global().Get("document")
 	if v {
 		if fn := w.el.Get("requestFullscreen"); fn.Type() == js.TypeFunction {
-			ignorePromise(w.el.Call("requestFullscreen"))
+			w.el.Call("requestFullscreen").Call("catch", js.Global().Get("Function").New(""))
 		}
 		w.h.EnteredFullScreen()
 	} else {
 		if !doc.Get("fullscreenElement").IsNull() {
-			ignorePromise(doc.Call("exitFullscreen"))
+			doc.Call("exitFullscreen").Call("catch", js.Global().Get("Function").New(""))
 		}
 		w.h.LeftFullScreen()
 	}

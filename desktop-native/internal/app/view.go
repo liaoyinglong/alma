@@ -158,9 +158,7 @@ func (a *App) View(c *ui.Context) {
 	cgDocRootFont(ui.Box(c).Fill().Background(vbMicaFill(p.Background, 0)), uiSFontName(uiFont)).Children(func() { // cg_align.go
 		a.w3Root(c, p) // w3_retro.go: retro sidebar pane + title band
 		ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
-			if !vscodeEmbedded {
-				a.sbLayer(c, p)
-			}
+			a.sbLayer(c, p)
 			a.paneChromeBegin(c)
 			a.main(c, canvasPalette(p))
 			// lead_ui.go: the Lead panel
@@ -168,11 +166,9 @@ func (a *App) View(c *ui.Context) {
 			a.apPanel(c, p) // ap_panel.go
 			a.artDock(c, p)
 		})
-		if !vscodeEmbedded {
-			a.sbChrome(c, p)
-		}
+		a.sbChrome(c, p)
 		// The dock's rail, on a herdr chat too (hd_art.go): its one way in.
-		if !vscodeEmbedded && (a.current != "" || a.artOwner() != "") && a.backendErr == "" {
+		if (a.current != "" || a.artOwner() != "") && a.backendErr == "" {
 			a.toolRail(c, p)
 		}
 		// src_overlays.go: citation popover, reference HoverCard, message jump
@@ -187,10 +183,8 @@ func (a *App) View(c *ui.Context) {
 			if a.rc.parent != nil {
 				a.rc.parent.toastReminderCards(c, p)
 			}
-			if !vscodeEmbedded {
-				a.gwmChrome(c, p)
-			} // window controls + Win98 trail (gwmine_controls.go)
-			w3Frame(c) // w3_retro.go
+			a.gwmChrome(c, p) // window controls + Win98 trail (gwmine_controls.go)
+			w3Frame(c)        // w3_retro.go
 		}
 	})
 	a.threadMenu(c, p)

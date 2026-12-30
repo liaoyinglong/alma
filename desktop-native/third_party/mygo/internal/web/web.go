@@ -31,10 +31,6 @@ var errUnsupported = errors.New("mygo: browsers do not support this")
 
 // Backend is the browser backend.
 type Backend struct {
-	notifyMu      sync.Mutex
-	notifications []func()
-	notifyWake    chan struct{}
-
 	h      platform.AppHandler
 	mainID uint64
 	tasks  chan func()
@@ -52,7 +48,7 @@ type Backend struct {
 	clipData transfer.Data
 	// source is the appearance the app asked for: "light", "dark" or
 	// "system".
-	source     string
+	source string
 	mac        bool
 	funcs      []js.Func
 	openSeq    int
@@ -62,11 +58,10 @@ type Backend struct {
 // New returns the browser backend.
 func New() *Backend {
 	return &Backend{
-		tasks:      make(chan func()),
-		notifyWake: make(chan struct{}, 1),
-		signal:     make(chan struct{}, 1),
-		wake:       make(chan struct{}, 1),
-		quit:       make(chan struct{}),
+		tasks:  make(chan func()),
+		signal: make(chan struct{}, 1),
+		wake:   make(chan struct{}, 1),
+		quit:   make(chan struct{}),
 	}
 }
 
@@ -125,13 +120,9 @@ func (b *Backend) Run() error {
 			b.h.Terminating()
 			return nil
 		case <-b.signal:
-			b.drainNotifications()
 			b.h.Dispatch()
 		case t := <-b.tasks:
-			b.drainNotifications()
 			t()
-		case <-b.notifyWake:
-			b.drainNotifications()
 		case <-b.wake:
 		}
 	}
@@ -160,13 +151,9 @@ func (b *Backend) Signal() {
 func (b *Backend) Step() {
 	select {
 	case <-b.signal:
-		b.drainNotifications()
 		b.h.Dispatch()
 	case t := <-b.tasks:
-		b.drainNotifications()
 		t()
-	case <-b.notifyWake:
-		b.drainNotifications()
 	case <-b.wake:
 	case <-time.After(50 * time.Millisecond):
 	}
@@ -176,35 +163,6 @@ func (b *Backend) Wake() {
 	select {
 	case b.wake <- struct{}{}:
 	default:
-	}
-}
-
-// Post passive browser notifications without waiting from the JS callback.
-// Focus/blur can fire synchronously within Go's own element.focus()/blur()
-// calls: waiting there would deadlock the main goroutine. Drain on the
-// main event loop before later synchronous keyboard/pointer events.
-func (b *Backend) postNotify(fn func()) {
-	select {
-	case <-b.quit:
-		return
-	default:
-	}
-	b.notifyMu.Lock()
-	b.notifications = append(b.notifications, fn)
-	b.notifyMu.Unlock()
-	select {
-	case b.notifyWake <- struct{}{}:
-	default:
-	}
-}
-
-func (b *Backend) drainNotifications() {
-	b.notifyMu.Lock()
-	q := b.notifications
-	b.notifications = nil
-	b.notifyMu.Unlock()
-	for _, fn := range q {
-		fn()
 	}
 }
 
@@ -415,7 +373,7 @@ func (c clipboard) WriteText(text string) {
 	c.b.mu.Unlock()
 	if cb := js.Global().Get("navigator").Get("clipboard"); !cb.IsUndefined() {
 		p := cb.Call("writeText", text)
-		ignorePromise(p) // without the user acting
+		p.Call("catch", js.Global().Get("Function").New("")) // without the user acting
 		return
 	}
 	// A page of plain HTTP on another computer's address has no
@@ -493,10 +451,10 @@ func (c clipboard) Formats() []transfer.Format {
 	return c.b.clipData.Formats()
 }
 
-func (clipboard) Flush() error     { return nil }
-func (clipboard) Close()           {}
-func (clipboard) ReadHTML() string { return "" }
-func (clipboard) WriteHTML(string) {}
+func (clipboard) Flush() error                 { return nil }
+func (clipboard) Close()                       {}
+func (clipboard) ReadHTML() string             { return "" }
+func (clipboard) WriteHTML(string)             {}
 func (c clipboard) ReadImage() []byte {
 	c.b.mu.Lock()
 	d := c.b.clipData
@@ -601,11 +559,3 @@ func (power) Watch()                        {}
 func (power) KeepAwake(bool, string) func() { return func() {} }
 func (power) OnBattery() bool               { return false }
 func (power) IdleTime() time.Duration       { return 0 }
-
-// ignorePromise consumes an asynchronous browser operation without eval.
-// Release the callback on fulfillment as well as rejection.
-func ignorePromise(p js.Value) {
-	var settle js.Func
-	settle = js.FuncOf(func(js.Value, []js.Value) any { settle.Release(); return nil })
-	p.Call("then", settle, settle)
-}
