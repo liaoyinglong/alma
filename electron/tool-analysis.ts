@@ -1,3 +1,4 @@
+import { liteBrowserBuiltin, liteEnabled } from './lite-profile';
 import { generateText } from 'ai';
 import { getEffectiveToolModel } from './tool-model';
 import { parseModelString } from './model-utils';
@@ -83,7 +84,7 @@ const TOOL_DESCRIPTIONS = {
 
 export type AnalyzableToolKey = keyof typeof TOOL_DESCRIPTIONS;
 
-export const ALL_ANALYZABLE_TOOL_KEYS = Object.keys(TOOL_DESCRIPTIONS) as AnalyzableToolKey[];
+export const ALL_ANALYZABLE_TOOL_KEYS = Object.keys(TOOL_DESCRIPTIONS).filter(n => !liteBrowserBuiltin(n)) as AnalyzableToolKey[];
 
 export interface ToolAnalysisUsage {
     promptTokens: number;
@@ -229,6 +230,7 @@ function buildToolAnalysisPrompt(mcpTools?: MCPToolInfo[]): string {
     const chromeRelayConnected = chromeRelayManager.isConnected();
 
     const toolDescriptions = Object.entries(TOOL_DESCRIPTIONS)
+        .filter(([name]) => !liteBrowserBuiltin(name))
         .map(([name, desc]) => `- ${name}: ${desc}`)
         .join('\n');
 
@@ -242,6 +244,9 @@ MCP (Model Context Protocol) Tools - External tools from connected servers:
 ${mcpDescriptions}`;
     }
 
+    if (liteEnabled()) {
+        return `Select only tools needed by this message. Use exact names from the list below; use [] for ordinary conversation. Return JSON {"tools":[],"reasoning":""}. For Task also select TaskOutput. Do not invent tools.\n\n${toolDescriptions}${mcpToolsSection}`;
+    }
     return `You are a tool selection assistant. Your task is to analyze the user's message and determine which tools would be helpful for the AI assistant to complete the user's request.
 
 Available built-in tools:

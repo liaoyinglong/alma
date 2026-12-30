@@ -21,6 +21,9 @@ var bgdClipboard = func(s string) error { return mygo.Clipboard.Write(transfer.T
 // the page with the folder over it, "browser" by starting it, "close" by
 // putting the folder away. It runs off the UI thread.
 func (a *App) bgdPhone(body map[string]any) (int, any) {
+	if !liteSectionAvailable("chromeRelay") {
+		return 404, nil
+	}
 	fail := func(code, msg string) (int, any) {
 		return 200, map[string]any{"success": false, "code": code, "error": msg}
 	}

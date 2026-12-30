@@ -11,6 +11,7 @@ package toolanalysis
 import (
 	"context"
 	"errors"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"strconv"
 	"strings"
 	"time"
@@ -33,9 +34,11 @@ const timeoutMessage = "The operation was aborted due to timeout"
 
 // Keys is ALL_ANALYZABLE_TOOL_KEYS, in TOOL_DESCRIPTIONS order.
 var Keys = func() []string {
-	out := make([]string, len(descriptions))
-	for i, d := range descriptions {
-		out[i] = d.Name
+	out := make([]string, 0, len(descriptions))
+	for _, d := range descriptions {
+		if !liteprofile.BrowserBuiltin(d.Name) {
+			out = append(out, d.Name)
+		}
 	}
 	return out
 }()
@@ -138,8 +141,15 @@ func description(darwin bool, i int) string {
 // BuildPrompt is buildToolAnalysisPrompt.
 func BuildPrompt(mcp []MCPTool, relayConnected, darwin bool) string {
 	var b strings.Builder
-	b.WriteString(promptHead)
+	if liteprofile.Enabled() {
+		b.WriteString("Select only tools needed by this message. Use exact names from the list below; use [] for ordinary conversation. Return JSON {\"tools\":[],\"reasoning\":\"\"}. For Task also select TaskOutput. Do not invent tools.\n\n")
+	} else {
+		b.WriteString(promptHead)
+	}
 	for i, d := range descriptions {
+		if liteprofile.BrowserBuiltin(d.Name) {
+			continue
+		}
 		if i > 0 {
 			b.WriteByte('\n')
 		}
@@ -160,6 +170,9 @@ func BuildPrompt(mcp []MCPTool, relayConnected, darwin bool) string {
 			}
 			b.WriteString("- " + t.ID + ": [MCP:" + t.ServerName + "] " + desc)
 		}
+	}
+	if liteprofile.Enabled() {
+		return b.String()
 	}
 	b.WriteString(promptAfterTools)
 	if darwin {
@@ -429,7 +442,7 @@ func Analyze(ctx context.Context, gen Generate, in Input, passthrough func(error
 	}
 	tools := []string{}
 	for _, t := range all {
-		if k, ok := byLower[jsLower(t)]; ok && !contains(tools, k) {
+		if k, ok := byLower[jsLower(t)]; ok && !liteprofile.BrowserBuiltin(k) && !contains(tools, k) {
 			tools = append(tools, k)
 		}
 	}

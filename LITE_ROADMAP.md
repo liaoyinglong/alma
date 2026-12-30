@@ -106,3 +106,8 @@ Android ── LAN / E2E Relay ───┼── alma-server (Go + Node sidecar
 - Lite does not auto-register the bundled macOS Computer Use MCP. A previously saved stdio entry pointing at Alma's launcher stays on disk but is not started, reconnected or passed to an ACP agent. An independent MCP named `computer-use` is not filtered by name.
 - Automation routes and the desktop Computer Use settings tab are unavailable. This is **not** a claim that the macOS helper is physically removed: manual desktop sharing and open-url use shared driver code. No permissions, approvals, history or saved MCP config are erased.
 - Verification: isolated stdio MCP echo and saved config byte comparison, local/remote ACP config serialization, Go and Express route gates. Real macOS accessibility and real-phone pairing are not exercised. Browser/Chrome extension, model-facing schemas and final packaging remain separate work.
+
+### Browser: gate automation, not ordinary browsing-dependent infrastructure
+- No bundled Browser*/ChromeRelay* tools in Lite discovery or the Go/Node built-in catalog. The extension bootstrap, websocket, token, actions, guide and browser-specific control APIs are unavailable. The desktop settings tab and desktop/Android extension-install guide stay hidden, including on old chat messages.
+- Manual artifact/file preview, preview navigation/reload, generic WebFetch/WebSearch, screen sharing and paired desktop access are separate. Existing stored tool output can still be rendered. This is not a sandbox against commands a user explicitly runs.
+- This phase gates product entry points. See a separate packaging phase for physical resource and dependency inventories; leave the shared browser engine intact.

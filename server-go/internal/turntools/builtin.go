@@ -16,6 +16,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"os"
 	"strings"
 )
@@ -128,12 +129,23 @@ func load(b []byte) (*catalog, error) {
 // Builtin returns the catalog definition for a key (a builtInTools name or
 // HashlineEditKey).
 func Builtin(key string) (*Def, bool) {
+	if liteprofile.BrowserBuiltin(key) {
+		return nil, false
+	}
 	d, ok := builtins.defs[key]
 	return d, ok
 }
 
 // BuiltinNames is builtInTools' order.
-func BuiltinNames() []string { return append([]string(nil), builtins.order...) }
+func BuiltinNames() []string {
+	out := make([]string, 0, len(builtins.order))
+	for _, n := range builtins.order {
+		if !liteprofile.BrowserBuiltin(n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
 
 // BuiltinChildEnv tells the Node child that Go fills in a Go-driven turn's
 // built-in tool definitions; ALMA_NODE_TURN_TOOLS_BUILTIN=1 keeps them in
@@ -152,9 +164,12 @@ func BuiltinChildEnv(env []string) []string {
 }
 
 func (c *catalog) envValue() string {
-	parts := make([]string, len(c.keys))
-	for i, k := range c.keys {
-		parts[i] = k + ":" + c.digests[k]
+	parts := make([]string, 0, len(c.keys))
+	for _, k := range c.keys {
+		if liteprofile.BrowserBuiltin(k) {
+			continue
+		}
+		parts = append(parts, k+":"+c.digests[k])
 	}
 	return strings.Join(parts, ",")
 }

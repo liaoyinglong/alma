@@ -180,3 +180,28 @@ func ComputerUsePath(path string) bool {
 	}
 	return false
 }
+
+// BrowserBuiltin applies only to the built-in registry, not external tools.
+func BrowserBuiltin(name string) bool {
+	return Enabled() && (strings.HasPrefix(name, "Browser") || strings.HasPrefix(name, "ChromeRelay"))
+}
+
+func BrowserPath(path string) bool {
+	if !Enabled() {
+		return false
+	}
+	p := strings.ToLower(path)
+	for _, base := range []string{"/api/chrome-relay", "/api/browser-relay", "/ws/browser-relay", "/ws/chrome", "/__alma_go/chrome-relay-node"} {
+		if p == base || strings.HasPrefix(p, base+"/") {
+			return true
+		}
+	}
+	if op, ok := strings.CutPrefix(p, "/api/iab/"); ok {
+		op, _, _ = strings.Cut(op, "/")
+		switch op {
+		case "click", "type", "eval", "locator", "cdp", "cua", "dom-click", "dom-type", "get-visible-dom", "read-dom", "clipboard", "upload":
+			return true
+		}
+	}
+	return false
+}

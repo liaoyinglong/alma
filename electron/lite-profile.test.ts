@@ -1,7 +1,7 @@
 import express from 'express';
 import { once } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { liteEnabled, liteManagedComputerUse, liteComputerUsePath, liteBundledSkillAllowed, liteCollaborationPath, liteProductGate, liteVoicePath, liteChannelPath, litePersonalPath, litePersonalJob, liteHerdrPath, liteMemoryActivityPath } from './lite-profile';
+import { liteEnabled, liteBrowserPath, liteManagedComputerUse, liteComputerUsePath, liteBundledSkillAllowed, liteCollaborationPath, liteProductGate, liteVoicePath, liteChannelPath, litePersonalPath, litePersonalJob, liteHerdrPath, liteMemoryActivityPath } from './lite-profile';
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -16,6 +16,14 @@ describe('Lite runtime profile', () => {
         }
         for (const name of ['thread-management', 'artifact-sidebar', 'send-file', 'web-search', 'web-fetch', 'references']) {
             expect(liteBundledSkillAllowed(name, 'bundled')).toBe(true);
+        }
+    });
+
+    it('separates agent browser automation from ordinary WebFetch, previews and phone screen', () => {
+        for (const mode of ['0', '1']) {
+            vi.stubEnv('ALMA_LITE', mode);
+            for (const p of ['/api/chrome-relay/guide','/ws/browser-relay','/ws/chrome','/api/browser-relay/config','/api/iab/cua','/api/iab/eval']) expect(liteBrowserPath(p)).toBe(mode === '1');
+            for (const p of ['/ws/screen','/api/iab/fetch','/api/iab/navigate','/api/iab/rebuild','/api/herdr/open-url','/api/mobile-relay/status']) expect(liteBrowserPath(p)).toBe(false);
         }
     });
 
@@ -79,7 +87,7 @@ describe('Lite runtime profile', () => {
                 expect(liteHerdrPath(path)).toBe(true);
                 expect((await fetch(url + path)).status).toBe(404);
             }
-            for (const path of ['/api/herdr-remote/token/id/api/health','/api/alma-remote/token/id/api/threads','/api/herdr/computers','/api/herdr/open-url','/api/herdr/file','/ws/screen','/ws/chrome','/api/mobile-relay/status']) expect((await fetch(url + path)).status).toBe(204);
+            for (const path of ['/api/herdr-remote/token/id/api/health','/api/alma-remote/token/id/api/threads','/api/herdr/computers','/api/herdr/open-url','/api/herdr/file','/ws/screen','/ws/iab/example','/api/mobile-relay/status']) expect((await fetch(url + path)).status).toBe(204);
             for (const path of ['/api/personal/dispatch','/api/bots','/api/rooms/id','/api/groups/targets']) expect((await fetch(url + path)).status).toBe(404);
             for (const path of ['/api/channels/telegram','/api/discord/servers','/api/feishu/connect/start','/api/weixin/qrcode','/api/dingtalk/restart','/api/raft/status','/api/settings/test-telegram','/api/settings/test-dingtalk','/api/plugin-channels','/api/chat/id/send-text','/api/bots/id/channels']) {
                 expect(liteChannelPath(path)).toBe(true);

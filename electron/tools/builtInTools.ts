@@ -1,3 +1,4 @@
+import { liteBrowserBuiltin } from '../lite-profile';
 import { taskTool } from './task';
 import { taskOutputTool } from './taskOutput';
 import { bashTool } from './bash';
@@ -61,29 +62,7 @@ import {
 import { WORKSPACE_ROOT } from './utils';
 import { wrapToolsWithHooks } from './toolHooks';
 
-// Core built-in tools only — everything else is a skill
-const rawBuiltInTools = {
-    // Shell execution
-    Bash: bashTool,
-    BashOutput: bashOutputTool,
-    KillShell: killShellTool,
-    // File operations
-    Read: readTool,
-    Write: writeTool,
-    // Swapped for the hashline tool by the getter below while the setting is on.
-    Edit: strReplaceTool as typeof strReplaceTool | typeof hashlineEditTool,
-    // File search
-    Glob: globTool,
-    Grep: grepTool,
-    // Sub-tasks
-    Task: taskTool,
-    TaskOutput: taskOutputTool,
-    // Skills & tools
-    Skill: skillTool,
-    ToolSearch: toolSearchTool,
-    // Web (browser-based, high success rate)
-    WebSearch: webSearchTool,
-    WebFetch: webFetchTool,
+const browserBuiltIns = {
     // Browser (visible, persistent browser for web interaction)
     BrowserOpen: browserOpenTool,
     BrowserClick: browserClickTool,
@@ -110,6 +89,32 @@ const rawBuiltInTools = {
     ChromeRelayForward: chromeRelayForwardTool,
     ChromeRelayUpload: chromeRelayUploadTool,
     ChromeRelayCloseTab: chromeRelayCloseTabTool,
+};
+
+// Core built-in tools only — everything else is a skill
+const rawBuiltInTools = {
+    // Shell execution
+    Bash: bashTool,
+    BashOutput: bashOutputTool,
+    KillShell: killShellTool,
+    // File operations
+    Read: readTool,
+    Write: writeTool,
+    // Swapped for the hashline tool by the getter below while the setting is on.
+    Edit: strReplaceTool as typeof strReplaceTool | typeof hashlineEditTool,
+    // File search
+    Glob: globTool,
+    Grep: grepTool,
+    // Sub-tasks
+    Task: taskTool,
+    TaskOutput: taskOutputTool,
+    // Skills & tools
+    Skill: skillTool,
+    ToolSearch: toolSearchTool,
+    // Web (browser-based, high success rate)
+    WebSearch: webSearchTool,
+    WebFetch: webFetchTool,
+    ...(liteBrowserBuiltin('BrowserOpen') ? {} : browserBuiltIns),
     // Generative UI (interactive visualizations in chat)
     widgetReadme: widgetReadmeTool,
     widgetRenderer: widgetRendererTool,
@@ -132,7 +137,12 @@ const rawBuiltInTools = {
     PresentationListLayouts: presentationListLayoutsTool,
 };
 
-// Wrap all built-in tools with plugin hook triggers
+// Keep converters for legacy screenshot messages; historical formatting is
+// not a callable tool. Only current tools enter discovery and execution.
+export const historicalBrowserImageTools = {
+    BrowserScreenshot: browserScreenshotTool,
+    ChromeRelayScreenshot: chromeRelayScreenshotTool,
+};
 export const builtInTools = wrapToolsWithHooks(rawBuiltInTools);
 
 // Edit follows Settings → Tools → hashline edit on every read. (A getter in

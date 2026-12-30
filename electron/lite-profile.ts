@@ -51,7 +51,7 @@ export const liteProductGate: RequestHandler = (req, res, next) => {
         res.json({online:false,host:hostname(),offline_reason:'Herdr is unavailable in Lite'});
         return;
     }
-    if (liteCollaborationPath(req.path) || liteVoicePath(req.path) || liteChannelPath(req.path) || litePersonalPath(req.path) || liteHerdrPath(req.path) || liteMemoryActivityPath(req.path) || liteComputerUsePath(req.path)) {
+    if (liteCollaborationPath(req.path) || liteVoicePath(req.path) || liteChannelPath(req.path) || litePersonalPath(req.path) || liteHerdrPath(req.path) || liteMemoryActivityPath(req.path) || liteComputerUsePath(req.path) || liteBrowserPath(req.path)) {
         res.sendStatus(404);
         return;
     }
@@ -116,4 +116,15 @@ export function liteManagedComputerUse(config: unknown): boolean {
 
 export function liteComputerUsePath(path: string): boolean {
     return liteEnabled() && /^\/api\/(?:computer-use|pip\/computer-use-activity)(?:\/|$)/i.test(path);
+}
+
+/** Use only on Alma built-ins, never on the names of user-defined MCP tools. */
+export function liteBrowserBuiltin(name: string): boolean {
+    return liteEnabled() && (name.startsWith('Browser') || name.startsWith('ChromeRelay'));
+}
+
+/** Browser automation APIs, not the manual preview host or its HTTP fetcher.
+ * Manual navigation, file rendering and the phone's screen transport are shared. */
+export function liteBrowserPath(path: string): boolean {
+    return liteEnabled() && /^\/(?:api\/(?:chrome-relay|browser-relay|iab\/(?:click|type|eval|locator|cdp|cua|dom-click|dom-type|get-visible-dom|read-dom|clipboard|upload))|ws\/(?:browser-relay|chrome)|__alma_go\/chrome-relay-node)(?:\/|$)/i.test(path);
 }
