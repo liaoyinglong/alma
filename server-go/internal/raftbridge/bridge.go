@@ -148,6 +148,9 @@ func (s *Service) initialize() {
 // SettingsWritten is restartSettingsDependents' Raft line: a raft section
 // that is truthy and changed restarts the agent.
 func (s *Service) SettingsWritten(previous, current *jsonx.Object) {
+	if liteprofile.Enabled() {
+		return
+	}
 	if !s.Owned() || current == nil {
 		return
 	}
@@ -163,6 +166,9 @@ func (s *Service) SettingsWritten(previous, current *jsonx.Object) {
 
 // Restart is restartRaftBot (fire-and-forget, as Node's caller treats it).
 func (s *Service) Restart() {
+	if liteprofile.Enabled() {
+		return
+	}
 	if !s.Owned() {
 		return
 	}

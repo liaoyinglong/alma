@@ -342,7 +342,7 @@ private fun BotRoutineEditorPage(app: AppModel, botId: String, routineId: String
     val model = remember(botId) { app.bots.detail(botId) }
     val bot = app.bots.bot(botId)
     val existing = routineId?.let { model.routine(it) }
-    val channels = bot?.channels.orEmpty()
+    val channels = if (me.yetone.alma.LiteProfile.channelsAvailable) bot?.channels.orEmpty() else emptyList()
     // Opened before the list arrived (a link, a cold start): load it, then
     // the draft starts over from the saved routine.
     LaunchedEffect(routineId, app.api) {

@@ -137,3 +137,24 @@ func TestLiteCollaborationVoiceHTTP(t *testing.T) {
 		}
 	}
 }
+
+func TestLiteCollaborationChannelHTTP(t *testing.T) {
+	t.Setenv("ALMA_LITE", "1")
+	s := New(Config{DataDir: t.TempDir(), Routes: "all"})
+	if s.TelegramBrain != nil || s.DiscordBrain != nil || s.FeishuBrain != nil || s.WeixinBrain != nil || s.Raft != nil || s.PluginChats != nil {
+		t.Fatal("channel brains must not register in Lite")
+	}
+	s.early.Store(true)
+	for _, path := range []string{"/api/channels/telegram", "/api/discord/servers", "/api/feishu/connect/start", "/api/weixin/qrcode", "/api/dingtalk/restart", "/api/raft/status", "/api/settings/test-telegram", "/api/settings/detect-telegram-users", "/api/settings/test-dingtalk", "/api/plugin-channels", "/api/chat/id/send-text", "/api/chat/id/send-photo", "/api/bots/id/channels", "/__alma_go/pluginchannel-brain"} {
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, httptest.NewRequest("POST", "http://127.0.0.1"+path, nil))
+		if w.Code != 404 {
+			t.Errorf("%s: %d", path, w.Code)
+		}
+	}
+	for _, path := range []string{"/api/chat/completions", "/api/threads/id/send-document", "/api/mobile-relay/status", "/api/mcp-servers", "/api/settings", "/ws/threads", "/ws/plugins"} {
+		if liteprofile.ChannelPath(path) {
+			t.Errorf("retained %s blocked", path)
+		}
+	}
+}

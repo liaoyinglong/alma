@@ -3634,7 +3634,7 @@ const reportPluginLiveness = (): void => {
 };
 setPluginRegistryListener(reportPluginLiveness);
 // #382: chats that plugins carry in are the Go server's to answer.
-if (GO_PLUGIN_SET_URL) setChannelBridge(body => goBridgePost(GO_PLUGIN_SET_URL, '/__alma_go/pluginchannel-brain', body));
+if (!liteEnabled() && GO_PLUGIN_SET_URL) setChannelBridge(body => goBridgePost(GO_PLUGIN_SET_URL, '/__alma_go/pluginchannel-brain', body));
 // herdr's one-shot socket calls go through the Go server, which writes the
 // request before herdr's first read; herdr's 100ms poll otherwise delayed a
 // third to half of them (electron/herdr/client.ts setHerdrCallRelay).

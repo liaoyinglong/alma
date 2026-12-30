@@ -1,5 +1,11 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closePluginChannels, registerPluginChannel, sendToPluginChannel, setChannelBridge, type ChannelOutgoing, type PluginChannel } from './channels';
+
+// These bridge fixtures must never resolve or fetch a remote file.
+vi.mock('../tools/webGuard', () => ({
+    isPublicPage: vi.fn(() => { throw new Error('unexpected external URL'); }),
+    webToolFetch: vi.fn(() => { throw new Error('unexpected external fetch'); }),
+}));
 
 const open: PluginChannel[] = [];
 const make = (id: string, send: (m: ChannelOutgoing) => void = () => {}, plugin = 'qq-bridge') => {
@@ -9,12 +15,26 @@ const make = (id: string, send: (m: ChannelOutgoing) => void = () => {}, plugin 
 };
 const message = { id: 7, chatId: 10001, kind: 'group' as const, sender: { id: 42, name: 'Lin' }, text: 'hi', mentioned: true };
 
+beforeEach(() => vi.stubEnv("ALMA_LITE","0"));
 afterEach(() => {
     for (const c of open.splice(0)) c.dispose();
     setChannelBridge(null);
+    vi.unstubAllEnvs();
 });
 
 describe('plugin channels', () => {
+    it('does not register or deliver plugin chats in Lite', async () => {
+        vi.stubEnv('ALMA_LITE','1');
+        const send = vi.fn();
+        const bridge = vi.fn();
+        setChannelBridge(bridge);
+        const channel = make('q',send);
+        expect(await channel.receive(message)).toBe('ignored');
+        expect((await sendToPluginChannel({channel:'plugin:qq-bridge:q'})).ok).toBe(false);
+        expect(bridge).not.toHaveBeenCalled();
+        expect(send).not.toHaveBeenCalled();
+    });
+
     it('hands a message over with its ids as strings', async () => {
         const seen: any[] = [];
         setChannelBridge(async body => (seen.push(body), { ok: true, result: 'waiting' }));

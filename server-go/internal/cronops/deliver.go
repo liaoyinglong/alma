@@ -10,6 +10,7 @@ import (
 	"unicode/utf16"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"github.com/yetone/alma/server-go/internal/providers"
 )
 
@@ -29,6 +30,9 @@ type TelegramFetch func(ctx context.Context, method, url string, headers []provi
 const telegramChunk = 4000
 
 func (o *Ops) deliver(b *jsonx.Object) (*jsonx.Object, error) {
+	if liteprofile.Enabled() {
+		return nil, errors.New("External channel delivery is unavailable in Lite")
+	}
 	switch b.Val("platform") {
 	case "discord":
 		return o.deliverDiscord(b)

@@ -102,6 +102,9 @@ func (s *Service) Boot() {
 // SettingsWritten restarts the bot when settings.telegram changed (Node's
 // settings handler did that for its bot).
 func (s *Service) SettingsWritten(prev, cur *jsonx.Object) {
+	if liteprofile.Enabled() {
+		return
+	}
 	if !s.cfg.BotInGo {
 		return
 	}
@@ -113,6 +116,9 @@ func (s *Service) SettingsWritten(prev, cur *jsonx.Object) {
 
 // Restart is restartTelegramBot: stop, then initializeTelegramBot.
 func (s *Service) Restart() {
+	if liteprofile.Enabled() {
+		return
+	}
 	s.own.mu.Lock()
 	defer s.own.mu.Unlock()
 	s.stopOwnedLocked()

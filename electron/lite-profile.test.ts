@@ -1,7 +1,7 @@
 import express from 'express';
 import { once } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { liteEnabled, liteBundledSkillAllowed, liteCollaborationPath, liteProductGate, liteVoicePath } from './lite-profile';
+import { liteEnabled, liteBundledSkillAllowed, liteCollaborationPath, liteProductGate, liteVoicePath, liteChannelPath } from './lite-profile';
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -54,6 +54,15 @@ describe('Lite runtime profile', () => {
             vi.stubEnv('ALMA_LITE', '0');
             expect((await fetch(url + '/api/team/status')).status).toBe(204);
             expect((await fetch(url + '/api/tts/generate')).status).toBe(204);
+            expect((await fetch(url + '/api/channels/telegram')).status).toBe(204);
+            vi.stubEnv('ALMA_LITE','1');
+            for (const path of ['/api/channels/telegram','/api/discord/servers','/api/feishu/connect/start','/api/weixin/qrcode','/api/dingtalk/restart','/api/raft/status','/api/settings/test-telegram','/api/settings/test-dingtalk','/api/plugin-channels','/api/chat/id/send-text','/api/bots/id/channels']) {
+                expect(liteChannelPath(path)).toBe(true);
+                expect((await fetch(url + path, { method:'POST' })).status).toBe(404);
+            }
+            for (const path of ['/api/chat/completions','/api/mobile-relay/status','/api/threads/id/send-document','/api/mcp-servers','/api/settings','/ws/plugins']) {
+                expect((await fetch(url + path)).status).toBe(204);
+            }
         } finally {
             await new Promise<void>((resolve, reject) => server.close(err => err ? reject(err) : resolve()));
         }

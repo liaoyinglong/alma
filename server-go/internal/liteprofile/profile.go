@@ -52,3 +52,33 @@ func VoicePath(path string) bool {
 	p := strings.Split(path, "/")
 	return len(p) == 5 && p[0] == "" && p[1] == "api" && (p[2] == "chat" || p[2] == "threads") && p[3] != "" && p[4] == "send-voice"
 }
+
+// ChannelPath is scoped to external bot channels, not ordinary chat,
+// generic attachments, native ACP, settings or device Relay.
+func ChannelPath(path string) bool {
+	if !Enabled() {
+		return false
+	}
+	path = strings.TrimSuffix(strings.ToLower(path), "/")
+	for _, base := range []string{"/api/channels", "/api/telegram", "/api/discord", "/api/feishu", "/api/lark", "/api/weixin", "/api/raft", "/api/dingtalk", "/api/plugin-channels"} {
+		if path == base || strings.HasPrefix(path, base+"/") {
+			return true
+		}
+	}
+	switch path {
+	case "/api/settings/test-telegram", "/api/settings/detect-telegram-users", "/api/settings/test-dingtalk":
+		return true
+	}
+	p := strings.Split(path, "/")
+	if len(p) == 5 && p[1] == "api" && p[2] == "bots" && p[3] != "" && p[4] == "channels" {
+		return true
+	}
+	if len(p) != 5 || p[1] != "api" || p[2] != "chat" || p[3] == "" {
+		return false
+	}
+	switch p[4] {
+	case "send-audio", "send-document", "send-photo", "send-text", "send-video", "send-voice":
+		return true
+	}
+	return false
+}

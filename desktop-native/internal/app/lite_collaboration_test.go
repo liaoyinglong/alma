@@ -17,7 +17,7 @@ func TestLiteCollaborationSettings(t *testing.T) {
 			h.clickNav(t, "More")
 			h.frames(6)
 			want := mode == "0"
-			for _, name := range []string{"People", "Team", "Voice"} {
+			for _, name := range []string{"People", "Team", "Voice", "Channels"} {
 				if got := h.navHas(name); got != want {
 					t.Errorf("navigation %s=%v want %v", name, got, want)
 				}
@@ -27,7 +27,7 @@ func TestLiteCollaborationSettings(t *testing.T) {
 					t.Errorf("missing core section: %s", name)
 				}
 			}
-			for _, tab := range []string{"people", "team", "whisper"} {
+			for _, tab := range []string{"people", "team", "whisper", "channels"} {
 				found := false
 				for _, hit := range h.a.settingsSearch(tab) {
 					if hit.tab == tab {

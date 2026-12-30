@@ -34,6 +34,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/herdr"
 	"github.com/yetone/alma/server-go/internal/herdrtranscript"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"github.com/yetone/alma/server-go/internal/terminal"
 	"github.com/yetone/alma/server-go/internal/worktreedir"
 )
@@ -161,6 +162,9 @@ func (s *Server) herdrMainChats() map[string]string {
 // herdrGoStart starts the runtime, and Herdr Core when it is installed,
 // wanted and offline (index.ts: started once with Alma).
 func (s *Server) herdrGoStart(ctx context.Context) {
+	if liteprofile.Enabled() {
+		return
+	}
 	rt := s.herdrRT
 	if rt == nil {
 		return
@@ -201,6 +205,9 @@ func (s *Server) herdrGoRun() {
 // herdrGoSettingsWritten follows Use Herdr while Alma runs: turned off,
 // the runtime stops reading herdr; turned on, it starts as at launch.
 func (s *Server) herdrGoSettingsWritten(previous, current *jsonx.Object) {
+	if liteprofile.Enabled() {
+		return
+	}
 	if s.herdrRT == nil || current == nil {
 		return
 	}

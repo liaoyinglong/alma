@@ -90,6 +90,9 @@ func (s *Service) Boot() {
 // SettingsWritten is restartSettingsDependents' Discord line: a changed
 // discord section restarts the bot.
 func (s *Service) SettingsWritten(previous, current *jsonx.Object) {
+	if liteprofile.Enabled() {
+		return
+	}
 	if !s.BotInGo() || current == nil {
 		return
 	}
@@ -106,6 +109,9 @@ func (s *Service) SettingsWritten(previous, current *jsonx.Object) {
 // Restart is restartDiscordBot: stop, then initialize, after any step
 // already running (fire-and-forget, as Node's callers treat it).
 func (s *Service) Restart() {
+	if liteprofile.Enabled() {
+		return
+	}
 	if !s.BotInGo() {
 		return
 	}
