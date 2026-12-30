@@ -380,7 +380,7 @@ func TestAgySignedInHasNoTokenFile(t *testing.T) {
 	home, ran := t.TempDir(), 0
 	rows := []acproutes.Window{{Group: "Gemini", Window: "fiveHour", Remaining: 90}, {Group: "Gemini", Window: "weekly", Remaining: 25.5, ResetsAt: "2099-01-01T00:00:00Z"}}
 	var fails error
-	src := Agy(func() string { return home }, func(context.Context) ([]acproutes.Window, error) {
+	src := Agy(func() string { return home }, func(string) string { return "" }, func(context.Context) ([]acproutes.Window, error) {
 		ran++
 		if fails != nil {
 			return nil, fails
@@ -606,5 +606,68 @@ func TestClaudeRefusalIsNotRepeated(t *testing.T) {
 	}
 	if _, _ = src.Read(t.Context(), false); asked != 3 {
 		t.Errorf("answered again, it is asked as before: %d", asked)
+	}
+}
+
+func TestQuotaColdCodexManualRefresh(t *testing.T) {
+	home, calls := t.TempDir(), 0
+	reset := time.Now().Add(time.Hour).Truncate(time.Second)
+	src := Codex(func() []string { return []string{home} }, func(_ context.Context, target string) (*jsonx.Object, error) {
+		calls++
+		if target != home {
+			t.Fatal("wrong account home")
+		}
+		return codexAnswer(t, 37, reset), nil
+	})
+	if got, _ := src.Read(context.Background(), false); len(got) != 0 || calls != 0 {
+		t.Fatalf("cold poll %+v calls %d", got, calls)
+	}
+	if got, _ := src.Read(context.Background(), true); len(got) != 1 || got[0].Windows[0].Used != 37 || calls != 1 {
+		t.Fatalf("manual refresh %+v calls %d", got, calls)
+	}
+	if got, _ := src.Read(context.Background(), false); len(got) != 1 || calls != 1 {
+		t.Fatalf("cached %+v calls %d", got, calls)
+	}
+}
+
+func TestQuotaAgyConfiguredDataDir(t *testing.T) {
+	home := t.TempDir()
+	gem := filepath.Join(home, "custom gemini")
+	app := filepath.Join(home, "custom app data")
+	env := map[string]string{"ANTIGRAVITY_GEMINI_DIR": gem}
+	get := func(k string) string { return env[k] }
+	if got := agyDataDir(home, get); got != filepath.Join(gem, "antigravity-cli") {
+		t.Fatal(got)
+	}
+	env["JETSKI_APP_DATA_DIR"] = filepath.Join(home, "jetski")
+	if got := agyDataDir(home, get); got != env["JETSKI_APP_DATA_DIR"] {
+		t.Fatal(got)
+	}
+	env["ANTIGRAVITY_APP_DATA_DIR"] = app
+	if got := agyDataDir(home, get); got != app {
+		t.Fatal(got)
+	}
+	calls := 0
+	src := Agy(func() string { return home }, get, func(context.Context) ([]acproutes.Window, error) {
+		calls++
+		return []acproutes.Window{{Group: "Gemini", Window: "weekly", Remaining: 63}}, nil
+	})
+	write(t, filepath.Join(home, ".gemini", "antigravity-cli", "conversations", "wrong.db"), "x", time.Now())
+	if got, _ := src.Read(context.Background(), false); len(got) != 0 || calls != 0 {
+		t.Fatalf("wrong account %+v", got)
+	}
+	write(t, filepath.Join(app, "settings.json"), "{}", time.Now())
+	if got, _ := src.Read(context.Background(), false); len(got) != 0 || calls != 0 {
+		t.Fatalf("unexpected automatic probe %+v", got)
+	}
+	if got, _ := src.Read(context.Background(), true); len(got) != 1 || got[0].Windows[0].Used != 37 || calls != 1 {
+		t.Fatalf("explicit check %+v calls %d", got, calls)
+	}
+	write(t, filepath.Join(app, "conversations", "a.db"), "x", time.Now())
+	if !src.Due(time.Time{}) {
+		t.Fatal("configured conversation ignored")
+	}
+	if got, _ := src.Read(context.Background(), false); len(got) != 1 || calls != 2 {
+		t.Fatalf("configured use %+v calls %d", got, calls)
 	}
 }

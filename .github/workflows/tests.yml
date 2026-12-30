@@ -111,6 +111,12 @@ jobs:
         working-directory: desktop-native
         run: go test -count=1 -timeout 2m -v ./internal/projectinventory
 
+      - name: Windows quota CLI/path fixtures (no agent launch)
+        working-directory: server-go
+        env:
+          CGO_ENABLED: '0'
+        run: go test -count=1 ./internal/quotas ./internal/acproutes -run '^TestQuota'
+
   server-go:
     # The Go server: everything compiles for the three systems, and the
     # packages that own the data (store, schema, chats, bots, memories) and
@@ -147,6 +153,10 @@ jobs:
           ./internal/dataimport ./internal/promptapps ./internal/workspaces
           ./internal/turnprompt ./internal/liteprofile ./internal/toolapproval
           ./internal/acphost ./internal/acpsession ./ai/acp
+
+      - name: Agent quota recovery (local fixture only)
+        working-directory: server-go
+        run: go test -count=1 ./internal/quotas ./internal/acproutes -run '^Test(Quota|G186|Codex|Agy)'
 
       - name: Lite collaboration and retained mobile Relay registration (isolated)
         working-directory: server-go
@@ -223,6 +233,14 @@ jobs:
           mkdir -p "$ALMA_LITE_UI_SHOTS"
           go test -count=1 ./internal/app -run '^TestLiteCollaboration'
           go test -count=1 ./internal/herdr -run '^TestLiteStoreKeepsDisplayButNotAgentSocket$'
+
+      - name: Native quota recovery and hover details (isolated fixtures)
+        working-directory: desktop-native
+        env:
+          ALMA_LITE_UI_SHOTS: ${{ runner.temp }}/lite-shots
+        run: |
+          mkdir -p "$ALMA_LITE_UI_SHOTS"
+          go test -count=1 ./internal/app -run '^TestQuota(Glance|EmptyRefreshNative|NoRoom|OldServer)$'
 
       - name: Local project picker, archives and worktree routing
         working-directory: desktop-native
