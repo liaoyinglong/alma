@@ -9,6 +9,8 @@ on:
       - 'scripts/build-server-package.ts'
       - 'server-go/internal/liteprofile/excluded-skills.json'
       - 'desktop-native/cmd/almapack/**'
+      - 'electron/headless/alma-server-launcher.sh'
+      - 'desktop-native/internal/nupdate/config.go'
 permissions:
   contents: read
 concurrency:
@@ -27,6 +29,7 @@ jobs:
       PRODUCT: ${{ matrix.product }}
       ALMA_AUTO_UPDATE: '0'
       ALMA_UPDATE_URL: 'http://127.0.0.1:9'
+      ALMA_SERVER_UPDATE_URL: 'http://127.0.0.1:9/release.json'
       ALMA_UPDATE_CHANNEL: 'local-audit'
       ONNXRUNTIME_NODE_INSTALL_CUDA: 'skip'
     steps:

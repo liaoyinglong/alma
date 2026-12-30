@@ -404,6 +404,9 @@ func c3CopyFile(from, to string) error {
 // that landed meanwhile, and stands back while an update downloads.
 func (u *Updater) Prewarm(ctx context.Context) error {
 	c := u.Config
+	if c != nil && c.ManualOnly {
+		return nil
+	}
 	basePath := u.c3BasePath()
 	if c == nil || basePath == "" {
 		return nil

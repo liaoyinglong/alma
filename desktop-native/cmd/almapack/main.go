@@ -344,6 +344,7 @@ func (p *packer) runSelfTest(app string) error {
 	logf("%s --self-test (sandbox %s)", exe, sandbox)
 	cmd := exec.Command(exe, "--self-test")
 	cmd.Env = append(os.Environ(), "ALMA_SELFTEST_DATA_DIR="+sandbox, "ALMA_SELFTEST_REPORT="+filepath.Join(sandbox, "report.json"),
+		"ALMA_AUTO_UPDATE=0", "ALMA_SERVER_UPDATE_URL=http://127.0.0.1:9/release.json", "ALMA_UPDATE_URL=http://127.0.0.1:9",
 		"HOME="+filepath.Join(sandbox, "home"), "ALMA_PORT=", "ALMA_SERVER_CMD=", "ALMA_DATA_DIR=")
 	os.MkdirAll(filepath.Join(sandbox, "home"), 0o755)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr

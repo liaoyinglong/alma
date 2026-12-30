@@ -229,7 +229,13 @@ async function smokeTest() {
     // check follows it — polling the first port timed a healthy build out.
     let port = await freePort();
     const child = spawn(launcher, ['--port', String(port), '--data-dir', dataDir], {
-        env: { ...process.env, HOME: dataDir, ALMA_PORT: undefined, ALMA_DATA_DIR: undefined },
+        env: {
+            ...process.env, HOME: dataDir, ALMA_PORT: undefined, ALMA_DATA_DIR: undefined,
+            // Testing a package must never contact the production Desktop or
+            // standalone update feed, even if a profile regression enables it.
+            ALMA_AUTO_UPDATE: '0', ALMA_UPDATE_URL: 'http://127.0.0.1:9',
+            ALMA_SERVER_UPDATE_URL: 'http://127.0.0.1:9/release.json',
+        },
         stdio: ['ignore', 'pipe', 'pipe'],
     });
     let output = '';
@@ -263,6 +269,11 @@ async function smokeTest() {
                 // Not listening yet.
             }
             await new Promise(resolve => setTimeout(resolve, 500));
+        }
+        if (profile === 'lite') {
+            const check = await fetch(`http://127.0.0.1:${port}/api/update/check`, { method: 'POST' });
+            const body = await check.json() as { status?: string };
+            if (!check.ok || body.status !== 'unavailable') throw new Error('Lite package unexpectedly exposes a standalone updater');
         }
         console.log('Smoke test: the packaged server started and served the web UI');
     } catch (error) {

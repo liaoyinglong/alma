@@ -25,7 +25,7 @@ const leftoverAge = 10 * time.Minute
 // now. Run once at launch.
 func (u *Updater) CleanLeftovers() {
 	c := u.Config
-	if c == nil || c.Target == "" {
+	if c == nil || c.ManualOnly || c.Target == "" {
 		return
 	}
 	u.mu.Lock()

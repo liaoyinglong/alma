@@ -21,6 +21,8 @@ var ErrNotPackaged = errors.New("nupdate: not a packaged native build")
 
 // Config says where updates come from and what they replace.
 type Config struct {
+	// ManualOnly is stamped into a Lite build; there is no separate fork update feed.
+	ManualOnly bool
 	// URL is the base the feed and its relative file URLs resolve against.
 	URL string
 	// Channel names the feed: <channel>-mac.yml, <channel>.yml (Windows),
@@ -62,6 +64,8 @@ func Load(resources, exe, version string) (*Config, error) {
 		}
 		v = unquote(strings.TrimSpace(v))
 		switch strings.TrimSpace(k) {
+		case "updates":
+			c.ManualOnly = v == "manual-only"
 		case "url":
 			c.URL = v
 		case "channel":
@@ -171,6 +175,9 @@ func (c *Config) Enabled() bool { return c.DisabledReason() == "" }
 // A Mac app this user cannot write updates with an administrator's
 // password (ad1_admin.go).
 func (c *Config) DisabledReason() string {
+	if c != nil && c.ManualOnly {
+		return "this Lite build is updated manually"
+	}
 	if c == nil || c.Target == "" {
 		return "no install target"
 	}
