@@ -427,8 +427,7 @@ jobs:
           adb shell settings put global animator_duration_scale 0
 
       - name: Capture both real Compose screens before APK cleanup
-        # The connected test runner owns its app lifecycle, including uninstall.
-        # Reinstall these exact CI-built debug APKs on the isolated AVD
+        # Install these exact CI-built debug APKs on the isolated AVD
         # and run the real fixture directly: files stay available until export.
         run: bash scripts/android-lite-screenshots.sh
 
@@ -439,10 +438,9 @@ jobs:
           if-no-files-found: error
 
       - name: Real Android Lite UI, attachments, approval and local relay reconnect
-        working-directory: android-native
-        run: |
-          ./gradlew --no-daemon :app:connectedDebugAndroidTest \
-            -Pandroid.testInstrumentationRunnerArguments.class=me.yetone.alma.LiteSurfaceTest,me.yetone.alma.chat.AttachmentChipsTest,me.yetone.alma.app.ApprovalActionsTest,me.yetone.alma.relay.ResumeTunnelTest,me.yetone.alma.artifacts.ScreenFitFirstTest,me.yetone.alma.artifacts.ScreenKeysPadTest
+        # Same 13 instrumentation tests against the same APKs; no second
+        # 6 GB Gradle JVM competing with the offline emulator for memory.
+        run: bash scripts/android-lite-screenshots.sh --all
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -450,6 +448,8 @@ jobs:
           name: lite-android-test-diagnostics
           path: |
             ${{ runner.temp }}/lite-android-instrumentation.txt
+            ${{ runner.temp }}/lite-android-instrumentation-full.txt
+            ${{ runner.temp }}/lite-android-runtime-diagnostics.txt
             ${{ runner.temp }}/alma-emulator.log
             android-native/app/build/outputs/androidTest-results/connected/
           if-no-files-found: warn

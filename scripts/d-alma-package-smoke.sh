@@ -90,6 +90,8 @@ grep -F '[alma-server] Node server started (pid ' "$sandbox/server.log"
 # Stop only the process group created above; confirm normal backend termination.
 kill -TERM -- "-$pid"
 for i in $(seq 1 100); do kill -0 "$pid" 2>/dev/null || break; sleep .1; done
-! kill -0 "$pid" 2>/dev/null
+if kill -0 "$pid" 2>/dev/null; then
+  echo "Standalone server failed to terminate in 10s" >&2; exit 1
+fi
 wait "$pid" || true
 pid=""

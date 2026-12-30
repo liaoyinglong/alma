@@ -22,6 +22,36 @@ test_package="$("$aapt" dump badging "${tests[0]}" | sed -n "s/^package: name='\
 [[ "$app_package" == com.liaoyinglong.dalma && "$test_package" == "$app_package.test" ]]
 "$aapt" dump xmltree "${tests[0]}" AndroidManifest.xml > "$RUNNER_TEMP/d-alma-test-manifest.txt"
 grep -F "android:targetPackage" "$RUNNER_TEMP/d-alma-test-manifest.txt" | grep -F "$app_package"
+if [[ "${1:-}" == --all ]]; then
+  # Reuse the exact two APKs already installed by the screenshot fixture.
+  # Do not run a second Gradle JVM (6 GB configured) alongside the emulator
+  # or uninstall/reinstall the apps. Keep every original test class and
+  # assert the complete runner verdict; a lost emulator is still a failure.
+  "${device[@]}" shell pm path "$app_package" | grep -F 'package:'
+  "${device[@]}" shell pm path "$test_package" | grep -F 'package:'
+  classes=me.yetone.alma.LiteSurfaceTest,me.yetone.alma.chat.AttachmentChipsTest,me.yetone.alma.app.ApprovalActionsTest,me.yetone.alma.relay.ResumeTunnelTest,me.yetone.alma.artifacts.ScreenFitFirstTest,me.yetone.alma.artifacts.ScreenKeysPadTest
+  result="$RUNNER_TEMP/lite-android-instrumentation-full.txt"
+  # Preserve the raw AndroidJUnitRunner test statuses and a bounded logcat
+  # diagnostic even when the emulator disappears mid-run.
+  collect() {
+    status=$?
+    if (( status != 0 )); then
+      { echo "Instrumentation exit $status"; adb devices -l; timeout 10s "${device[@]}" logcat -d -t 500; } > "$RUNNER_TEMP/lite-android-runtime-diagnostics.txt" 2>&1 || true
+    fi
+    exit "$status"
+  }
+  trap collect EXIT
+  timeout 8m "${device[@]}" shell am instrument -w -r -e class "$classes" \
+    "$test_package/androidx.test.runner.AndroidJUnitRunner" | tee "$result"
+  grep -Eq 'OK \(13 tests\)' "$result"
+  if grep -Eq '^INSTRUMENTATION_STATUS_CODE: -(3|4)' "$result"; then
+    echo "Instrumentation skipped or assumption-failed a test" >&2; exit 1
+  fi
+  [[ "$("${device[@]}" get-state)" == device ]]
+  [[ "$("${device[@]}" shell settings get global airplane_mode_on | tr -d '\r')" == 1 ]]
+  exit 0
+fi
+[[ $# == 0 ]]
 "${device[@]}" install -r -t "${app[0]}"
 "${device[@]}" install -r -t "${tests[0]}"
 # Don't accept files from a previous test. Only this isolated fixture's two PNGs.
