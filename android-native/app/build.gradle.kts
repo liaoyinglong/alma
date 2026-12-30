@@ -44,7 +44,10 @@ android {
         versionName = "11.28"
 
         // Same build profile default as desktop and Go. No new preference or app identity.
-        buildConfigField("boolean", "LITE_PROFILE", (System.getenv("ALMA_LITE") != "0").toString())
+        val lite = System.getenv("ALMA_LITE") != "0"
+        buildConfigField("boolean", "LITE_PROFILE", lite.toString())
+        manifestPlaceholders["almaShortcuts"] = if (lite) "@xml/shortcuts_lite" else "@xml/shortcuts"
+        manifestPlaceholders["almaQuickChatWidget"] = if (lite) "@xml/alma_quick_chat_widget_info_lite" else "@xml/alma_quick_chat_widget_info"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

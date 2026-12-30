@@ -44,6 +44,14 @@ class AlmaWidgetRouteTest {
     }
 
     @Test
+    fun oldPinnedActionsRespectProductProfile() {
+        for (action in PendingShortcut.Action.entries) {
+            val expected = if (me.yetone.alma.BuildConfig.LITE_PROFILE) PendingShortcut.Action.NewChat else action
+            assertEquals(expected, action.forProfile())
+        }
+    }
+
+    @Test
     fun compactWidthThresholdBehavesPredictably() {
         assertFalse(AlmaQuickChatWidgetProvider.isCompactWidth(0))
         assertTrue(AlmaQuickChatWidgetProvider.isCompactWidth(110))

@@ -94,7 +94,7 @@
             </intent-filter>
             <meta-data
                 android:name="android.app.shortcuts"
-                android:resource="@xml/shortcuts" />
+                android:resource="${almaShortcuts}" />
         </activity-alias>
 
         <activity-alias
@@ -111,7 +111,7 @@
             </intent-filter>
             <meta-data
                 android:name="android.app.shortcuts"
-                android:resource="@xml/shortcuts" />
+                android:resource="${almaShortcuts}" />
         </activity-alias>
 
         <activity-alias
@@ -128,7 +128,7 @@
             </intent-filter>
             <meta-data
                 android:name="android.app.shortcuts"
-                android:resource="@xml/shortcuts" />
+                android:resource="${almaShortcuts}" />
         </activity-alias>
 
         <receiver
@@ -156,7 +156,7 @@
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
-                android:resource="@xml/alma_quick_chat_widget_info" />
+                android:resource="${almaQuickChatWidget}" />
         </receiver>
 
         <service

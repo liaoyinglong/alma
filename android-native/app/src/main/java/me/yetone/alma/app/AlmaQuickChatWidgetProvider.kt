@@ -64,6 +64,11 @@ class AlmaQuickChatWidgetProvider : AppWidgetProvider() {
         }
 
         internal fun buildRemoteViews(context: Context, minWidthDp: Int): RemoteViews {
+            if (!me.yetone.alma.LiteProfile.personalAvailable && !me.yetone.alma.LiteProfile.voiceAvailable && !me.yetone.alma.LiteProfile.herdrAvailable) {
+                return RemoteViews(context.packageName, R.layout.widget_quick_chat_lite).apply {
+                    setOnClickPendingIntent(R.id.widget_lite_root, pendingIntent(context, PendingShortcut.Action.NewChat))
+                }
+            }
             val compact = isCompactWidth(minWidthDp)
             val views = RemoteViews(
                 context.packageName,
