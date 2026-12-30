@@ -64,7 +64,7 @@ Android ── LAN / E2E Relay ───┼── alma-server (Go + Node sidecar
 - [x] P0 — 创建同步后的独立 lite 分支，记录范围和维护约定。
 - [ ] P1 — 建立基线：明确保留路径、模块依赖清单、Go/Node 对应实现、工具与 Prompt 注入清单；先保证原始内置 Chat、ACP、Android Relay 的可复现测试。每一个保留功能都要有验证方式。
 - [x] P2 — 已实现明确范围的 runtime/UI/API/profile 隔离：Voice、外部 Channels、People/Team/Personal/Bot Rooms、Herdr agent dashboard、内置长期 Memory 与 Activity recorder，保留普通 Chat、ACP、MCP Client、Relay 和 shared transport。Android launcher/widget 与旧 intent 回退同时接入；真实设备和 off-LAN Relay 仍未验收。未改数据库 schema 或生产 Relay。上游暂未发现独立 Alma Chat outbound MCP 服务；不把内部工具代理误删。
-- [ ] P3 — 实测 Prompt 和工具减量：保证两条 Agent 路径正常流式输出、审批、取消，连续两轮及重启恢复；核实曾禁用的模块不再触发检索、注入、后台任务。记录 full/lite 数据。
+- [x] P3 — 本地合成基线与回归门槛：双 profile 已覆盖内置/ACP 流式与工具、审批/取消、历史/附件/恢复、真实 localhost pinned Relay HTTP/SSE/WS/二进制、账号签名校验与 E2EE/reconnect；记录 Prompt/已发现 skills/显式 tools 数量。真实 Agent/provider tokens/cache、物理 Android 异网 Relay/FCM 仍需独立用户验收。详见 [P3 回归与实测](docs/lite-core-regressions.md)。
 - [ ] P4 — 按依赖图真正删除已隔离的冗余代码、测试、构建项和依赖。清理文档和多语言入口。保留旧数据兼容或明确迁移/导出方案；不把数据删除当作代码精简。
 - [ ] P5 — 维护可持续性：为 Lite 保留必要范围的构建/测试门槛，按固定上游版本同步。仅在明确请求时发布 Lite 安装包或升级 Relay。
 
@@ -92,4 +92,4 @@ Android ── LAN / E2E Relay ───┼── alma-server (Go + Node sidecar
 
 ## 下一步决策
 
-内置 Memory、Activity recorder 已隔离；独立 Boards/Legion/Lead 等仍属于 Review 范围，不能把其代码删减当作已授权。下一步验证 P3 核心链路，再按依赖逐项精简实现。Leon 已确认保留 MCP Client（含 ACP 配置）；当前树未找到独立的 Alma Chat 对外 MCP 服务，不将 Computer Use 的内部 helper 或 ACP tool proxy 当成这个产品。真实手机异网 Relay 和锁屏推送仍需独立测试。
+内置 Memory、Activity recorder 已隔离；独立 Boards/Legion/Lead 等仍属于 Review 范围，不能把其代码删减当作已授权。P3 本地回归已建立；依赖清理须保留核心能力并持续运行该门槛。Leon 已确认保留 MCP Client（含 ACP 配置）；当前树未找到独立的 Alma Chat 对外 MCP 服务，不将 Computer Use 的内部 helper 或 ACP tool proxy 当成这个产品。真实手机异网 Relay 和锁屏推送仍需独立测试。
