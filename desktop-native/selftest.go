@@ -137,15 +137,34 @@ func selfTest(args []string) int {
 		return fail(fmt.Errorf("/api/health: %s", resp.Status))
 	}
 	if l.Bundled {
-		sw, err := selfTestServerWorkers(ctx, sidecar.BundleDir(exe))
+		bundle := sidecar.BundleDir(exe)
+		marker, readErr := os.ReadFile(filepath.Join(bundle, "resources", "ALMA_BUILD_PROFILE"))
+		if readErr != nil && !os.IsNotExist(readErr) {
+			return fail(readErr)
+		}
+		profile := strings.TrimSpace(string(marker))
+		if profile != "" && profile != "lite" && profile != "full" {
+			return fail(fmt.Errorf("unknown bundle resource profile %q", profile))
+		}
+		report["buildProfile"] = profile
+		sw, err := selfTestServerWorkers(ctx, bundle, profile == "lite")
 		report["serverWorkers"] = sw
 		if err != nil {
 			return fail(err)
 		}
-		w, err := selfTestWhisper(ctx, sidecar.BundleDir(exe), env)
-		report["whisper"] = w
-		if err != nil {
-			return fail(err)
+		if profile == "lite" {
+			for _, rel := range []string{"lib/whisper.worker.js", "lib/node_modules/discord.js", "lib/node_modules/@fugood/whisper.node"} {
+				if _, err := os.Lstat(filepath.Join(bundle, filepath.FromSlash(rel))); !os.IsNotExist(err) {
+					return fail(fmt.Errorf("Lite physical omission check failed: %s (%v)", rel, err))
+				}
+			}
+			report["whisper"] = "physically omitted"
+		} else {
+			w, err := selfTestWhisper(ctx, bundle, env)
+			report["whisper"] = w
+			if err != nil {
+				return fail(err)
+			}
 		}
 	}
 	report["ok"] = true
@@ -170,7 +189,7 @@ var selfTestWorkerBundles = []string{
 // Without embedding.worker.js (0.4.956–0.4.1190) local embedding models
 // loaded on the server's main thread; without the presentation workers the
 // presentation tools and previews failed.
-func selfTestServerWorkers(ctx context.Context, bundle string) ([]string, error) {
+func selfTestServerWorkers(ctx context.Context, bundle string, lite bool) ([]string, error) {
 	node := filepath.Join(bundle, "runtime", "node")
 	if runtime.GOOS == "windows" {
 		node += ".exe"
@@ -178,6 +197,9 @@ func selfTestServerWorkers(ctx context.Context, bundle string) ([]string, error)
 	node = sidecar.Z1BundleNode(bundle, node)
 	var found []string
 	for _, name := range selfTestWorkerBundles {
+		if lite && name == "whisper.worker.js" {
+			continue
+		}
 		path := filepath.Join(bundle, "lib", name)
 		if _, err := os.Stat(path); err != nil {
 			return found, fmt.Errorf("the server's %s is not in the app: %w", name, err)

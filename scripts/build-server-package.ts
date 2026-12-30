@@ -110,7 +110,8 @@ function copy(from: string, to: string) {
 
 const serverBundle = requireFile('bin/server.mjs', 'pnpm build:server');
 const tuiBundle = requireFile('bin/tui.mjs', 'pnpm build:tui');
-const workers = SERVER_WORKERS.map(worker => requireFile(worker.outfile, 'pnpm build:server'));
+const workers = SERVER_WORKERS.filter(worker => profile !== 'lite' || worker.outfile !== 'bin/whisper.worker.js')
+    .map(worker => requireFile(worker.outfile, 'pnpm build:server'));
 const webDist = requireFile('desktop-native/build/web/index.html', 'pnpm build:web');
 const vendorTools = ['bun', 'uv', 'rtk', 'lark-cli'].map(tool => ({
     tool,
@@ -131,7 +132,7 @@ const lib = path.join(stage, 'lib');
 copy(serverBundle, path.join(lib, 'server.mjs'));
 copy(tuiBundle, path.join(lib, 'tui.mjs'));
 for (const worker of workers) copy(worker, path.join(lib, path.basename(worker)));
-const dependencies = Object.fromEntries(RUNTIME_PACKAGES.map(pkg => [pkg, installedVersion(pkg)]));
+const dependencies = Object.fromEntries(RUNTIME_PACKAGES.filter(pkg => profile !== 'lite' || pkg !== 'discord.js').map(pkg => [pkg, installedVersion(pkg)]));
 fs.writeFileSync(path.join(lib, 'package.json'), JSON.stringify({ name: 'alma-server-runtime', version, private: true, dependencies }, null, 2) + '\n');
 const npmCli = path.join(path.dirname(process.execPath), '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js');
 const npm = fs.existsSync(npmCli) ? [process.execPath, npmCli] : ['npm'];
