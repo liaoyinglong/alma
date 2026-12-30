@@ -2,7 +2,6 @@ package acproutes
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"os"
 	"os/exec"
@@ -13,7 +12,6 @@ import (
 	"testing"
 
 	"github.com/yetone/alma/server-go/internal/acpsession"
-	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/routetest"
@@ -40,21 +38,23 @@ func objects(rows []Window) []any {
 }
 
 func TestG186ParseAgyUsage(t *testing.T) {
-	rows, ok := ParseAgyUsage(usageOut)
-	if !ok || jsonx.MarshalString(objects(rows)) != usageJSON {
+	rows := ParseAgyUsage(usageOut)
+	if jsonx.MarshalString(objects(rows)) != usageJSON {
 		t.Fatalf("rows = %s", jsonx.MarshalString(objects(rows)))
 	}
-	if rows, ok := ParseAgyUsage("Error: not signed in\n"); !ok || len(rows) != 0 {
+	if rows := ParseAgyUsage("Error: not signed in\n"); len(rows) != 0 {
 		t.Fatalf("no rows: %v", rows)
 	}
 	// Clamped, another label kept, a date-only reset read as UTC midnight.
-	rows, _ = ParseAgyUsage("G\tMonthly\t150 %\t2026-12-01\nG\t5h\t-\n")
+	rows = ParseAgyUsage("G\tMonthly\t150 %\t2026-12-01\nG\t5h\t-\n")
 	if got := jsonx.MarshalString(objects(rows)); got != `[{"group":"G","window":"Monthly","remaining":100,"resetsAt":"2026-12-01T00:00:00.000Z"}]` {
 		t.Fatal(got)
 	}
-	// A reset in a form Go does not read is Node's.
-	if _, ok := ParseAgyUsage("G\tWeekly\t5%\tDec 8, 2026\n"); ok {
-		t.Fatal("read an unknown time")
+	// A local date format or unknown count must never invalidate the
+	// known percent rows or produce a made-up reset/percentage.
+	rows = ParseAgyUsage("G\tWeekly\t5%\tDec 8, 2026\r\nG\t5h\t18%\t2027-01-01T00:00:00Z\r\nG\tMonthly\t500\r\n")
+	if len(rows) != 2 || rows[0].Remaining != 5 || rows[0].ResetsAt != "" || rows[1].Remaining != 18 || rows[1].ResetsAt == "" {
+		t.Fatalf("unexpected windows: %+v", rows)
 	}
 }
 
@@ -120,8 +120,8 @@ func TestG186AgyUsageRoute(t *testing.T) {
 		t.Fatal(got)
 	}
 	stdout = "G\tWeekly\t5%\tDec 8, 2026\n"
-	if _, err := routetest.Do(t, r, http.MethodGet, "/api/acp/agy-usage", ""); !errors.Is(err, httpx.ErrDefer) {
-		t.Fatalf("unknown time: %v", err)
+	if got := get(200); got != `{"windows":[{"group":"G","window":"weekly","remaining":5}]}` {
+		t.Fatalf("unknown time: %s", got)
 	}
 
 	// No agy anywhere (the fixed extra PATH dirs are this machine's).
@@ -135,5 +135,33 @@ func TestG186AgyUsageRoute(t *testing.T) {
 	s.Host.Environ = func() []string { return []string{"PATH=" + filepath.Join(dir, "none")} }
 	if got := get(500); got != `{"error":"agy is not installed"}` {
 		t.Fatal(got)
+	}
+}
+
+// An explicit AGY_BIN may be a .cmd launcher on Windows. No actual
+// interpreter, CLI or account is invoked by this fixture.
+func TestQuotaAgyWindowsShim(t *testing.T) {
+	home := t.TempDir()
+	bin := filepath.Join(home, "agy.cmd")
+	if err := os.WriteFile(bin, []byte("fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := &Service{Host: acpsession.Host{GOOS: "windows", Home: home, Getenv: func(key string) string {
+		if key == "AGY_BIN" {
+			return bin
+		}
+		return ""
+	}}, Run: func(_ context.Context, command string, args, env []string) (string, string, error) {
+		if command != "cmd.exe" || !reflect.DeepEqual(args, []string{"/d", "/s", "/c", "call", bin, "usage"}) {
+			t.Fatalf("spawn %q %q", command, args)
+		}
+		if !strings.Contains(strings.Join(env, "\n"), "AGY_CLI_DISABLE_AUTO_UPDATE=true") {
+			t.Fatal("auto update was not suppressed")
+		}
+		return usageOut, "", nil
+	}}
+	got, err := s.ReadAgyUsage(context.Background())
+	if err != nil || len(got) != 4 {
+		t.Fatalf("rows %+v error %v", got, err)
 	}
 }
