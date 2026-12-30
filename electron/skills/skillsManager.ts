@@ -1,4 +1,4 @@
-import { liteBundledSkillAllowed } from '../lite-profile';
+import { liteBundledSkillAllowed, liteEnabled } from '../lite-profile';
 import * as fs from 'fs';
 import * as fsp from 'fs/promises';
 import * as os from 'os';
@@ -549,7 +549,7 @@ class SkillsManager {
 
     async loadSkills(workspacePath?: string): Promise<Skill[]> {
         const disabled = new Set(this.getDisabledFolders());
-        const disabledKey = [...disabled].sort().join(',');
+        const disabledKey = (liteEnabled() ? 'lite:' : 'full:') + [...disabled].sort().join(',');
         // Return cached skills if still valid (same workspace and folders, within TTL)
         if (
             this.skills.size > 0 &&
@@ -563,13 +563,17 @@ class SkillsManager {
         console.log('[Skills] Loading skills...', workspacePath ? `workspace: ${workspacePath}` : '(no workspace)');
 
         // Scan bundled skills directly from their source directory (read-only, always up to date)
-        const bundledSkills = await this.scanBundledSkills();
+        // Filter before dedup/pinned names: an excluded bundled skill must
+        // never shadow a user's separately installed same-name skill.
+        const bundledSkills = (await this.scanBundledSkills()).filter(s => liteBundledSkillAllowed(s.name, s.source));
         console.log(`[Skills] Found ${bundledSkills.length} bundled skills`);
 
         // Migration: remove old bundled skill copies from personal directory.
         // Previously bundled skills were copied into ~/.config/alma/skills/, which mixed
         // them with user skills and prevented bundled updates from taking effect.
-        await this.cleanupLegacyBundledSkills(bundledSkills);
+        // Lite must not delete any existing personal copy or stamp a partial
+        // Full migration. Keep old files; the Full profile owns its migration.
+        if (!liteEnabled()) await this.cleanupLegacyBundledSkills(bundledSkills);
 
         // Scan personal skills
         const personalSkills = await this.scanSkillsDirectory(this.personalSkillsPath, 'personal');
@@ -727,7 +731,7 @@ class SkillsManager {
      * Get all loaded skills (from last loadSkills call)
      */
     getAllSkills(): Skill[] {
-        return Array.from(this.skills.values()).sort((a, b) => a.sortOrder - b.sortOrder);
+        return Array.from(this.skills.values()).filter(s => liteBundledSkillAllowed(s.name, s.source)).sort((a, b) => a.sortOrder - b.sortOrder);
     }
 
     /**
@@ -793,7 +797,8 @@ class SkillsManager {
      * Get a skill by ID
      */
     getSkillById(id: string): Skill | undefined {
-        return this.skills.get(id);
+        const skill = this.skills.get(id);
+        return skill && liteBundledSkillAllowed(skill.name,skill.source) ? skill : undefined;
     }
 
     /**
@@ -801,7 +806,7 @@ class SkillsManager {
      */
     getSkillByName(name: string): Skill | undefined {
         const normalizedName = name.toLowerCase().trim();
-        return Array.from(this.skills.values()).find(s => s.name.toLowerCase() === normalizedName);
+        return Array.from(this.skills.values()).find(s => s.name.toLowerCase() === normalizedName && liteBundledSkillAllowed(s.name,s.source));
     }
 
     /**
@@ -911,7 +916,7 @@ class SkillsManager {
      * Returns the markdown content of a skill
      */
     getSkillContent(skillId: string): string | null {
-        const skill = this.skills.get(skillId);
+        const skill = this.getSkillById(skillId);
         if (!skill) return null;
 
         // Always read fresh from disk

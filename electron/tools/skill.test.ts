@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const skills = [
     { id: 'voice', name: 'voice', path: '/s/voice', enabled: true, content: 'VOICE BODY', source: 'bundled' },
@@ -35,6 +35,8 @@ async function run(skill: string, skillAllow?: string[]): Promise<string> {
 const NOTE = 'Installed on this computer, not on the remote host';
 
 describe('Skill tool', () => {
+    beforeEach(() => vi.stubEnv('ALMA_LITE','0'));
+    afterEach(() => vi.unstubAllEnvs());
     it('rejects bundled Voice in Lite even by an old ID', async () => {
         vi.stubEnv('ALMA_LITE', '1');
         try {

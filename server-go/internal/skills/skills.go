@@ -34,6 +34,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/dbrow"
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -150,7 +151,7 @@ func (s *Service) get(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) 
 		return errDefer
 	}
 	sk := s.byID[router.Param(r, "id")]
-	if sk == nil {
+	if !profileAllowsSkill(sk) {
 		httpx.Error(w, r, 404, "Skill not found")
 		return nil
 	}
@@ -193,7 +194,7 @@ func (s *Service) update(w http.ResponseWriter, r *http.Request, raw []byte, ove
 		return errDefer
 	}
 	sk := s.byID[id]
-	if sk == nil {
+	if !profileAllowsSkill(sk) {
 		s.mu.Unlock()
 		httpx.Error(w, r, 404, "Skill not found")
 		return nil
@@ -439,6 +440,11 @@ func (s *Service) ensureLoaded(ctx context.Context, db *sql.DB) error {
 func (s *Service) load(ctx context.Context, db *sql.DB, ws wsKey, force bool) ([]*jsonx.Object, error) {
 	disabled := disabledFolders(db)
 	disKey := strings.Join(disabled, ",")
+	if liteprofile.Enabled() {
+		disKey = "lite:" + disKey
+	} else {
+		disKey = "full:" + disKey
+	}
 	if !force && len(s.byID) > 0 && !s.loadedAt.IsZero() && time.Since(s.loadedAt) < cacheTTL && ws == s.lastWS && disKey == s.lastDis {
 		return s.sorted(), nil // only list reads a hit, and it sorts
 	}
@@ -462,7 +468,12 @@ func (s *Service) load(ctx context.Context, db *sql.DB, ws wsKey, force bool) ([
 	}
 	var bundled []*jsonx.Object
 	if s.bundledDir != "" {
-		bundled = scanDir(s.bundledDir, "bundled")
+		for _, sk := range scanDir(s.bundledDir, "bundled") {
+			name, _ := sk.Val("name").(string)
+			if liteprofile.BundledSkillAllowed(name, "bundled") {
+				bundled = append(bundled, sk)
+			}
+		}
 	}
 	refreshAgentCopies(bundled, agentDirs(home)) // agentcopy.go (Discord: royce)
 	personal := scanDir(filepath.Join(home, ".config", "alma", "skills"), "personal")
@@ -852,4 +863,13 @@ func (s *Service) RefsSkills(ctx context.Context) ([]any, bool) {
 		out = append(out, o)
 	}
 	return out, true
+}
+
+func profileAllowsSkill(sk *jsonx.Object) bool {
+	if sk == nil {
+		return false
+	}
+	name, _ := sk.Val("name").(string)
+	source, _ := sk.Val("source").(string)
+	return liteprofile.BundledSkillAllowed(name, source)
 }

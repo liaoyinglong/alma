@@ -10,6 +10,7 @@ import (
 func Enabled() bool { return os.Getenv("ALMA_LITE") != "0" }
 
 var excluded = map[string]bool{
+	"browser": true, "computer-use": true, "google-drive": true, "image-gen": true, "notebook": true, "plan-mode": true, "relay-setup": true, "skill-hub": true, "skill-search": true,
 	"board": true, "bots": true, "discord": true, "herdr": true, "legion": true,
 	"memory-management": true, "personal-agent": true, "self-management": true,
 	"self-reflection": true, "selfie": true, "team": true, "telegram": true,

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Skill } from './skills/skillsManager';
 
 let mockSkills: Skill[] = [];
@@ -66,7 +66,9 @@ function baseReq(over: Partial<TurnSkillsRequest> = {}): TurnSkillsRequest {
 }
 
 describe('turnSkills: prompt cache stability', () => {
+    afterEach(() => vi.unstubAllEnvs());
     beforeEach(() => {
+        vi.stubEnv('ALMA_LITE','0');
         mockMessages = [];
         mockMapping = null;
         mockSkills = [
@@ -75,6 +77,25 @@ describe('turnSkills: prompt cache stability', () => {
             makeSkill({ id: 's-gamma', name: 'gamma', allowedTools: ['Bash', 'Read', 'Write'] }),
             makeSkill({ id: 's-pres', name: 'Presentations', allowedTools: ['PresentationCreate', 'PresentationRender'] }),
         ];
+    });
+
+    it('Lite removes bundled always-inject image-gen and stale selections without removing a user copy', () => {
+        mockSkills.push(makeSkill({id:'old-image',name:'image-gen',source:'bundled',alwaysInject:true,allowedTools:['ImageGenFixture']}),makeSkill({id:'user-browser',name:'browser',source:'personal',allowedTools:['WebFetch']}));
+        mockMessages = [{metadata:{autoSelectedSkills:['old-image']}}];
+        const req=baseReq({analysisSkillIds:['old-image','user-browser']});
+        const full=turnSkills(req);
+        expect(full.alwaysInject).toContain('image-gen');
+        vi.stubEnv('ALMA_LITE','1');
+        const lite=turnSkills(req);
+        expect(lite.skillIds).not.toContain('old-image');
+        expect(lite.alwaysInject).not.toContain('image-gen');
+        expect(lite.prompt+lite.picked).not.toContain('image-gen');
+        expect(lite.requiredTools).not.toContain('ImageGenFixture');
+        expect(lite.skillIds).toContain('user-browser');
+        expect(lite.requiredTools).toContain('WebFetch');
+        const selected=turnSkills(baseReq({auto:false,threadSkillIds:['old-image','user-browser']}));
+        expect(selected.skillIds).not.toContain('old-image');
+        expect(selected.requiredTools).not.toContain('ImageGenFixture');
     });
 
     it('separates auto-picked skill tools from eager skill tools and tracks only this turn picks in pickedRequiredTools', () => {
