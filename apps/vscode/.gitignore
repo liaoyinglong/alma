@@ -1,3 +1,4 @@
 /web/
 /*.vsix
 /LICENSE
+/test/.deps/

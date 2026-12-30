@@ -1,6 +1,6 @@
 // Executed by the actual VS Code extension test host on an isolated runner.
 const vscode=require('vscode'),assert=require('node:assert/strict'),http=require('node:http'),path=require('node:path'),fs=require('node:fs/promises');
-const {WebSocketServer}=require('ws');
+const {WebSocketServer}=require('./.deps/node_modules/ws');
 const {execFile}=require('node:child_process');
 const {promisify}=require('node:util');
 const exec=promisify(execFile);
@@ -53,6 +53,14 @@ async function run(){
    assert.equal(requests.filter(r=>r[0]==='WS'&&r[1].includes('generate_response')).length,0,'review must not send');
    await chat.receive({kind:'diff',threadId:thread.id,value:'src/App.tsx'});
    await shot('vscode-native-diff');
+   await chat.receive({kind:'toolDiff',threadId:thread.id,value:JSON.stringify({path:'src/App.tsx',before:'const count = 0;\n',after:'const count = 1;\n',excerpt:true})});
+   await until(()=>vscode.window.visibleTextEditors.some(e=>e.document.uri.scheme==='alma-before'&&e.document.getText().includes('count = 0')),'recorded before excerpt');
+   assert(vscode.window.visibleTextEditors.some(e=>e.document.uri.scheme==='alma-before'&&e.document.getText().includes('count = 1')));
+   await shot('vscode-recorded-tool-diff');
+   const old=vscode.window.visibleTextEditors.find(e=>e.document.uri.scheme==='alma-before'&&e.document.getText().includes('count = 0'));
+   await vscode.window.showTextDocument(old.document,{viewColumn:old.viewColumn,preserveFocus:false});
+   await vscode.commands.executeCommand('alma.addSelection');
+   assert.equal(requests.filter(r=>r[0]==='WS'&&r[1].includes('generate_response')).length,0,'before selection must not send');
  }finally{for(const ws of wss.clients)ws.terminate();wss.close();server.close()}
 }
 module.exports={run};

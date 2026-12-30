@@ -36,6 +36,9 @@ func TestVSCodeEmbeddedDraft(t *testing.T) {
 	if !a.vscodeOpen("file", "src/App.tsx:42") || got != "file test-thread src/App.tsx:42" {
 		t.Fatal(got)
 	}
+	if !a.vscodeToolDiff(&artDiffChange{Type: "edit", FilePath: "src/App.tsx", OldString: "before", NewString: "after"}) || !strings.Contains(got, `"before":"before","after":"after","excerpt":true`) {
+		t.Fatal(got)
+	}
 	if a.draft[a.current] != "Existing unsent text" {
 		t.Fatal("draft was changed")
 	}

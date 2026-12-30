@@ -447,9 +447,6 @@ func (a *App) artDiffItem(c *ui.Context, p *theme.Palette, s *artState, f *artDi
 			}
 		})
 		if b.Clicked() {
-			if a.vscodeOpen("diff", f.path) {
-				return
-			}
 			if open {
 				delete(st.expanded, k)
 			} else {
@@ -478,6 +475,13 @@ func (a *App) artDiffItem(c *ui.Context, p *theme.Palette, s *artState, f *artDi
 							ui.Text(cc, artGFormatBytes(ch.BytesWritten)).FontSize(textXs).LineHeight(lhXs).TextColor(muted70)
 						}
 					})
+				}
+				if vscodeEmbedded {
+					btn := ui.ButtonBase(cc.Key("open-vscode-diff")).Padding(4, 8).Label("Open tool change in VS Code")
+					btn.Children(func() { ui.Text(cc, "Open tool change in VS Code").FontSize(textXs).TextColor(p.Primary) })
+					if btn.Clicked() {
+						a.vscodeToolDiff(ch)
+					}
 				}
 				a.artDiffBody(cc, p, st, ch)
 			})

@@ -30,8 +30,8 @@ jobs:
       - name: VSIX and isolated extension test dependencies
         run: |
           node apps/vscode/package.cjs
-          mkdir -p "$RUNNER_TEMP/alma-vscode-deps"
-          npm install --prefix "$RUNNER_TEMP/alma-vscode-deps" ws@8
+          mkdir -p apps/vscode/test/.deps
+          npm install --prefix apps/vscode/test/.deps ws@8
       - name: Download VS Code and virtual display
         run: |
           sudo apt-get update
@@ -41,7 +41,6 @@ jobs:
       - name: Actual VS Code Webview and Review Center
         env:
           ALMA_VSCODE_SHOTS: ${{ runner.temp }}/alma-vscode-shots
-          NODE_PATH: ${{ runner.temp }}/alma-vscode-deps/node_modules
         run: |
           mkdir -p "$ALMA_VSCODE_SHOTS" "$RUNNER_TEMP/alma-test-repo/src"
           cd "$RUNNER_TEMP/alma-test-repo"
@@ -53,7 +52,7 @@ jobs:
           git commit -m before
           printf 'export const demo = true;\nconst count = 1;\n' > src/App.tsx
           cd "$GITHUB_WORKSPACE"
-          xvfb-run -a -s '-screen 0 1440x960x24' "$RUNNER_TEMP/alma-code/VSCode-linux-x64/code" --no-sandbox --disable-gpu --disable-workspace-trust --skip-welcome --skip-release-notes --user-data-dir "$RUNNER_TEMP/alma-code-data" --extensions-dir "$RUNNER_TEMP/alma-code-extensions" --extensionDevelopmentPath "$GITHUB_WORKSPACE/apps/vscode" --extensionTestsPath "$GITHUB_WORKSPACE/apps/vscode/test/integration.cjs" "$RUNNER_TEMP/alma-test-repo"
+          xvfb-run -a -s '-screen 0 1440x960x24' "$RUNNER_TEMP/alma-code/VSCode-linux-x64/code" --no-sandbox --use-gl=angle --use-angle=swiftshader --disable-workspace-trust --skip-welcome --skip-release-notes --user-data-dir "$RUNNER_TEMP/alma-code-data" --extensions-dir "$RUNNER_TEMP/alma-code-extensions" --extensionDevelopmentPath "$GITHUB_WORKSPACE/apps/vscode" --extensionTestsPath "$GITHUB_WORKSPACE/apps/vscode/test/integration.cjs" "$RUNNER_TEMP/alma-test-repo"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

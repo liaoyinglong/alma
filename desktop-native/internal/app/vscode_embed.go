@@ -77,3 +77,35 @@ func (a *App) VSCodeCommand(kind, thread, value string, done func(bool)) {
 		}
 	})
 }
+
+// Edits contain exact old/new excerpts; the source API doesn't promise file
+// offsets. Writes may contain a previous recorded Write, not necessarily Git
+// HEAD. Keep that distinction in the native editor and review labels.
+func (a *App) vscodeToolDiff(ch *artDiffChange) bool {
+	if ch == nil {
+		return false
+	}
+	payload := struct {
+		Path    string  `json:"path"`
+		Before  *string `json:"before"`
+		After   string  `json:"after"`
+		Excerpt bool    `json:"excerpt"`
+	}{Path: ch.FilePath}
+	if ch.Type == "edit" {
+		payload.Before = &ch.OldString
+		payload.After = ch.NewString
+		payload.Excerpt = true
+	} else {
+		payload.Before = ch.PreviousContent
+		payload.After = ch.Content
+	}
+	if len(payload.After) > 512*1024 || (payload.Before != nil && len(*payload.Before) > 512*1024) {
+		a.showError("Recorded tool change is too large to open in VS Code")
+		return false
+	}
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return false
+	}
+	return a.vscodeOpen("toolDiff", string(b))
+}

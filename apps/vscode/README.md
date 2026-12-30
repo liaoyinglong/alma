@@ -16,7 +16,7 @@ For extension development, copy desktop-native/build/web into apps/vscode/web, t
 2. Open the matching exact Git checkout as a VS Code folder. Open Alma in the Activity Bar and select an existing project and conversation. Folder+ registers an existing VS Code workspace explicitly; + starts a new Alma conversation in the selected project.
 3. A code/file link opens native VS Code. Right-click code: Add Selection to Chat inserts path, line range and selected content into your draft. Images can be pasted/dropped in the existing Alma composer or selected from Explorer. Other selected files insert their path. Markdown, thinking, tools, attachments and approvals use the existing renderer and protocol.
 4. Select one or more lines in a file or Alma Diff, right-click: Alma: Add Review Comment. Review Center groups by file and conversation. Selected review lines display native editor markings; the VS Code comment widget can add a comment as well. Edit/remove a comment or insert one/all into that conversation's existing unsent draft. This does not send or create a new thread.
-5. File Changes uses native VS Code diff: Git HEAD against current file, not a reconstructed tool-call patch. Before-side comments preserve their line numbers.
+5. File Changes uses native VS Code diff: Git HEAD against current file. In Alma’s recorded Changes panel, Open tool change in VS Code instead opens the actual recorded old/new edit excerpts (or previous/current writes) as read-only virtual documents. An edit excerpt has excerpt-relative line numbers, not whole-file positions. A write with no previous recorded content opens read-only without fabricating a before side. Review labels preserve these distinctions.
 
 ## Security and boundaries
 

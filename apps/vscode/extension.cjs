@@ -63,6 +63,7 @@ class Chat {
       }
       case 'ready':this.ready=true;try{await this.refresh();if(this.active)await this.open(this.active)}catch{this.tell({kind:'offline'})}break;
       case 'ack':if(typeof m.id==='string'){const resolve=this.waiters.get(m.id);if(resolve){this.waiters.delete(m.id);resolve(m.ok===true)}}break;
+      case 'toolDiff':if(m.threadId===this.active&&typeof m.value==='string'&&m.value.length<=2*1024*1024)await openToolChange(this,JSON.parse(m.value));break;
       case 'file':case 'diff':if(m.threadId===this.active&&typeof m.value==='string'&&m.value.length<4096)await openLink(this,m.value,m.kind==='diff');break;
     }
   }
@@ -77,7 +78,7 @@ class Chat {
     const t=this.threads.find(t=>t.id===id);
     if(!t||this.projects.find(w=>w.id===t.workspaceId)?.remoteHostId)throw Error('Remote Alma projects are not supported in this version');
     if(!await this.command('open',id,''))throw Error('Alma chat did not acknowledge selection');
-    this.active=id;this.project=t.workspaceId||'';this.tell({kind:'active',id,project:this.project})
+    this.active=id;this.project=t.workspaceId||'';this.onActive?.();this.tell({kind:'active',id,project:this.project})
   }
   async insert(value,thread=this.active){
     if(!thread||thread!==this.active)throw Error('Select the review’s original Alma chat first');
@@ -102,7 +103,7 @@ function html(proxy){
   function options(select,items,value,empty){select.replaceChildren();if(empty){const opt=new Option(empty,'');select.add(opt)}for(const i of items)select.add(new Option(i.title,i.id));select.value=value||''}
   function draw(){const p=catalog.project||'';options($('projects'),(catalog.projects||[]).map(w=>({id:w.id,title:w.name+(w.branch?' · '+w.branch:''),path:w.path})),p,'Choose project');options($('threads'),(catalog.threads||[]).filter(t=>!p||t.workspaceId===p).map(t=>({id:t.id,title:(t.busy?'• ':'')+t.title})),catalog.active,'Select existing chat');$('new').disabled=!p||!ready;$('status').textContent=ready?(catalog.remote?'Connected · remote editor paths disabled':'Connected to existing Alma'):'Loading Alma renderer…'}
   $('projects').onchange=()=>host.postMessage({kind:'project',id:$('projects').value});$('threads').onchange=()=>{if($('threads').value)host.postMessage({kind:'open',id:$('threads').value})};$('new').onclick=()=>host.postMessage({kind:'new'});$('addProject').onclick=()=>host.postMessage({kind:'addProject'});$('refresh').onclick=()=>host.postMessage({kind:'refresh'});
-  window.addEventListener('message',e=>{const m=e.data;if(e.source===frame.contentWindow && e.origin===origin && m?.alma===true){if(m.kind==='ready'){ready=true;draw()}if(['ready','ack','file','diff'].includes(m.kind))host.postMessage(m);return}if(e.source===frame.contentWindow)return;if(m?.kind==='offline')$('status').textContent='Alma unavailable — start it, then refresh';if(m?.kind==='catalog'){catalog=m;draw()}if(m?.kind==='active'){catalog.active=m.id;catalog.project=m.project;draw()}if(m?.kind==='bridge')frame.contentWindow.postMessage({...m.payload,alma:true},origin)});
+  window.addEventListener('message',e=>{const m=e.data;if(e.source===frame.contentWindow && e.origin===origin && m?.alma===true){if(m.kind==='ready'){ready=true;draw()}if(['ready','ack','file','diff','toolDiff'].includes(m.kind))host.postMessage(m);return}if(e.source===frame.contentWindow)return;if(m?.kind==='offline')$('status').textContent='Alma unavailable — start it, then refresh';if(m?.kind==='catalog'){catalog=m;draw()}if(m?.kind==='active'){catalog.active=m.id;catalog.project=m.project;draw()}if(m?.kind==='bridge')frame.contentWindow.postMessage({...m.payload,alma:true},origin)});
   host.postMessage({kind:'refresh'});
   </script></body></html>`
 }
@@ -113,20 +114,31 @@ async function openLink(chat,raw,diff){
   if(diff){
     const rel=path.relative(loc.root,loc.file).split(path.sep).join('/');
     let old;try{old=(await git('git',['-C',loc.root,'show','HEAD:'+rel],{maxBuffer:4*1024*1024,timeout:4000})).stdout}catch{old=''}
-    const id=crypto.randomUUID();const uri=vscode.Uri.from({scheme:'alma-before',path:'/'+path.basename(loc.file),query:id});before.set(id,{text:old,file:loc.file,root:loc.root});if(before.size>64)before.delete(before.keys().next().value);
+    const id=crypto.randomUUID();const uri=vscode.Uri.from({scheme:'alma-before',path:'/'+path.basename(loc.file),query:id});before.set(id,{text:old,file:loc.file,root:loc.root,side:'before'});if(before.size>64)before.delete(before.keys().next().value);
     await vscode.commands.executeCommand('vscode.diff',uri,vscode.Uri.file(loc.file),'Alma: '+rel);return
   }
   const doc=await vscode.workspace.openTextDocument(vscode.Uri.file(loc.file));
   const editor=await vscode.window.showTextDocument(doc);const line=Math.min(doc.lineCount-1,loc.line-1),col=Math.min(doc.lineAt(line).text.length,loc.col-1);editor.selection=new vscode.Selection(line,col,line,col);editor.revealRange(editor.selection)
 }
+async function openToolChange(chat,m){
+  if(!m||typeof m.path!=='string'||typeof m.after!=='string'||(m.before!==null&&typeof m.before!=='string'))throw Error('Malformed recorded tool change');
+  const root=await chat.scope(),loc=splitLocation(m.path);if(!loc)throw Error('Invalid tool file reference');
+  const file=path.resolve(root,loc.value);if(!contained(root,file))throw Error('Tool change outside selected worktree');
+  const parent=await fs.realpath(path.dirname(file));if(!contained(root,parent))throw Error('Tool change path resolves outside selected worktree');
+  const label=m.excerpt?'excerpt':'recorded content';
+  const make=(content,side)=>{const id=crypto.randomUUID();before.set(id,{text:content,file,root,side:'tool '+side+' '+label,excerpt:!!m.excerpt});if(before.size>64)before.delete(before.keys().next().value);return vscode.Uri.from({scheme:'alma-before',path:'/'+path.basename(file),query:id})};
+  const next=make(m.after,'after');
+  if(m.before===null){await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(next));vscode.window.showInformationMessage('Only the recorded write is available; no previous content was recorded.');return}
+  await vscode.commands.executeCommand('vscode.diff',make(m.before,'before'),next,'Alma tool change ('+label+'): '+path.relative(root,file));
+}
 async function selection(chat){
   const e=vscode.window.activeTextEditor;if(!e)throw Error('Open an editor first');
   const root=await chat.scope(),uri=e.document.uri,old=uri.scheme==='alma-before'?before.get(uri.query):null;
   if(uri.scheme!=='file'&&!old)throw Error('Select code in a local editor or Alma diff');
-  const file=await fs.realpath(old?.file||uri.fsPath);if(!contained(root,file))throw Error('Selected file belongs to a different project');
+  const file=old?.file||await fs.realpath(uri.fsPath);if(!contained(root,file))throw Error('Selected file belongs to a different project');
   const sel=e.selection;let start=sel.start.line,end=sel.end.line;if(end>start&&sel.end.character===0)end--;
   const code=sel.isEmpty?e.document.lineAt(start).text:e.document.getText(sel);
-  return {threadId:chat.active,path:path.relative(root,file).split(path.sep).join('/'),line:start+1,endLine:end+1,code:code.slice(0,20000),side:old?'before':'current'}
+  return {threadId:chat.active,path:path.relative(root,file).split(path.sep).join('/'),line:start+1,endLine:end+1,code:code.slice(0,20000),side:old?.side||'current'}
 }
 class Reviews {
   constructor(ctx,chat){this.ctx=ctx;this.chat=chat;this.items=ctx.workspaceState.get('alma.review',[]);this.change=new vscode.EventEmitter();this.onDidChangeTreeData=this.change.event;
@@ -134,17 +146,17 @@ class Reviews {
     this.controller=vscode.comments.createCommentController('almaReview','Alma Review');this.controller.commentingRangeProvider={provideCommentingRanges:async doc=>{try{const root=await chat.scope(),f=doc.uri.scheme==='alma-before'?before.get(doc.uri.query)?.file:doc.uri.scheme==='file'?doc.uri.fsPath:null;if(!f||!contained(root,await fs.realpath(f)))return [];return [new vscode.Range(0,0,doc.lineCount-1,doc.lineAt(doc.lineCount-1).text.length)]}catch{return []}}};
     ctx.subscriptions.push(this.mark,this.controller,this.change,vscode.window.onDidChangeVisibleTextEditors(()=>this.decorate()));
   }
-  async decorate(){let root;try{root=await this.chat.scope()}catch{return}for(const e of vscode.window.visibleTextEditors){try{const old=e.document.uri.scheme==='alma-before'?before.get(e.document.uri.query):null,raw=old?.file||e.document.uri.fsPath,real=await fs.realpath(raw);const rel=path.relative(root,real).split(path.sep).join('/');const list=this.items.filter(i=>i.threadId===this.chat.active&&i.path===rel&&i.side===(old?'before':'current')).map(i=>({range:new vscode.Range(Math.min(i.line-1,e.document.lineCount-1),0,Math.min(i.endLine-1,e.document.lineCount-1),0),hoverMessage:i.comment}));e.setDecorations(this.mark,list)}catch{e.setDecorations(this.mark,[])}}}
+  async decorate(){let root;try{root=await this.chat.scope()}catch{for(const e of vscode.window.visibleTextEditors)e.setDecorations(this.mark,[]);return}for(const e of vscode.window.visibleTextEditors){try{const old=e.document.uri.scheme==='alma-before'?before.get(e.document.uri.query):null,raw=old?.file||e.document.uri.fsPath,real=await fs.realpath(raw);const rel=path.relative(root,real).split(path.sep).join('/');const list=this.items.filter(i=>i.threadId===this.chat.active&&i.path===rel&&i.side===(old?.side||'current')).map(i=>({range:new vscode.Range(Math.min(i.line-1,e.document.lineCount-1),0,Math.min(i.endLine-1,e.document.lineCount-1),0),hoverMessage:i.comment}));e.setDecorations(this.mark,list)}catch{e.setDecorations(this.mark,[])}}}
 
   save(){this.ctx.workspaceState.update('alma.review',this.items);this.change.fire();void this.decorate()}
   getChildren(item){if(item?.group)return this.items.filter(c=>c.threadId===item.threadId&&c.path===item.path);if(item)return [];return [...new Map(this.items.map(c=>[c.threadId+'\0'+c.path,{group:true,path:c.path,threadId:c.threadId}])).values()]}
   getTreeItem(c){if(c.group){const t=new vscode.TreeItem(c.path,vscode.TreeItemCollapsibleState.Expanded);t.description=this.chat.threads.find(t=>t.id===c.threadId)?.title||c.threadId;return t}const t=new vscode.TreeItem(c.line+': '+c.comment);t.description=c.side;t.contextValue='almaComment';t.tooltip=c.code;t.command={command:'alma.review.jump',title:'Open comment location',arguments:[c]};return t}
 }
 function activate(ctx){
-  const chat=new Chat(ctx),reviews=new Reviews(ctx,chat);
+  const chat=new Chat(ctx),reviews=new Reviews(ctx,chat);chat.onActive=()=>{reviews.change.fire();void reviews.decorate()};
   ctx.subscriptions.push(vscode.window.registerWebviewViewProvider('alma.chat',chat,{webviewOptions:{retainContextWhenHidden:true}}),vscode.window.registerTreeDataProvider('alma.review',reviews),vscode.workspace.registerTextDocumentContentProvider('alma-before',{provideTextDocumentContent:uri=>before.get(uri.query)?.text||''}));
   const cmd=(id,fn)=>ctx.subscriptions.push(vscode.commands.registerCommand(id,(...args)=>Promise.resolve(fn(...args)).catch(e=>vscode.window.showErrorMessage('Alma: '+e.message))));
-  cmd('alma.addSelection',async()=>{const c=await selection(chat);await chat.insert(c.path+':'+c.line+'-'+c.endLine+'\n\n'+c.code)});
+  cmd('alma.addSelection',async()=>{const c=await selection(chat);await chat.insert(c.path+':'+c.line+'-'+c.endLine+' ('+c.side+')\n\n'+c.code)});
   cmd('alma.addFile',async uri=>{uri=uri||vscode.window.activeTextEditor?.document.uri;if(!uri||uri.scheme!=='file')throw Error('Select a local file');const loc=await resolveFile(chat,uri.fsPath);const mt={'.png':'image/png','.jpg':'image/jpeg','.jpeg':'image/jpeg','.webp':'image/webp','.gif':'image/gif'}[path.extname(loc.file).toLowerCase()];
     if(mt){const st=await fs.stat(loc.file);if(st.size>10*1024*1024)throw Error('Select an image under 10 MB or paste it inside Alma');const value=JSON.stringify({Name:path.basename(loc.file),MediaType:mt,Base64:(await fs.readFile(loc.file)).toString('base64')});await vscode.commands.executeCommand('alma.chat.focus');if(!await chat.command('image',chat.active,value))throw Error('Image not attached')}
     else await chat.insert(loc.file.includes(' ')?'"'+loc.file+'"':loc.file)});
@@ -154,14 +166,14 @@ function activate(ctx){
     if(!reply?.thread||!reply.text?.trim())return;
     const root=await chat.scope(),uri=reply.thread.uri,doc=await vscode.workspace.openTextDocument(uri),old=uri.scheme==='alma-before'?before.get(uri.query):null;
     if(uri.scheme!=='file'&&!old)throw Error('Unsupported review file');
-    const file=await fs.realpath(old?.file||uri.fsPath);if(!contained(root,file))throw Error('Review target outside selected worktree');
-    const range=reply.thread.range,line=range.start.line+1,endLine=range.end.line+1;
-    reviews.items.push({id:crypto.randomUUID(),threadId:chat.active,path:path.relative(root,file).split(path.sep).join('/'),line,endLine,side:old?'before':'current',code:doc.getText(range).slice(0,20000)||doc.lineAt(range.start.line).text,comment:reply.text});
+    const file=old?.file||await fs.realpath(uri.fsPath);if(!contained(root,file))throw Error('Review target outside selected worktree');
+    const range=reply.thread.range;if(!range)throw Error('Select a code line for this review');const line=range.start.line+1,endLine=range.end.line+1;
+    reviews.items.push({id:crypto.randomUUID(),threadId:chat.active,path:path.relative(root,file).split(path.sep).join('/'),line,endLine,side:old?.side||'current',code:doc.getText(range).slice(0,20000)||doc.lineAt(range.start.line).text,comment:reply.text});
     reviews.save();reply.thread.dispose();
   });
   cmd('alma.review.edit',async c=>{const comment=await vscode.window.showInputBox({value:c.comment,prompt:'Edit review comment'});if(comment?.trim()){c.comment=comment;reviews.save()}});
   cmd('alma.review.remove',c=>{reviews.items=reviews.items.filter(i=>i.id!==c.id);reviews.save()});
-  cmd('alma.review.jump',async c=>{if(c.threadId!==chat.active)throw Error('Select the original Alma conversation');await openLink(chat,c.path+':'+c.line,c.side==='before')});
+  cmd('alma.review.jump',async c=>{if(c.threadId!==chat.active)throw Error('Select the original Alma conversation');if(c.side?.startsWith('tool '))throw Error('Historical excerpt line numbers are not whole-file line numbers; reopen the tool change to review it');await openLink(chat,c.path+':'+c.line,c.side==='before')});
   cmd('alma.review.insert',async c=>{await chat.insert(formatReview([c]),c.threadId)});
   cmd('alma.review.insertAll',async()=>{const all=reviews.items.filter(c=>c.threadId===chat.active);if(!all.length)throw Error('No review comments for this conversation');await chat.insert(formatReview(all))});
   ctx.subscriptions.push({dispose:()=>{clearInterval(chat.refreshTimer);chat.proxy?.close()}});
