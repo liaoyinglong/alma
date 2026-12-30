@@ -983,6 +983,9 @@ func New(cfg Config) *Server {
 		s.Threads.EnableControls(&threads.Controls{Gen: gen, Bridge: s.Bridge, Runner: tr, DB: s.DB,
 			// G4b: Node's personal agent is Go's while the personal group is on.
 			PersonalMain: func(ctx context.Context) (string, bool) {
+				if liteprofile.Enabled() {
+					return "", true
+				}
 				if s.Personal == nil || !s.Registry.Enabled(personal.Group) {
 					return "", false
 				}
@@ -2306,8 +2309,10 @@ func New(cfg Config) *Server {
 			_ = s.Threads.Broadcast(ctx, typ, data, nil)
 		}
 	}
-	s.Personal.Register(r)
-	s.initBots(ths, crReads.Gen)
+	if !liteprofile.Enabled() {
+		s.Personal.Register(r)
+		s.initBots(ths, crReads.Gen)
+	}
 	s.Webhooks = &webhooks.Service{Deliver: s.webhookDeliver(personalHost), // Discord: Taichi94
 		LocalURL: func() string { return "http://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) }}
 	if cfg.DataDir != "" {
@@ -2442,7 +2447,7 @@ func New(cfg Config) *Server {
 			},
 			WSURL: func() string { return "ws://127.0.0.1:" + strconv.Itoa(cfg.PublicPort) + "/ws/threads" },
 		}
-		if s.Personal != nil && r.Enabled(personal.Group) {
+		if !liteprofile.Enabled() && s.Personal != nil && r.Enabled(personal.Group) {
 			s.Cron.MainThread = s.Personal.MainThreadID
 		}
 		if s.Bots != nil {
@@ -2454,7 +2459,7 @@ func New(cfg Config) *Server {
 			// G10: the scheduler's ops are answered here; the personal
 			// agent's hooks and main thread are Go's while its group is.
 			ops := &cronops.Ops{DB: s.DB, DataDir: cfg.DataDir, Settings: s.Settings.Stored}
-			if s.Personal != nil && r.Enabled(personal.Group) {
+			if !liteprofile.Enabled() && s.Personal != nil && r.Enabled(personal.Group) {
 				ops.Personal, ops.MainThread = s.Personal.Op, s.Personal.MainThreadID
 			}
 			if r.Enabled(telegram.Group) {
@@ -3268,7 +3273,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	originguard.Seal(w.Header(), r)
 	// Do not wake the Node fallback, start a socket, or serve a cached
 	// full-profile response for an unavailable local product.
-	if liteprofile.CollaborationPath(r.URL.Path) || liteprofile.VoicePath(r.URL.Path) || liteprofile.ChannelPath(r.URL.Path) || (liteprofile.Enabled() && r.URL.Path == pluginchannels.Path) {
+	if liteprofile.CollaborationPath(r.URL.Path) || liteprofile.VoicePath(r.URL.Path) || liteprofile.ChannelPath(r.URL.Path) || liteprofile.PersonalPath(r.URL.Path) || (liteprofile.Enabled() && (r.URL.Path == pluginchannels.Path || r.URL.Path == personal.NodeBridgePath)) {
 		http.NotFound(w, r)
 		return
 	}
@@ -3605,7 +3610,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.Activity.ServeNode(w, r)
 		return
 	}
-	if s.Personal != nil && s.Registry.Enabled(personal.Group) && r.URL.Path == personal.NodeBridgePath && s.fromNode(r) {
+	if !liteprofile.Enabled() && s.Personal != nil && s.Registry.Enabled(personal.Group) && r.URL.Path == personal.NodeBridgePath && s.fromNode(r) {
 		if r.Method != http.MethodPost {
 			http.NotFound(w, r)
 			return

@@ -85,6 +85,9 @@ func (a *App) botsEnsureMaps() {
 
 // botsRefresh reloads bots, proposals, rooms, templates, and group targets.
 func (a *App) botsRefresh() {
+	if !liteSectionAvailable("bots") {
+		return
+	}
 	client := a.client
 	if client == nil || a.bots.loading {
 		return
@@ -210,6 +213,9 @@ func (a *App) botsOnEvent(ev api.Event) {
 }
 
 func (a *App) botRoomFor(threadID string) *api.BotRoom {
+	if !liteSectionAvailable("bots") {
+		return nil
+	}
 	if threadID == "" {
 		return nil
 	}
@@ -226,6 +232,9 @@ func (a *App) botRoomFor(threadID string) *api.BotRoom {
 // non-default bot's 1:1 DM), so the chat list below doesn't list it twice
 // (aligned with iOS BotsSidebar.cardThreadIds). Search still finds them.
 func (a *App) sbBotCardThread(threadID string) bool {
+	if !liteSectionAvailable("bots") {
+		return false
+	}
 	if threadID == "" {
 		return false
 	}

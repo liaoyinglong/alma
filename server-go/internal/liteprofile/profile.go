@@ -82,3 +82,18 @@ func ChannelPath(path string) bool {
 	}
 	return false
 }
+
+// PersonalPath does not intercept ordinary threads, tools, cron, webhooks
+// that target a thread, ACP or the mobile Relay gateway.
+func PersonalPath(path string) bool {
+	if !Enabled() {
+		return false
+	}
+	path = strings.ToLower(path)
+	for _, base := range []string{"/api/personal", "/api/bots", "/api/rooms", "/api/groups/bots", "/api/groups/targets"} {
+		if path == base || strings.HasPrefix(path, base+"/") {
+			return true
+		}
+	}
+	return false
+}

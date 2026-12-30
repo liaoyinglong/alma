@@ -44923,6 +44923,7 @@ ${result.logs}
     }
 
     private initializePersonalAgent(): void {
+        if (liteEnabled()) return;
         const dir = personalStateDir(!app.isPackaged ? process.env.ALMA_USER_DATA_DIR : null);
         const userTurn = (text: string) => ({ role: 'user' as const, parts: [{ type: 'text' as const, text }] });
         const defaultModel = (): string | null => {

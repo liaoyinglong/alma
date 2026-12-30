@@ -327,16 +327,18 @@ func (a *App) chatAdvanced(c *ui.Context, p *theme.Palette) {
 	// Her card at the sidebar's top, on its own switch: Companion persona
 	// off is a plain assistant, not necessarily no card (Discord: flydreamu2).
 	// Never set, it follows Companion persona, as it did before (persCardOff).
-	a2Mark(c, p, "settings-chat-alma-card", sRowOf(c.Key("chat.sidebarAlmaCard"), p, sRowSpec{
-		title: T("settings.chat.sidebarAlmaCard", "Alma card at the top of the sidebar"),
-		control: func() {
-			on := sidebarAlmaCardOn(s.get("chat.sidebarAlmaCard"), s.get("chat.companionEnabled"))
-			ui.Box(c).Children(func() {
-				if sSwitch(c, p, T("settings.chat.sidebarAlmaCard", "Alma card at the top of the sidebar"), on) {
-					s.set("chat.sidebarAlmaCard", !on)
-				}
-			})
-		}}))
+	if liteSectionAvailable("personal") {
+		a2Mark(c, p, "settings-chat-alma-card", sRowOf(c.Key("chat.sidebarAlmaCard"), p, sRowSpec{
+			title: T("settings.chat.sidebarAlmaCard", "Alma card at the top of the sidebar"),
+			control: func() {
+				on := sidebarAlmaCardOn(s.get("chat.sidebarAlmaCard"), s.get("chat.companionEnabled"))
+				ui.Box(c).Children(func() {
+					if sSwitch(c, p, T("settings.chat.sidebarAlmaCard", "Alma card at the top of the sidebar"), on) {
+						s.set("chat.sidebarAlmaCard", !on)
+					}
+				})
+			}}))
+	}
 	// bp_pip_level.go: follows computerUsePipEnabled when unset, so turning
 	// off Picture-in-picture disables browser auto-PiP consistently (Discord: cheng).
 	a2Mark(c, p, "settings-chat-browser-pip", sRowOf(c.Key("chat.browserAutoPip"), p, sRowSpec{

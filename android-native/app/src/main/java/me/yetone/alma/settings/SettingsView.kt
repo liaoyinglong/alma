@@ -168,11 +168,11 @@ fun SettingsView(app: AppModel, onDismiss: () -> Unit) {
                         SettingsPage.SHARED_PAGES -> SharedWebPagesSettings(app)
                         ProvidersStore.PAGE -> ProvidersSettings(app, providers)
                         ProvidersStore.ADD -> AddProviderPage(app, providers)
-                        SettingsPage.BOTS -> me.yetone.alma.personal.BotsDirectoryPage(app) { tid ->
+                        SettingsPage.BOTS -> if (me.yetone.alma.LiteProfile.personalAvailable) me.yetone.alma.personal.BotsDirectoryPage(app) { tid ->
                             dismiss()
                             app.requestedPush = true
                             app.requestedThreadId = tid
-                        }
+                        } else Unit
                     }
                 },
             )
@@ -382,7 +382,7 @@ private fun SettingsRoot(
                 if (app.api != null) Labeled("Features to show", Feature.summary(app.settings.hiddenFeatures), disclosure = true) { push(SettingsPage.FEATURES) }
                 Labeled("Providers", "${app.models.size} models", separator = app.api != null || app.bots.supported, disclosure = true) { push(ProvidersStore.PAGE) }
                 if (app.api != null) Labeled("Coding agents", "", disclosure = true) { push(SettingsPage.AGENTS) }
-                if (app.bots.supported) {
+                if (me.yetone.alma.LiteProfile.personalAvailable && app.bots.supported) {
                     val pending = app.bots.pendingProposals.size
                     val summary = if (pending > 0) {
                         when (L10n.lang) { "zh" -> L10n.zh("$pending 个新提案"); "ko" -> "새 제안 ${pending}개"; else -> "$pending new" }

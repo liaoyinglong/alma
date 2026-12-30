@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"github.com/yetone/alma/server-go/internal/personal"
 	"github.com/yetone/alma/server-go/internal/webhooks"
 )
@@ -44,6 +45,9 @@ func (s *Server) webhookDeliver(host *personal.NodeHost) webhooks.Deliverer {
 				}
 			}()
 			return t.ThreadID, nil
+		}
+		if liteprofile.Enabled() {
+			return "", errors.New("Personal agent is unavailable in Lite")
 		}
 		if err := s.lazyRoute(ctx, personal.Group); err != nil {
 			return "", err

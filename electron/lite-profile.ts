@@ -35,7 +35,7 @@ export function liteCollaborationPath(path: string): boolean {
 
 /** Install before idempotency so a reply cached in full mode cannot leak through. */
 export const liteProductGate: RequestHandler = (req, res, next) => {
-    if (liteCollaborationPath(req.path) || liteVoicePath(req.path) || liteChannelPath(req.path)) {
+    if (liteCollaborationPath(req.path) || liteVoicePath(req.path) || liteChannelPath(req.path) || litePersonalPath(req.path)) {
         res.sendStatus(404);
         return;
     }
@@ -58,4 +58,17 @@ export function liteChannelPath(path: string): boolean {
         /^\/api\/bots\/[^/]+\/channels\/?$/i.test(path) ||
         /^\/api\/chat\/[^/]+\/send-(?:audio|document|photo|text|video|voice)\/?$/i.test(path)
     );
+}
+
+/** Product-level personal agent and multi-bot room endpoints only. */
+export function litePersonalPath(path: string): boolean {
+    return liteEnabled() && /^\/api\/(?:personal|bots|rooms|groups\/(?:bots|targets))(?:\/|$)/i.test(path);
+}
+
+/** Saved delegated/proactive jobs stay on disk, but must not run as plain Chat. */
+export function litePersonalJob(payload: unknown): boolean {
+    if (!liteEnabled() || !payload || typeof payload !== 'object') return false;
+    const p = payload as { personalCheckIn?: unknown; viaAgent?: unknown; botId?: unknown };
+    const bot = typeof p.botId === 'string' ? p.botId.trim() : '';
+    return !!(p.personalCheckIn || p.viaAgent || (bot && !['alma', 'undefined', 'null'].includes(bot)));
 }

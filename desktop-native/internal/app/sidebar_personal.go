@@ -69,6 +69,9 @@ func (a *App) persCardOff() bool {
 // sidebarAlmaCardOn is the card switch's value: as set, else, never set,
 // Companion persona's (off hid the card before it had a switch of its own).
 func sidebarAlmaCardOn(card, companion any) bool {
+	if !liteSectionAvailable("personal") {
+		return false
+	}
 	if v, ok := card.(bool); ok {
 		return v
 	}
@@ -99,7 +102,9 @@ func (a *App) persTitle(id, title string) string {
 }
 
 // persThread reports whether id is the personal agent's main thread.
-func (a *App) persThread(id string) bool { return id != "" && id == a.sb.pers.id }
+func (a *App) persThread(id string) bool {
+	return liteSectionAvailable("personal") && id != "" && id == a.sb.pers.id
+}
 
 // sbPersonalFetch reads the main thread once connected, and again after
 // the personal agent's state changed (a new main thread) or a read failed:
@@ -109,6 +114,9 @@ func (a *App) persThread(id string) bool { return id != "" && id == a.sb.pers.id
 // the conversation is Alma's card from the first frame rather than a row
 // under its title that turns into the card seconds later.
 func (a *App) sbPersonalFetch() {
+	if !liteSectionAvailable("personal") {
+		return
+	}
 	s := &a.sb.pers
 	if a.client == nil {
 		return

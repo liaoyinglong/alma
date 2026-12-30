@@ -38,6 +38,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/cronops"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"github.com/yetone/alma/server-go/internal/personal"
 )
 
@@ -49,7 +50,7 @@ const personalStartWait = 15 * time.Second
 
 // personalGoBoot: Go may attach the agent at a lazy boot.
 func (s *Server) personalGoBoot() bool {
-	return s.Personal != nil && s.Personal.Node != nil && s.Registry != nil && s.Registry.Enabled(personal.Group) &&
+	return !liteprofile.Enabled() && s.Personal != nil && s.Personal.Node != nil && s.Registry != nil && s.Registry.Enabled(personal.Group) &&
 		lazyIdleOn("PERSONALBOOT")
 }
 
@@ -57,6 +58,9 @@ func personalStateFile() string { return filepath.Join(userConfigDir("personal")
 
 // personalBootNeed replaces the state.json boot reason ("" none).
 func (s *Server) personalBootNeed(ctx context.Context, db *sql.DB) string {
+	if liteprofile.Enabled() {
+		return ""
+	}
 	if _, err := os.Stat(personalStateFile()); err != nil {
 		return ""
 	}

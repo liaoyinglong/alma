@@ -9,6 +9,7 @@ import (
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 )
 
 // findJob is this.jobs.find(j => j.id === id) (undefined → nil).
@@ -33,7 +34,20 @@ func (s *Service) observe(hook string, kv ...any) *jsonx.Object {
 	return o
 }
 
+func litePersonalJob(job any) bool {
+	if !liteprofile.Enabled() {
+		return false
+	}
+	payload := get(job, "payload")
+	id := strings.TrimSpace(toStr(get(payload, "botId")))
+	return truthy(get(payload, "personalCheckIn")) || truthy(get(payload, "viaAgent")) ||
+		(id != "" && id != "undefined" && id != "null" && id != "alma")
+}
+
 func (s *Service) skipReason(job any) string {
+	if litePersonalJob(job) {
+		return "Personal agent job is unavailable in Lite"
+	}
 	o := s.observe("before", "job", job)
 	if r, ok := get(o, "skip").(string); ok && r != "" {
 		return r

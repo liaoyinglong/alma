@@ -161,6 +161,9 @@ func (a *App) persMakeMain(id string) {
 // (Discord: ACAne0320): a server with the personal agent, and a chat that
 // is not hers already, a routine's or archived.
 func (a *App) persMakeMainOffer(t *api.Thread) bool {
+	if !liteSectionAvailable("personal") {
+		return false
+	}
 	s := &a.sb.pers
 	return a.client != nil && t != nil && t.ID != "" && t.ID != s.id && (s.id != "" || s.none) &&
 		!a.selectMode && !sbIsRun(t) && !ux38Archived(t)

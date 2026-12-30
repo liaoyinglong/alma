@@ -44,7 +44,7 @@ class BotsModel(private val scope: CoroutineScope) {
      *  before it cannot put back an older set. */
     var thinkingByRoom by mutableStateOf<Map<String, List<String>>>(emptyMap()); private set
     private val thinkingAt = HashMap<String, Long>()
-    var supported by mutableStateOf(true); private set
+    var supported by mutableStateOf(me.yetone.alma.LiteProfile.personalAvailable); private set
     var loaded by mutableStateOf(false); private set
     var lastError by mutableStateOf<String?>(null); private set
     /** Why the bots or the rooms themselves could not be read, for their page
@@ -151,6 +151,7 @@ class BotsModel(private val scope: CoroutineScope) {
      * new, where the read under way may never be answered.
      */
     fun scheduleRefresh(api: AlmaApi?, restart: Boolean = false) {
+        if (!me.yetone.alma.LiteProfile.personalAvailable) return
         api ?: return
         if (reloadJob?.isActive == true && !restart && !reloadWaiting && reloadApi === api) {
             reloadAgain = true
@@ -186,6 +187,7 @@ class BotsModel(private val scope: CoroutineScope) {
      * (Discord: Elon#24).
      */
     suspend fun refresh(api: AlmaApi?): Boolean {
+        if (!me.yetone.alma.LiteProfile.personalAvailable) return false
         api ?: return false
         val started = System.nanoTime()
         val generation = generation
@@ -316,6 +318,7 @@ class BotsModel(private val scope: CoroutineScope) {
      * for as long as the computer took, or was away.
      */
     fun restore(copy: JsonValue?) {
+        if (!me.yetone.alma.LiteProfile.personalAvailable) return
         val list = copy?.get("bots")?.array
         if (loaded || list == null) return
         saved = copy
@@ -353,7 +356,7 @@ class BotsModel(private val scope: CoroutineScope) {
         reloadWaiting = false
         cache = null
         saved = null
-        supported = true
+        supported = me.yetone.alma.LiteProfile.personalAvailable
         bots = emptyList()
         arranged = null
         ordering = null

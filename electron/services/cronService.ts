@@ -11,7 +11,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import { Cron } from 'croner';
-import { liteEnabled } from '../lite-profile';
+import { liteEnabled, litePersonalJob } from '../lite-profile';
 import { databaseService } from '../database-sqlite';
 import { getAssistantResponseText, getFinalResponseText, getRoutineCardParts } from '../assistantOutput';
 import { WebSocket } from 'ws';
@@ -510,6 +510,7 @@ export class CronService {
     }
 
     private skipReason(job: CronJobRecord): string | null {
+        if (litePersonalJob(job.payload)) return "Personal agent job is unavailable in Lite";
         try {
             return this.observer?.beforeRun(job) ?? null;
         } catch (error) {
@@ -1463,6 +1464,7 @@ export class CronService {
     private scheduleJob(job: CronJobRecord): void {
         // Clear existing schedule
         this.unscheduleJob(job.id);
+        if (litePersonalJob(job.payload)) return;
 
         try {
             switch (job.scheduleType) {

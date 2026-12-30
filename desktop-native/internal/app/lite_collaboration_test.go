@@ -1,6 +1,7 @@
 package app
 
 import (
+	"github.com/yetone/alma/desktop-native/internal/api"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -17,7 +18,7 @@ func TestLiteCollaborationSettings(t *testing.T) {
 			h.clickNav(t, "More")
 			h.frames(6)
 			want := mode == "0"
-			for _, name := range []string{"People", "Team", "Voice", "Channels"} {
+			for _, name := range []string{"People", "Team", "Voice", "Channels", "Personal agent", "Bots & rooms"} {
 				if got := h.navHas(name); got != want {
 					t.Errorf("navigation %s=%v want %v", name, got, want)
 				}
@@ -27,7 +28,7 @@ func TestLiteCollaborationSettings(t *testing.T) {
 					t.Errorf("missing core section: %s", name)
 				}
 			}
-			for _, tab := range []string{"people", "team", "whisper", "channels"} {
+			for _, tab := range []string{"people", "team", "whisper", "channels", "personal", "bots"} {
 				found := false
 				for _, hit := range h.a.settingsSearch(tab) {
 					if hit.tab == tab {
@@ -56,6 +57,11 @@ func TestLiteCollaborationSettings(t *testing.T) {
 				}
 			}
 			if !want {
+				h.a.sb.pers.id = "old-personal"
+				h.a.bots.rooms = []api.BotRoom{{ThreadID: "old-room"}}
+				if sidebarAlmaCardOn(true, true) || h.a.persThread("old-personal") || h.a.sbBotCardThread("old-room") || h.a.botRoomFor("old-room") != nil {
+					t.Fatal("legacy Personal/Bot card appeared")
+				}
 				h.a.settingsTree = map[string]any{"whisper": map[string]any{"enabled": true}, "tts": map[string]any{"autoReadReplies": true, "readNotifications": true}}
 				for _, key := range []string{"whisper.enabled", "tts.autoReadReplies", "tts.readNotifications"} {
 					if truthy(h.a.settingAt(key)) {
