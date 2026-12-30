@@ -6,6 +6,7 @@
 // /api/herdr/chat and /ws/herdr/chat, a pane's screen as it changes on
 // /ws/herdr/screen, and a push when an agent needs you.
 
+import { liteEnabled } from '../lite-profile';
 import { appendAttachmentPaths, type SavedAttachment } from '../services/turnAttachments';
 import { execFile, execFileSync } from 'child_process';
 import crypto from 'crypto';
@@ -5644,6 +5645,7 @@ export function defaultAgentOf(options: Pick<HerdrOptions, 'defaultAgent'>): Tas
  * off on its own, send-skill.ts agentSkillsOff) is taken away too.
  */
 export function syncAgentSkills(on: boolean, dirs?: string[], off: readonly string[] = []): string[] {
+    if (liteEnabled()) return [];
     // pi/omp's extension that shows replies as they are written (pi-live.ts), with the skills' setting; not when a test names the folders.
     const pi = dirs ? [] : syncPiLiveExtensions(on);
     const done = syncSkills(on, dirs ?? [...agentSkillDirs(), ...agySkillDirs()], off);
@@ -5665,7 +5667,7 @@ function syncSkills(on: boolean, dirs: string[], off: readonly string[]): string
 
 export function registerHerdrRoutes(app: Application, options: HerdrOptions): void {
     // G136: Go's runtime owns herdr (server-go g136_herdrgo.go), so no second service reads it.
-    if (process.env.ALMA_GO_HERDR === '1') {
+    if (liteEnabled() || process.env.ALMA_GO_HERDR === '1') {
         goHerdrOptions = options;
         return;
     }

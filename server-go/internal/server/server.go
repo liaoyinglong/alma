@@ -3271,9 +3271,21 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return // a web page, not a program of this computer
 	}
 	originguard.Seal(w.Header(), r)
+	// A remembered-computer link validates its destination with this legacy
+	// endpoint. Return offline without probing or starting Herdr in Lite.
+	if liteprofile.Enabled() && r.Method == http.MethodGet && strings.EqualFold(strings.TrimSuffix(r.URL.Path, "/"), "/api/herdr/info") {
+		host, _ := os.Hostname()
+		if s.Health != nil {
+			if label := s.Health.Name(r.Context()); label != "" {
+				host = label
+			}
+		}
+		httpx.JSON(w, r, http.StatusOK, map[string]any{"online": false, "host": host, "offline_reason": "Herdr is unavailable in Lite"})
+		return
+	}
 	// Do not wake the Node fallback, start a socket, or serve a cached
 	// full-profile response for an unavailable local product.
-	if liteprofile.CollaborationPath(r.URL.Path) || liteprofile.VoicePath(r.URL.Path) || liteprofile.ChannelPath(r.URL.Path) || liteprofile.PersonalPath(r.URL.Path) || (liteprofile.Enabled() && (r.URL.Path == pluginchannels.Path || r.URL.Path == personal.NodeBridgePath)) {
+	if liteprofile.CollaborationPath(r.URL.Path) || liteprofile.VoicePath(r.URL.Path) || liteprofile.ChannelPath(r.URL.Path) || liteprofile.PersonalPath(r.URL.Path) || liteprofile.HerdrPath(r.URL.Path) || (liteprofile.Enabled() && (r.URL.Path == pluginchannels.Path || r.URL.Path == personal.NodeBridgePath)) {
 		http.NotFound(w, r)
 		return
 	}

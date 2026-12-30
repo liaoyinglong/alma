@@ -236,7 +236,7 @@ import {
     TEMPORARY_MEMORY_CLEANUP_PROMPT,
     type ParsedMemory,
 } from './memory-service';
-import { liteEnabled, liteBundledSkillAllowed, liteCollaborationPath, liteProductGate } from './lite-profile';
+import { liteEnabled, liteBundledSkillAllowed, liteCollaborationPath, liteProductGate, liteHerdrPath } from './lite-profile';
 import { LAYER3_MERGE_SYSTEM_PROMPT, memorySleepService } from './memory-sleep-service';
 import { localEmbeddingService } from './local-embedding-service';
 import type { MemoryMetadata, MemoryDurability, MCPServerConfigData } from './database-schema';
@@ -3638,16 +3638,16 @@ if (!liteEnabled() && GO_PLUGIN_SET_URL) setChannelBridge(body => goBridgePost(G
 // herdr's one-shot socket calls go through the Go server, which writes the
 // request before herdr's first read; herdr's 100ms poll otherwise delayed a
 // third to half of them (electron/herdr/client.ts setHerdrCallRelay).
-setHerdrCallRelay(GO_BRIDGE_SECRET && process.env.ALMA_GO_HERDR_CALL_URL ? { url: process.env.ALMA_GO_HERDR_CALL_URL, secret: GO_BRIDGE_SECRET } : null);
+setHerdrCallRelay(!liteEnabled() && GO_BRIDGE_SECRET && process.env.ALMA_GO_HERDR_CALL_URL ? { url: process.env.ALMA_GO_HERDR_CALL_URL, secret: GO_BRIDGE_SECRET } : null);
 delete process.env.ALMA_GO_HERDR_CALL_URL;
 // G144: with herdr on Go (ALMA_GO_HERDR=1) no service runs here; the readers
 // that answer at once read Go's state (electron/herdr/index.ts setGoHerdrState).
 setGoHerdrState(
-    process.env.ALMA_GO_HERDR === '1' && GO_PLUGIN_SET_URL ? () => goBridgePost(GO_PLUGIN_SET_URL, '/__alma_go/herdr-state', {}) : null
+    !liteEnabled() && process.env.ALMA_GO_HERDR === '1' && GO_PLUGIN_SET_URL ? () => goBridgePost(GO_PLUGIN_SET_URL, '/__alma_go/herdr-state', {}) : null
 );
 // G145: and the boards, swarms and leads reach herdr through Go (setGoHerdrBoard).
 setGoHerdrBoard(
-    process.env.ALMA_GO_HERDR === '1' && GO_PLUGIN_SET_URL
+    !liteEnabled() && process.env.ALMA_GO_HERDR === '1' && GO_PLUGIN_SET_URL
         ? {
               ask: body => goBridgePost(GO_PLUGIN_SET_URL, '/__alma_go/herdr-board', body),
               connect: () => new WebSocket(GO_PLUGIN_SET_URL.replace(/^http/, 'ws') + '/ws/herdr?client=desktop'),
@@ -19508,7 +19508,7 @@ Write it in the same language as the user's message (or the agent's reply if the
         // Settings → General: Alma's skills for coding agents turned on or off — written or taken away now, not at the next start.
         const skillsOn = agentSkillsOn(mergedSettings);
         const skillsOff = agentSkillsOff(mergedSettings);
-        if (agentSkillsOn(existingData) !== skillsOn || agentSkillsOff(existingData).join() !== skillsOff.join()) {
+        if (!liteEnabled() && (agentSkillsOn(existingData) !== skillsOn || agentSkillsOff(existingData).join() !== skillsOff.join())) {
             setTimeout(() => {
                 try {
                     syncAgentSkills(skillsOn, undefined, skillsOff);
@@ -24529,7 +24529,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                 ws.close(4403, 'device_revoked');
                 return;
             }
-            if (liteCollaborationPath(path)) {
+            if (liteCollaborationPath(path) || liteHerdrPath(path)) {
                 ws.close(1008, 'Feature unavailable');
                 return;
             }

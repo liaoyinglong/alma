@@ -1,4 +1,5 @@
 import type { RequestHandler } from 'express';
+import { hostname } from 'node:os';
 
 /** Lite is the default on this fork. ALMA_LITE=0 restores upstream behavior for comparison. */
 export function liteEnabled(): boolean {
@@ -35,7 +36,13 @@ export function liteCollaborationPath(path: string): boolean {
 
 /** Install before idempotency so a reply cached in full mode cannot leak through. */
 export const liteProductGate: RequestHandler = (req, res, next) => {
-    if (liteCollaborationPath(req.path) || liteVoicePath(req.path) || liteChannelPath(req.path) || litePersonalPath(req.path)) {
+    if (liteEnabled() && req.method === 'GET' && /^\/api\/herdr\/info\/?$/i.test(req.path)) {
+        // Remembered-computer pairing uses the boolean and host fields;
+        // tell it the computer exists, without probing agent processes.
+        res.json({online:false,host:hostname(),offline_reason:'Herdr is unavailable in Lite'});
+        return;
+    }
+    if (liteCollaborationPath(req.path) || liteVoicePath(req.path) || liteChannelPath(req.path) || litePersonalPath(req.path) || liteHerdrPath(req.path)) {
         res.sendStatus(404);
         return;
     }
@@ -71,4 +78,13 @@ export function litePersonalJob(payload: unknown): boolean {
     const p = payload as { personalCheckIn?: unknown; viaAgent?: unknown; botId?: unknown };
     const bot = typeof p.botId === 'string' ? p.botId.trim() : '';
     return !!(p.personalCheckIn || p.viaAgent || (bot && !['alma', 'undefined', 'null'].includes(bot)));
+}
+
+/** Herdr agent routes only. Legacy shared transport and attachment helpers
+ * retain their upstream names; mobile Relay/remote Chat must not be gated. */
+export function liteHerdrPath(path: string): boolean {
+    if (!liteEnabled()) return false;
+    if (/^\/ws\/herdr(?:\/|$)/i.test(path)) return true;
+    if (!/^\/api\/herdr(?:\/|$)/i.test(path)) return false;
+    return !/^\/api\/herdr\/(?:info|sysinfo|computers|file|image|sent|upload|dirs|put|open-url)(?:\/|$)/i.test(path);
 }

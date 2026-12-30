@@ -332,7 +332,7 @@ private fun SettingsRoot(
             // (Discord: royce).
             val shownNow = (if (PhoneUse.choice != PhoneUse.COMPUTER || app.settingsKnown) PhoneUse.shown(app.settings, app.agents?.available) else null)
                 ?: me.yetone.alma.support.Defaults.string(PhoneUse.shownKey(app.pairing?.id)) ?: PhoneUse.BOTH
-            IosSection(footer = if (shownNow == PhoneUse.BOTH) "herdr opens on the agent you had open last." else null) {
+            if (me.yetone.alma.LiteProfile.herdrAvailable || me.yetone.alma.LiteProfile.personalAvailable) IosSection(footer = if (shownNow == PhoneUse.BOTH) "herdr opens on the agent you had open last." else null) {
                 MenuRow(
                     "Use", PhoneUse.label(PhoneUse.choice),
                     PhoneUse.ALL.map { v -> MenuItem(PhoneUse.label(v), checked = v == PhoneUse.choice) { PhoneUse.set(v) } },
@@ -1102,7 +1102,7 @@ object PhoneUse {
     const val BOTH = "both"
     const val ALMA = "alma"
     const val HERDR = "herdr"
-    val ALL = listOf(COMPUTER, BOTH, ALMA, HERDR)
+    val ALL get() = if (me.yetone.alma.LiteProfile.herdrAvailable) listOf(COMPUTER, BOTH, ALMA, HERDR) else listOf(ALMA)
 
     var choice by sharedStateOf(runCatching { me.yetone.alma.support.Defaults.string(KEY) }.getOrNull() ?: ALMA)
         private set
@@ -1116,13 +1116,13 @@ object PhoneUse {
         else -> "Same as computer"
     }
 
-    fun alma(s: me.yetone.alma.networking.AppSettings) = when (choice) {
+    fun alma(s: me.yetone.alma.networking.AppSettings) = if (!me.yetone.alma.LiteProfile.herdrAvailable) true else when (choice) {
         BOTH, ALMA -> true
         HERDR -> false
         else -> s.almaEnabled
     }
 
-    fun herdr(s: me.yetone.alma.networking.AppSettings) = when (choice) {
+    fun herdr(s: me.yetone.alma.networking.AppSettings) = if (!me.yetone.alma.LiteProfile.herdrAvailable) false else when (choice) {
         BOTH, HERDR -> true
         ALMA -> false
         else -> s.herdrEnabled

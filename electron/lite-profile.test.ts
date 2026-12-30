@@ -1,7 +1,7 @@
 import express from 'express';
 import { once } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { liteEnabled, liteBundledSkillAllowed, liteCollaborationPath, liteProductGate, liteVoicePath, liteChannelPath, litePersonalPath, litePersonalJob } from './lite-profile';
+import { liteEnabled, liteBundledSkillAllowed, liteCollaborationPath, liteProductGate, liteVoicePath, liteChannelPath, litePersonalPath, litePersonalJob, liteHerdrPath } from './lite-profile';
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -57,6 +57,14 @@ describe('Lite runtime profile', () => {
             expect((await fetch(url + '/api/channels/telegram')).status).toBe(204);
             expect((await fetch(url + '/api/personal')).status).toBe(204);
             vi.stubEnv('ALMA_LITE','1');
+            const info = await fetch(url + '/api/herdr/info');
+            expect(info.status).toBe(200);
+            expect((await info.json()).online).toBe(false);
+            for (const path of ['/api/herdr/launch','/api/herdr/agents','/api/herdr/setup/install','/api/herdr/rpc','/ws/herdr']) {
+                expect(liteHerdrPath(path)).toBe(true);
+                expect((await fetch(url + path)).status).toBe(404);
+            }
+            for (const path of ['/api/herdr-remote/token/id/api/health','/api/alma-remote/token/id/api/threads','/api/herdr/computers','/api/herdr/open-url','/api/herdr/file','/ws/screen','/ws/chrome','/api/mobile-relay/status']) expect((await fetch(url + path)).status).toBe(204);
             for (const path of ['/api/personal/dispatch','/api/bots','/api/rooms/id','/api/groups/targets']) expect((await fetch(url + path)).status).toBe(404);
             for (const path of ['/api/channels/telegram','/api/discord/servers','/api/feishu/connect/start','/api/weixin/qrcode','/api/dingtalk/restart','/api/raft/status','/api/settings/test-telegram','/api/settings/test-dingtalk','/api/plugin-channels','/api/chat/id/send-text','/api/bots/id/channels']) {
                 expect(liteChannelPath(path)).toBe(true);

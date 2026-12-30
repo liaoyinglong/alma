@@ -156,6 +156,9 @@ func (a *App) hslSet(v string) {
 
 // hslRow is the row, while herdr is in use and the computer answered.
 func (a *App) hslRow(c *ui.Context, p *theme.Palette) {
+	if !liteSectionAvailable("herdr") {
+		return
+	}
 	if !a.sw.on("general.herdrEnabled") {
 		return
 	}
