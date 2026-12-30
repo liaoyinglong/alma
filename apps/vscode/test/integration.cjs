@@ -9,7 +9,7 @@ const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const exec = promisify(execFile);
 const pause = ms => new Promise(r => setTimeout(r, ms));
-async function until(fn, name, max = 90000) {
+async function until(fn, name, max = 22000) {
     const start = Date.now();
     while (Date.now() - start < max) {
         if (await fn()) return Date.now() - start;
@@ -287,8 +287,12 @@ async function run() {
         await chat.tell({ kind: 'testClick', target: 'reviewPick' });
         await pause(500);
         await shot('vscode-native-review-picker');
-        await vscode.commands.executeCommand('quickInput.toggleCheckbox');
-        await vscode.commands.executeCommand('quickInput.accept');
+        // The actual native QuickPick shown in the Xvfb screenshot is at the
+        // center top of the 1440 × 960 window. Click its real checkbox and OK
+        // button rather than trying to invoke private quick-input commands.
+        await exec('xdotool',['mousemove','438','86','click','1']);
+        await shot('vscode-native-review-picker-selected');
+        await exec('xdotool',['mousemove','997','55','click','1']);
         await until(() => chat.testState?.selectedReviews.length === 1, 'native review picker selected exactly one');
         await vscode.commands.executeCommand('alma.review.insert', comment);
         await until(
