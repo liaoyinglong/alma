@@ -39,10 +39,13 @@ async function proxyStart(port,dir){
   const prefix='/session/'+crypto.randomBytes(32).toString('hex')+'/';
   const index=fs.readFileSync(path.join(dir,'index.html'),'utf8');
   const sockets=new Set();
+  const counts={};const count=(x)=>{counts[x]=(counts[x]||0)+1};
   let origin;
   const server=http.createServer((req,res)=>{
     const route=cleanPath(req.url,prefix), from=req.headers.origin;
-    if(route===null || (from && from!==origin) || (route !== '/' && req.headers['sec-fetch-site']==='cross-site')){res.writeHead(403).end();return}
+    if(route===null || (from && from!==origin) || (route !== '/' && req.headers['sec-fetch-site']==='cross-site')){count('refused');res.writeHead(403).end();return}
+    const category=route==='/'||route==='/index.html'?'document':route.startsWith('/api/')?'api':route.includes('.wasm')?'wasm':route.includes('wasm_exec')?'loader':'asset';
+    res.on('finish',()=>count(category+':'+res.statusCode));
     res.setHeader('Referrer-Policy','no-referrer');
     res.setHeader('X-Content-Type-Options','nosniff');
     if(targetAllowed(route,req.method)){
@@ -62,7 +65,7 @@ async function proxyStart(port,dir){
     if(!name || name==='index.html'){
       // The parent Webview checks iframe origin and message source; the frame
       // only accepts messages from its own parent, never from server content.
-      const bridge=`<script>window.almaVSCode={prefix:${JSON.stringify(prefix)},emit(m){parent.postMessage({...m,alma:true},'*')},register(cb){window.addEventListener('message',e=>{if(e.source===parent&&e.data?.alma===true)cb(e.data)});this.emit({kind:'ready'})}};</script>`;
+      const bridge=`<script>window.almaVSCode={prefix:${JSON.stringify(prefix)},emit(m){parent.postMessage({...m,alma:true},'*')},register(cb){window.addEventListener('message',e=>{if(e.source===parent&&e.data?.alma===true)cb(e.data)});this.emit({kind:'ready'})}};window.addEventListener('load',()=>almaVSCode.emit({kind:'stage',value:'document-loaded'}));window.addEventListener('error',()=>almaVSCode.emit({kind:'stage',value:'script-error'}));window.addEventListener('unhandledrejection',()=>almaVSCode.emit({kind:'stage',value:'promise-rejection'}));</script>`;
       res.setHeader('Content-Security-Policy',`default-src 'self';script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval';style-src 'self' 'unsafe-inline';connect-src 'self' ws://127.0.0.1:${server.address().port};img-src 'self' data: blob:;font-src 'self' data:;media-src 'self' blob: data:;worker-src 'self' blob:;object-src 'none';base-uri 'none'`);
       res.setHeader('Cache-Control','no-store');res.setHeader('Content-Type','text/html; charset=utf-8');res.end(index.replace('<head>','<head>'+bridge));return
     }
@@ -80,8 +83,8 @@ async function proxyStart(port,dir){
   server.on('connection',s=>{sockets.add(s);s.on('close',()=>sockets.delete(s))});
   server.on('upgrade',(req,socket,head)=>{
     const route=cleanPath(req.url,prefix);
-    if(!route || req.headers.origin!==origin || !/^\/ws\/(?:threads|settings|providers|handoff\/(?:tool-approvals|user-questions))(?:\?|$)/.test(route)){socket.destroy();return}
-    const headers={connection:'Upgrade',upgrade:'websocket','sec-websocket-key':req.headers['sec-websocket-key'],'sec-websocket-version':req.headers['sec-websocket-version']};
+    if(!route || req.headers.origin!==origin || !/^\/ws\/(?:threads|settings|providers|handoff\/(?:tool-approvals|user-questions))(?:\?|$)/.test(route)){count('refused-ws');socket.destroy();return}
+    count('accepted-ws');const headers={connection:'Upgrade',upgrade:'websocket','sec-websocket-key':req.headers['sec-websocket-key'],'sec-websocket-version':req.headers['sec-websocket-version']};
     const up=http.request(upstream(port,'GET',route,headers));
     up.on('upgrade',(r,other,buf)=>{
       socket.write('HTTP/1.1 101 Switching Protocols\r\n'+Object.entries(r.headers).filter(([k])=>['connection','upgrade','sec-websocket-accept','sec-websocket-protocol'].includes(k)).map(([k,v])=>k+': '+v).join('\r\n')+'\r\n\r\n');
@@ -92,6 +95,6 @@ async function proxyStart(port,dir){
   });
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve)});
   origin='http://127.0.0.1:'+server.address().port;
-  return {origin,url:origin+prefix,close(){for(const s of sockets)s.destroy();server.close()}};
+  return {origin,url:origin+prefix,stats:()=>({...counts}),close(){for(const s of sockets)s.destroy();server.close()}};
 }
 module.exports={proxyStart,cleanPath,targetAllowed};

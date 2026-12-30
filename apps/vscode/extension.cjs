@@ -21,7 +21,7 @@ function request(method,route,body){
 const localFolders=()=>vscode.env.remoteName?[]:(vscode.workspace.workspaceFolders||[]).filter(w=>w.uri.scheme==='file');
 const text=s=>String(s??'');
 class Chat {
-  constructor(context){this.context=context;this.projects=[];this.threads=[];this.active='';this.project='';this.waiters=new Map();this.ready=false;this.proxy=null;this.refreshTimer=null}
+  constructor(context){this.context=context;this.projects=[];this.threads=[];this.active='';this.project='';this.waiters=new Map();this.ready=false;this.proxy=null;this.refreshTimer=null;this.stages=[]}
   async resolveWebviewView(view){
     this.view=view;view.webview.options={enableScripts:true,localResourceRoots:[]};
     view.onDidDispose(()=>{clearInterval(this.refreshTimer);this.proxy?.close();this.proxy=null;this.view=null;this.ready=false;for(const w of this.waiters.values())w(false);this.waiters.clear()});
@@ -30,6 +30,7 @@ class Chat {
       const dir=path.join(this.context.extensionPath,'web');
       await fs.access(path.join(dir,'index.html'));
       this.proxy=await proxyStart(configuredPort(),dir);
+      view.webview.options={...view.webview.options,portMapping:[{webviewPort:Number(new URL(this.proxy.origin).port),extensionHostPort:Number(new URL(this.proxy.origin).port)}]};
       view.webview.html=html(this.proxy);
       const refresh=()=>this.refresh().catch(()=>this.tell({kind:'offline'}));
       view.onDidChangeVisibility(()=>{if(view.visible)void refresh()});
@@ -61,6 +62,7 @@ class Chat {
         const w=this.projects.find(w=>w.id===this.project&&!w.remoteHostId);if(!w)throw Error('Choose a local Alma project first');
         const t=await request('POST','/api/threads',{title:'New Chat',workspaceId:w.id});await this.refresh();await this.open(t.id);break;
       }
+      case 'stage':if(['document-loaded','script-error','promise-rejection'].includes(m.value))this.stages.push(m.value);break;
       case 'ready':this.ready=true;try{await this.refresh();if(this.active)await this.open(this.active)}catch{this.tell({kind:'offline'})}break;
       case 'ack':if(typeof m.id==='string'){const resolve=this.waiters.get(m.id);if(resolve){this.waiters.delete(m.id);resolve(m.ok===true)}}break;
       case 'toolDiff':if(m.threadId===this.active&&typeof m.value==='string'&&m.value.length<=2*1024*1024)await openToolChange(this,JSON.parse(m.value));break;
@@ -103,7 +105,7 @@ function html(proxy){
   function options(select,items,value,empty){select.replaceChildren();if(empty){const opt=new Option(empty,'');select.add(opt)}for(const i of items)select.add(new Option(i.title,i.id));select.value=value||''}
   function draw(){const p=catalog.project||'';options($('projects'),(catalog.projects||[]).map(w=>({id:w.id,title:w.name+(w.branch?' · '+w.branch:''),path:w.path})),p,'Choose project');options($('threads'),(catalog.threads||[]).filter(t=>!p||t.workspaceId===p).map(t=>({id:t.id,title:(t.busy?'• ':'')+t.title})),catalog.active,'Select existing chat');$('new').disabled=!p||!ready;$('status').textContent=ready?(catalog.remote?'Connected · remote editor paths disabled':'Connected to existing Alma'):'Loading Alma renderer…'}
   $('projects').onchange=()=>host.postMessage({kind:'project',id:$('projects').value});$('threads').onchange=()=>{if($('threads').value)host.postMessage({kind:'open',id:$('threads').value})};$('new').onclick=()=>host.postMessage({kind:'new'});$('addProject').onclick=()=>host.postMessage({kind:'addProject'});$('refresh').onclick=()=>host.postMessage({kind:'refresh'});
-  window.addEventListener('message',e=>{const m=e.data;if(e.source===frame.contentWindow && e.origin===origin && m?.alma===true){if(m.kind==='ready'){ready=true;draw()}if(['ready','ack','file','diff','toolDiff'].includes(m.kind))host.postMessage(m);return}if(e.source===frame.contentWindow)return;if(m?.kind==='offline')$('status').textContent='Alma unavailable — start it, then refresh';if(m?.kind==='catalog'){catalog=m;draw()}if(m?.kind==='active'){catalog.active=m.id;catalog.project=m.project;draw()}if(m?.kind==='bridge')frame.contentWindow.postMessage({...m.payload,alma:true},origin)});
+  window.addEventListener('message',e=>{const m=e.data;if(e.source===frame.contentWindow && e.origin===origin && m?.alma===true){if(m.kind==='ready'){ready=true;draw()}if(['ready','ack','file','diff','toolDiff','stage'].includes(m.kind))host.postMessage(m);return}if(e.source===frame.contentWindow)return;if(m?.kind==='offline')$('status').textContent='Alma unavailable — start it, then refresh';if(m?.kind==='catalog'){catalog=m;draw()}if(m?.kind==='active'){catalog.active=m.id;catalog.project=m.project;draw()}if(m?.kind==='bridge')frame.contentWindow.postMessage({...m.payload,alma:true},origin)});
   host.postMessage({kind:'refresh'});
   </script></body></html>`
 }

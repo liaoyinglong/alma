@@ -34,7 +34,16 @@ async function run(){
    const ext=vscode.extensions.getExtension('alma-local.alma-lite');
    const {chat,reviews}=await ext.activate();
    const started=Date.now();await vscode.commands.executeCommand('alma.chat.focus');
-   const wait=await until(()=>chat.ready,'WASM renderer bridge ready');
+   let wait;try {
+     await until(()=>!!chat.proxy,'local proxy created',20000);
+     await pause(3000);
+     if(process.env.ALMA_VSCODE_SHOTS)await exec('import',['-window','root',path.join(process.env.ALMA_VSCODE_SHOTS,'vscode-startup.png')]);
+     wait=await until(()=>chat.ready,'WASM renderer bridge ready');
+   } catch(error) {
+     console.log('Alma startup diagnostic',JSON.stringify({view:!!chat.view,ready:chat.ready,stages:chat.stages,counts:chat.proxy?.stats()}));
+     if(process.env.ALMA_VSCODE_SHOTS)await exec('import',['-window','root',path.join(process.env.ALMA_VSCODE_SHOTS,'vscode-startup-failure.png')]).catch(()=>{});
+     throw error;
+   }
    console.log('WASM bridge ready in '+wait+' ms');
    await until(()=>chat.threads.some(t=>t.id===thread.id),'thread list');
    await chat.open(thread.id);
