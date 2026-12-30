@@ -51,6 +51,12 @@ func TestSelectedWorktrees(t *testing.T) {
 	if len(s.Folders) != 4 || len(s.Trees) != 3 || s.Trees[Key(branch)].Branch != "topic/one" || !strings.HasPrefix(s.Trees[Key(det)].Branch, "detached @ ") || !s.Trees[Key(main)].Main || Key(s.Trees[Key(branch)].Root) != Key(alias) {
 		t.Fatalf("unexpected inventory: %+v", s)
 	}
+	// Two independent local clones/repositories must never share a group by
+	// branch name, remote URL, or basename.
+	both := Scan(context.Background(), []Folder{{Path: main}, {Path: other}}, nil)
+	if len(both.Trees) != 4 || Key(both.Trees[Key(other)].Root) != Key(other) || Key(both.Trees[Key(branch)].Root) == Key(other) {
+		t.Fatalf("unrelated repository joined same group: %+v", both.Trees)
+	}
 	if s := Scan(context.Background(), []Folder{{sub, ""}, {plain, ""}, {branch, ""}}, nil); len(s.Trees) != 0 {
 		t.Fatal("nested ordinary folder expanded the parent repository")
 	}

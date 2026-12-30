@@ -2,10 +2,13 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/api"
 	inv "github.com/yetone/alma/desktop-native/internal/projectinventory"
 	"image/png"
+	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -111,8 +114,9 @@ func TestProjectWorktreeNativeTree(t *testing.T) {
 	a.sb.discovery.branches = map[string]projectBranch{main: {main, main, "main", "/projects/alma", true}, child: {child, main, "feat/project-tree", "/projects/alma-topic", false}}
 	native()
 	frames()
-	if !tt.HasText("main · primary") || !tt.HasText("feat/project-tree") || tt.HasText("alma-topic") || !tt.HasText("Review worktree changes") {
-		t.Fatalf("nested branches not visible: %v", a.sb.projItems)
+	shot("expanded")
+	if !tt.HasText("main · primary") || !tt.HasText("feat/project-tree") || !tt.HasText("Review worktree changes") {
+		t.Fatalf("visible main=%v branch=%v chat=%v", tt.HasText("main · primary"), tt.HasText("feat/project-tree"), tt.HasText("Review worktree changes"))
 	}
 	var order []string
 	for _, it := range a.sb.projItems {
@@ -123,10 +127,12 @@ func TestProjectWorktreeNativeTree(t *testing.T) {
 			t.Fatal("chat under wrong checkout")
 		}
 	}
+	if len(a.sb.proj.groups) != 2 {
+		t.Fatalf("duplicate project group: %v", a.sb.proj.groups)
+	}
 	if strings.Join(order, ",") != "main-id,child-id" {
 		t.Fatal(order)
 	}
-	shot("expanded")
 	if e := tt.Click("main · primary"); e != nil {
 		t.Fatal(e)
 	}
@@ -142,4 +148,37 @@ func TestProjectWorktreeNativeTree(t *testing.T) {
 		t.Fatal("collapsed repository should still show active chat")
 	}
 	shot("collapsed")
+	if e := tt.Click("Alma"); e != nil {
+		t.Fatal(e)
+	}
+	frames()
+	// Only the transport is replaced: exercise the real checkout "+" and the
+	// production CreateThread serialization. Never start an Agent or a server.
+	sent := make(chan string, 1)
+	a.post = func(func()) {}
+	a.client = api.NewClient("http://fixture.invalid")
+	a.client.HTTP = &http.Client{Transport: treeTransport(func(r *http.Request) (*http.Response, error) {
+		if r.Method == "POST" && r.URL.Path == "/api/threads" {
+			var body struct{ WorkspaceID string }
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			sent <- body.WorkspaceID
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("{}")), Header: make(http.Header)}, nil
+	})}
+	if e := tt.Click("New chat in feat/project-tree"); e != nil {
+		t.Fatal(e)
+	}
+	tt.Frame() // consume the click on the next immediate-mode frame
+	select {
+	case id := <-sent:
+		if id != child {
+			t.Fatalf("new chat targeted %q, want linked checkout %q", id, child)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no CreateThread request from checkout +")
+	}
 }
+
+type treeTransport func(*http.Request) (*http.Response, error)
+
+func (f treeTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

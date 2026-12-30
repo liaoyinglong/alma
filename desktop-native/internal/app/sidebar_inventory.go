@@ -261,7 +261,7 @@ func (a *App) sbWorktreeView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 		active = *t.WorkspaceID == b.ID
 	}
 	ui.Row(c.Key(it.key)).Padding(0, 6, 0, sbNavSubInset).Height(26).AlignItems(ui.Center).Gap(3).Children(func() {
-		row := ui.ButtonBase(c.Key("checkout")).Grow(1).MinWidth(0).Height(24).Radius(radiusMd).Padding(0, 5).Gap(5).AlignItems(ui.Center).Label(label).Tooltip(b.Path)
+		row := ui.ButtonBase(c.Key("checkout")).Grow(1).MinWidth(0).Height(24).Radius(radiusMd).Padding(0, 5).Gap(5).Justify(ui.Start).AlignItems(ui.Center).Label(label).Tooltip(b.Path)
 		if active || row.Hovered() {
 			row.Background(sbHoverFill(p))
 		}
@@ -285,7 +285,7 @@ func (a *App) sbWorktreeView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 			d.closed[b.ID] = !d.closed[b.ID]
 			a.sb.proj.rev++
 		}
-		add := ui.ButtonBase(c.Key("checkout-new")).Size(20, 20).Radius(radiusMd).AlignItems(ui.Center).Justify(ui.Center).Label(i18n.T("sidebar.project.newCheckoutChat", "New chat in {{name}}", "name", b.Label)).Tooltip(b.Path)
+		add := ui.ButtonBase(c.Key("checkout-new")).Size(20, 20).Radius(radiusMd).AlignItems(ui.Center).Justify(ui.Center).Label(i18n.T("sidebar.contextMenu.newThreadInProject", "New chat in {{name}}", "name", b.Label)).Tooltip(b.Path)
 		if add.Hovered() {
 			add.Background(sbHoverFill(p))
 		}

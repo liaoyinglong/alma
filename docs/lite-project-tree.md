@@ -12,3 +12,12 @@ Open **Projects**. A local Herdr.app Space with a configured directory can appea
 **Verify locally:** launch Desktop Lite with a test data directory; open a local directory in Herdr (or add it manually); add a linked worktree to the same repo; return to Projects. Create a chat on the linked branch and check its project; archive it, restart and check that it stays archived. The automated native-renderer fixture uses synthetic workspace names and exercises both repository and branch collapse; discovery separately tests real disposable Git directories and both Herdr protocol contracts.
 
 Sources: [Herdr workspace API](https://github.com/herdrdev/herdr/blob/master/src/app/api/workspaces.rs), [legacy workspace schema](https://github.com/herdrdev/herdr/blob/master/src/api/schema/workspaces.rs), and this repository’s [Herdr Core protocol](../electron/herdr/core-client.ts) and [layout source](../electron/herdr/core-source.ts).
+
+Reproduce the fixtures from the repository root:
+
+```sh
+shots="$(mktemp -d)"
+(cd desktop-native && go test ./internal/projectinventory && ALMA_PROJECT_SHOTS="$shots" go test -count=1 ./internal/app -run 'Test(ProjectDiscovery|ProjectWorktreeNativeTree|SidebarGroupsWorktreeThreadsWithProject)')
+```
+
+The three PNGs are captured by Alma’s production native view using MyGo’s headless renderer. “Before” is the same fixture before discovery metadata is applied. The tests do not connect to your real Herdr, accounts or agent credentials.

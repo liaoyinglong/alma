@@ -1,6 +1,3 @@
-Warning: truncated output (original token count: 18805)
-Total output lines: 2306
-
 package app
 
 import (
@@ -1049,7 +1046,427 @@ func (a *App) sbNewThreadIn(wsID string) {
 		return
 	}
 	go func() {
-		body := map[string]any{"title": api.NewThr…3805 tokens truncated….Children(func() {
+		body := map[string]any{"title": api.NewThreadTitle}
+		if wsID != "" {
+			body["workspaceId"] = wsID
+		}
+		t, err := c.CreateThread(a.ctx, body)
+		a.update(func() {
+			if err != nil {
+				a.showError("Couldn't create chat: " + err.Error())
+				return
+			}
+			a.mergeThreadMeta(*t)
+			a.sbTouch()
+			ts := a.state(t.ID)
+			ts.data = &api.ThreadWithMessages{Thread: *t}
+			a.pushNav(t.ID)
+			a.sbLeaveFresh(a.current, t.ID)
+			a.sbMarkFresh(t.ID)
+			a.current = t.ID
+			ts.entryFence = nowMs()
+			// focusThread once the row is in: its highlight sweeps.
+			a.sbFocusThread(t.ID)
+		})
+	}()
+}
+
+// sbAddProject is handleAddProject: pick a folder, create the project
+// named after it.
+func (a *App) sbAddProject() {
+	c := a.client
+	if c == nil {
+		return
+	}
+	a.rcPickDir(func(path string) { // rc_browse.go: the chat's computer's folders
+		name := rcBase(path)
+		if name == "" || name == "." {
+			name = path
+		}
+		ws, err := c.CreateWorkspace(a.ctx, path, name)
+		if err != nil && !strings.Contains(err.Error(), "already exists") {
+			a.update(func() { a.showError(err.Error()) })
+			return
+		}
+		if err != nil {
+			ws = nil
+		}
+		a.update(func() { a.sbProjectAdded(path, ws) })
+	}, nil)
+}
+
+// sbProjectCard is the Project-mode card: the drag strip with its
+// divider, the pinned section, the Projects header, the grouped list and
+// the footer.
+func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
+	s := &a.sb
+	collapsed := !a.sidebarShown
+	a.sbProjBuild()
+	divider := p.Border.Alpha(0.25)
+	foot := p.Border.Alpha(0.2)
+	if p.Dark {
+		divider, foot = ui.RGBA(255, 255, 255, 0.06), ui.RGBA(255, 255, 255, 0.06)
+	}
+	if !w3On() { // Magpie's side-nav: no rule under the toolbar, as Simple and GTD
+		divider = ui.Transparent
+	}
+	card := ui.Column(c.Key("sbCard")).Absolute().Left(sidebarMargin).Top(sidebarMargin).Bottom(sidebarMargin).Width(s.width).
+		Background(p.Card).Border(1, p.CardEdge).Radius(n1WindowCardRadius()).
+		Clip()
+	sbCardShadow(card, p)
+	w3ProjCard(card) // w3_retro.go: the flush Explorer pane
+	sbFlat(card, p, a.sb.width)
+	if op < 1 {
+		card.Opacity(op)
+	}
+	dropOver := !collapsed && a.w8ProjFolderDrop(card) // w8_dnd.go: folders dropped add projects
+	card.Children(func() {
+		ui.Box(c).Height(sbProjStrip).Shrink(0).BorderWidth(0, 0, 1, 0).BorderColor(divider).DragWindow()
+		if !collapsed {
+			a.rcHostBar(c, p, 9.25) // whose chat: this computer or another (rc_host.go); m3: pt-[calc(1.25rem-7px)]
+			a.hdsToggle(c, p, 0)    // Alma/Herdr (hds_toggle.go)
+		}
+		if !collapsed {
+			// 3.25 on top: the first row sits as far under the tabs as
+			// Simple's first chat (13.4 from the tab box), not 19.9.
+			// 6.5 at the start, as GTD's list: its rows, and the folder and
+			// name in them, line up under the computer picker and the
+			// Alma/Herdr toggle as GTD's do (Discord: WuSix).
+			ui.Column(c).Grow(1).Padding(w3Num(3.25, 6.5), 8.125, 8.125, w3Num(6.5, 8.125)).Children(func() {
+				lead := 0
+				if a.selectMode {
+					a.sbProjSelectBand(c, p)
+				} else if a.sbProjHasTop() {
+					lead = 1
+				}
+				s.projLead = lead
+				g := &s.projGlide
+				g.wash = true              // .nav-hl under .nav-sub rows
+				g.begin(p, mgNavSubRadius) // the sliding selection (mg_glide.go)
+				s.glideIn = g
+				list := a.sbmoProjList(ui.List(c, &s.projList, lead+len(s.projItems), func(i int) {
+					if i < lead {
+						ui.Column(c.Key("sb-proj-top")).Shrink(0).Children(func() {
+							a.sb.pers.small = len(a.sbStatusRows()) > 0
+							if a.persCardShown() {
+								a.sbPersonalCard(c, p) // sidebar_personal.go
+							}
+							a.sb.pers.small = false
+							if a.client != nil {
+								a.sbBotsGroups(c, p) // bots_chat.go: scrolls with the list
+							}
+							a.sbStatusSection(c, p) // sb_status.go: Needs you, Running
+							a.hdsMergeSection(c, p)
+							a.sbPinnedSection(c, p)
+							if w3On() { // the Explorer tree's root; elsewhere Add Project ends the list
+								a.sbProjHeader(c, p)
+							}
+						})
+						return
+					}
+					if idx := i - lead; idx < len(s.projItems) {
+						a.sbProjItemView(c, p, &s.projItems[idx])
+					}
+				}).Grow(1).TrackScroll(&s.mo.projScroll).ScrollbarStart(). // sbBarAtLeft; pr-1 -mr-0.5: the scrollbar's gutter (1.625 at the end)
+					// pt-1 -mt-1 pb-1 -mb-1: the scroller reaches 3.25 above the
+					// rows (the header's mb takes it back) and pads its content
+					// by 3.25 at both ends.
+					Padding(3.25, 0, w3TreeListPad(3.25), sbProjBarRoom).Margin(0, w3Num(0, 1.625), 3.25, -sbProjBarRoom)) // sbBarGutter
+				s.glideIn = nil
+				g.end(list)
+				sbScrollFades(c, p, &s.mo.projScroll, sbProjFadeH, 0.8, sbProjFadeDur)
+				a.sbmoProjSticky(c, p) // the pinned project header
+				a.sbFlushFreshGone(c)
+				a.w3TreeStatus(c, p) // w3_tree.go: the Explorer status bar
+			})
+			// px-2.5 py-2.5 border-t, with the 1.625 more at the top: the ···
+			// button sits where Simple's and GTD's p-2 footers put it, so the
+			// open More menu stays still as its mode switch changes sidebars.
+			a.sbFooterPad(c, p, foot, 9.75, 8.125, 6.5, 6.5)
+		} else {
+			ui.Box(c).Grow(1)
+		}
+		a.sbResizeHandle(c, p)
+		a.w8ProjDropOverlay(c, p, dropOver)
+	})
+}
+
+// sbSectionTitle is Pinned / Projects: Magpie's .nav-gl (mgLabelText).
+func sbSectionTitle(c *ui.Context, p *theme.Palette, s string) ui.Element {
+	return mgLabelText(c, p, s).NoWrap()
+}
+
+func sbCountBadge(c *ui.Context, p *theme.Palette, s string, fg ui.Color) ui.Element {
+	// A count is bare --faint figures (Magpie has no count chips).
+	return ui.Box(c).Radius(4).Background(z6rChip(ui.Transparent)).Padding(1, 4.875).Children(func() {
+		ui.Text(c, s).FontSize(10).FontWeight(500).LineHeight(1.43).FontFeatures("tnum").TextColor(fg).NoWrap()
+	})
+}
+
+// sbPinnedSection is the PINNED header (n/3) over the three slots; the
+// content glides open and shut on its measured height.
+func (a *App) sbPinnedSection(c *ui.Context, p *theme.Palette) {
+	s := &a.sb
+	pinned := a.sbPinned()
+	n := 0
+	for _, t := range pinned {
+		if t != nil {
+			n++
+		}
+	}
+	if n == 0 && !w3On() { // Magpie lists no empty section: Pin is in a thread's menu
+		return
+	}
+	sec := ui.Column(c.Key("sbPinned")).Shrink(0)
+	if w3On() {
+		sec.Margin(0, 0, 6.5, 0).Padding(0, 0, 6.5, 0).BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(0.2))
+	} else {
+		sec.Margin(0, 0, 4, 0)
+	}
+	sec.Children(func() {
+		// .nav-gl: the words, a chevron that shows the pointer it folds.
+		hdr := ui.ButtonBase(c.Key("sbPinHdr")).Height(w3Num(22, 19.3)).PaddingX(w3Num(8, 6.5)).Gap(w3Num(4, 3.25)).AlignItems(ui.Center).Label(i18n.T("sidebar.pinned.title", "Pinned"))
+		hov := hdr.Hovered()
+		hdr.Children(func() {
+			rot := float32(90)
+			if s.pinnedClosed {
+				rot = 0
+			}
+			chev := func(size float32) ui.Element {
+				ch := ui.Icon(c.Key("sbPinChev"), sbIChevronRight).Size(size, size).TextColor(p.MutedForeground.Alpha(0.7)).Shrink(0)
+				return ch.Rotate(ch.AnimateWith(sbPinChevKey{}, rot, sbPinChevDur, twEaseOut))
+			}
+			if w3On() {
+				chev(11)
+			}
+			sbSectionTitle(c, p, i18n.T("sidebar.pinned.title", "Pinned"))
+			if !w3On() {
+				o := float32(0)
+				if hov || s.pinnedClosed {
+					o = 1
+				}
+				ch := chev(10)
+				ch.Opacity(fadeValue(ch, sbHoverKey{}, o, hoverDuration))
+			}
+			ui.Spacer(c)
+			if w3On() {
+				sbCountBadge(c, p, strconv.Itoa(n)+"/3", p.MutedForeground.Alpha(0.7))
+			}
+		})
+		if hdr.Clicked() {
+			s.pinnedClosed = !s.pinnedClosed
+		}
+		wrap := ui.Box(c.Key("sbPinWrap")).Clip().Shrink(0)
+		target := s.proj.pinH
+		if s.pinnedClosed {
+			target = 0
+		}
+		var h float32
+		if s.proj.pinH == 0 {
+			h = wrap.Jump(sbPinHKey{}, target)
+		} else {
+			h = wrap.AnimateWith(sbPinHKey{}, target, sbPinChevDur, twEaseOut)
+		}
+		if s.proj.pinH > 0 {
+			wrap.Height(h)
+		}
+		wrap.Children(func() {
+			inner := ui.Column(c.Key("sbPinInner")).Shrink(0).Padding(w3Num(1, 3.25), 0, 0, 0).Gap(w3Num(1, 3.25))
+			inner.Children(func() {
+				if n == 0 {
+					ui.MarkBlock(ui.Text(c, i18n.T("sidebar.pinned.empty", "Pin up to three threads from their menu.")).Padding(3.25, 6.5).
+						FontSize(10.5).LineHeight(1.375).TextColor(p.MutedForeground.Alpha(0.55)), false) // z6: a <p>, a capture candidate
+				}
+				for _, t := range pinned {
+					if t != nil {
+						a.sbPinnedRow(c, p, t)
+					}
+				}
+			})
+			if b := inner.LayoutBounds(); b.H > 0 {
+				s.proj.pinH = b.H
+			}
+		})
+	})
+}
+
+type (
+	sbPinChevKey struct{}
+	sbPinHKey    struct{}
+	sbChevKey    struct{}
+	sbHoverKey   struct{}
+)
+
+func (a *App) sbWsDisplayName(id *string) string {
+	if id != nil {
+		if ws := a.sbWorkspace(*id); ws != nil {
+			return sbWsName(ws)
+		}
+	}
+	return i18n.T("sidebar.project.uncategorized", "Uncategorized")
+}
+
+// sbPinnedRow is a pinned thread: the title over its project's name.
+func (a *App) sbPinnedRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
+	id := t.ID
+	active := a.current == id
+	if !w3On() {
+		a.sbPinnedNavRow(c, p, t)
+		return
+	}
+	sideActive := !active && a.ux34IsOpenSide(id)
+	row := ui.ButtonBase(c.Key("pin"+id)).MinHeight(44.8).Radius(8.125).Border(1, ui.Color{}).PaddingStart(11.6).PaddingEnd(11.6).AlignItems(ui.Center).Gap(6.5).Label(sbTitle(t))
+	a.w8ThreadDrag(row, id, sbTitle(t)) // w8_dnd.go: threadDragProps
+	hovered := row.Hovered()
+	switch {
+	case active:
+		row.Background(p.Muted.Alpha(0.6))
+	case sideActive:
+		sbSideOnLook(row, p)
+	case hovered:
+		row.Background(p.Muted.Alpha(0.5))
+	}
+	row.Transition(colorFade(rowDuration))
+	fg := p.SidebarForeground.Alpha(0.8)
+	if active || sideActive {
+		fg = p.Foreground
+	}
+	row.Children(func() {
+		ui.Column(c).Grow(1).Children(func() {
+			a.gwcRedact(ui.Text(c, sbTitle(t)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjHeaderFs).LineHeight(1.375).FontWeight(500).TextColor(fg), fg, gwcBar)
+			a.gwcRedact(ui.Text(c, a.sbWsDisplayName(t.WorkspaceID)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").Margin(1, 0, 0, 0).
+				FontSize(sbProjSubFs).LineHeight(1.429).FontWeight(500).TextColor(p.MutedForeground.Alpha(0.6)), p.MutedForeground.Alpha(0.6), gwcBar)
+		})
+		a.sbDraftPen(c, p, id, 12)
+		if a.sbBusy(id) {
+			p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs).Shrink(0)
+		} else if hovered {
+			a.sbArchiveButton(c, p, t) // ux38_archive.go
+		}
+	})
+	slid := a.ux21Shifted(c, row, nil, "pin:"+id) // ux21_shift.go
+	if row.Clicked() && !slid && !a.sbClickSelects(c, row, id, id) && !active {
+		a.ux21OpenRow(id)
+	}
+	if row.RightClicked() {
+		b := row.Bounds()
+		x, y, _ := row.PointerPosition()
+		a.sb.proj.pinMenu = &sbMenuState{threadID: id, x: b.X + x, y: b.Y + y}
+	}
+}
+
+// sbPinnedNavRow is a pinned thread as Magpie's side-nav row: the title,
+// its project's name quiet at the end; open, .nav-hl's ground.
+func (a *App) sbPinnedNavRow(c *ui.Context, p *theme.Palette, t *api.Thread) {
+	id := t.ID
+	active := a.current == id
+	sideActive := !active && a.ux34IsOpenSide(id)
+	row := ui.ButtonBase(c.Key("pin" + id)).Height(mgNavSubH).Radius(mgNavSubRadius).PaddingX(8).Gap(8).AlignItems(ui.Center).Label(sbTitle(t))
+	a.w8ThreadDrag(row, id, sbTitle(t)) // w8_dnd.go: threadDragProps
+	hovered := row.Hovered()
+	switch {
+	case active:
+		row.Background(mgNavHl(p))
+	case sideActive:
+		sbSideOnLook(row, p)
+	}
+	row.Transition(colorFade(rowDuration))
+	fg := mgCtlFg(p)
+	if active || sideActive || hovered && !a.sbLampOn(c) {
+		fg = p.Foreground
+	}
+	fg = fadeColor(row, fgKey{}, fg, hoverDuration)
+	unpinned := false
+	row.Children(func() {
+		var pin sbInk // sb_marks.go: a click unpins
+		pin, unpinned = sbMarkButton(c, "sb-unpin", sbIPin, 12, p.MutedForeground.Alpha(0.8), p.Foreground, i18n.T("sidebar.pinned.unpin", "Unpin from sidebar"))
+		tt := ui.Text(c, sbTitle(t)).Grow(1).Shrink(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjTitleFs).LineHeight(1.3).
+			FontWeight(sbRowWeight(active || sideActive)).TextColor(fg)
+		lit := a.sbLamp(c, p, row, tt, id, fg, active || sideActive) // sidebar_lamp.go: the pin and the pen take the light too
+		lit.lightAll(pin)
+		a.gwcRedact(tt, fg, gwcBar)
+		lit.lightAll(a.sbDraftPen(c, p, id, 12))
+		if a.sbBusy(id) {
+			p3ClockSpinner(c).FontSize(textXs).LineHeight(lhXs).Shrink(0)
+		} else if hovered && a.ux38CanArchive(t) {
+			a.sbArchiveButton(c, p, t) // ux38_archive.go
+		} else {
+			a.gwcRedact(ui.Text(c, a.sbWsDisplayName(t.WorkspaceID)).MaxLines(1).Ellipsis("…").Shrink(2).MinWidth(0).MaxWidth(90).
+				FontSize(mgTextLabel).LineHeight(1.43).TextColor(p.MutedForeground), p.MutedForeground, gwcBar)
+		}
+	})
+	if unpinned {
+		a.sbSetPin(id, 0)
+		return
+	}
+	slid := a.ux21Shifted(c, row, nil, "pin:"+id) // ux21_shift.go
+	if row.Clicked() && !slid && !a.sbClickSelects(c, row, id, id) && !active {
+		a.ux21OpenRow(id)
+	}
+	if row.RightClicked() {
+		b := row.Bounds()
+		x, y, _ := row.PointerPosition()
+		a.sb.proj.pinMenu = &sbMenuState{threadID: id, x: b.X + x, y: b.Y + y}
+	}
+}
+
+// sbPinMenu is a pinned row's menu: Unpin.
+func (a *App) sbPinMenu(c *ui.Context, p *theme.Palette) {
+	ps := &a.sb.proj
+	open := ps.pinMenu != nil
+	if open {
+		ps.pinMenuLast = *ps.pinMenu
+	}
+	if !ps.pinMenuPres.shown(open) {
+		return
+	}
+	ui.Overlay(c, func() {
+		panel := ctxMenuPanel(c, "sb-pin-menu", p, 156)
+		x, y, dx := mrCtxPosC(c, ps.pinMenuLast.x, ps.pinMenuLast.y, 156, panel.LayoutBounds().H) // mr_ctxmenu.go: Radix flip
+		panel.Absolute().Left(x).Top(y)
+		ps.pinMenuPres.radix(panel, open, dx, 0, .5, .5)
+		panel.Children(func() {
+			if sbMenuItem(c, p, "unpin", sbIPinFill, p.Primary, i18n.T("sidebar.pinned.unpin", "Unpin"), p.Foreground, nil).Margin(0).Clicked() && open {
+				a.sbSetPin(ps.pinMenuLast.threadID, 0)
+				ps.pinMenu = nil
+			}
+		})
+		if open && (panel.PressedOutside() || panel.OverlayShortcut(0, ui.KeyEscape)) {
+			ps.pinMenu = nil
+		}
+	})
+}
+
+// sbProjHeader is PROJECTS with the hover Add Project button, and the
+// project / thread counts: the retro Explorer tree's root only; the other
+// themes end the list with sbProjAddView instead.
+func (a *App) sbProjHeader(c *ui.Context, p *theme.Palette) {
+	s := &a.sb
+	hdr := ui.Row(c.Key("sbProjHdr")).Height(w3Num(24, 26)).Shrink(0).Margin(0, 0, w3Num(2, 3.25), 0).PaddingX(w3Num(8, 6.5)).AlignItems(ui.Center)
+	hov := hdr.Hovered()
+	hdr.Children(func() {
+		ui.Row(c).Gap(3.25).AlignItems(ui.Center).Children(func() {
+			// The column Pinned's chevron takes holds the Projects mode's
+			// icon, so the header doesn't start with a gap. The folder
+			// fills 19 of lucide's 24 units: at 9.5 it stands as tall as
+			// the 10.5px caps (7.5); at 11 it overhung them above and
+			// below and read as sitting off the text's line. The slot
+			// stays 11 wide so PROJECTS starts where PINNED does.
+			ui.Box(c).Size(11, 11).Shrink(0).Justify(ui.Center).AlignItems(ui.Center).Hidden(!w3On()).Children(func() { // .nav-gl is the words alone
+				ui.Icon(c.Key("sbProjIcon"), luFolderKanban).Size(9.5, 9.5).TextColor(p.MutedForeground.Alpha(0.7)).Shrink(0)
+			})
+			sbSectionTitle(c, p, i18n.T("settings.appearance.sidebarProject", "Projects"))
+			label := i18n.T("workspace.selectDirectory", "Add project")
+			b := ui.ButtonBase(c.Key("sbAddProj")).Size(18, 18).Radius(radiusMd).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label)
+			if b.Hovered() {
+				b.Background(p.Foreground.Alpha(0.06))
+			}
+			o := float32(0)
+			if hov {
+				o = 1
+			}
+			b.Opacity(fadeValue(b, sbHoverKey{}, o, 200*time.Millisecond))
+			b.Children(func() {
 				ui.Icon(c, sbIFolderPlus).Size(11, 11).TextColor(p.Foreground)
 			})
 			if b.Clicked() {
@@ -1232,7 +1649,7 @@ func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 		}
 		leftPad := w3Num(sbNavSubInset, 26)
 		if it.branch.ID != "" {
-			leftPad += 16
+			leftPad += 22
 		}
 		box := ui.Box(c.Key(it.key)).Padding(0, 0, pitch-h, leftPad)
 		a.sbProjMotion(c, box, it, g.id)
