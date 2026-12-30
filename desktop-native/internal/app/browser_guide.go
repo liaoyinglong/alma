@@ -240,6 +240,9 @@ func (a *App) bgdBrowserNow(state string) (b bgdBrowser, ok bool) {
 
 // browserGuide draws the card for the chat, if its last turn needs it.
 func (a *App) browserGuide(c *ui.Context, p *theme.Palette, ts *threadState, msgs []api.Message, generating bool, pad ...float32) {
+	if !liteSectionAvailable("chromeRelay") {
+		return
+	}
 	s := &a.bgd
 	if s.turns == nil {
 		s.turns = map[string]bgdTurn{}

@@ -8,6 +8,7 @@ import (
 )
 
 func TestBuiltinCatalog(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0")
 	names := BuiltinNames()
 	if len(names) < 40 || names[0] != "Bash" {
 		t.Fatalf("order = %v", names)

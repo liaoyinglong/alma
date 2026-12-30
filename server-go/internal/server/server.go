@@ -2380,7 +2380,7 @@ func New(cfg Config) *Server {
 			Logf:    log.Printf,
 		})
 	}
-	if r.Enabled(chromerelay.Group) {
+	if !liteprofile.Enabled() && r.Enabled(chromerelay.Group) {
 		s.Chrome = chromerelay.New(chromerelay.Config{
 			Settings:        s.Settings,
 			PushState:       s.chromePushState,                                                                                                                                                    // G23: not to an idle Node
@@ -2403,7 +2403,7 @@ func New(cfg Config) *Server {
 		browserrelay.Register(r, s.Chrome.Config)
 		s.startChromeLive() // G198
 		go s.refreshChromeExtension()
-	} else {
+	} else if !liteprofile.Enabled() {
 		browserrelay.Register(r, nil)
 	}
 	testworkspaceroute.Register(r)
@@ -3293,7 +3293,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	// Do not wake the Node fallback, start a socket, or serve a cached
 	// full-profile response for an unavailable local product.
-	if liteprofile.CollaborationPath(r.URL.Path) || liteprofile.VoicePath(r.URL.Path) || liteprofile.ChannelPath(r.URL.Path) || liteprofile.PersonalPath(r.URL.Path) || liteprofile.HerdrPath(r.URL.Path) || liteprofile.MemoryActivityPath(r.URL.Path) || liteprofile.ComputerUsePath(r.URL.Path) || (liteprofile.Enabled() && (r.URL.Path == pluginchannels.Path || r.URL.Path == personal.NodeBridgePath)) {
+	if liteprofile.CollaborationPath(r.URL.Path) || liteprofile.VoicePath(r.URL.Path) || liteprofile.ChannelPath(r.URL.Path) || liteprofile.PersonalPath(r.URL.Path) || liteprofile.HerdrPath(r.URL.Path) || liteprofile.MemoryActivityPath(r.URL.Path) || liteprofile.ComputerUsePath(r.URL.Path) || liteprofile.BrowserPath(r.URL.Path) || (liteprofile.Enabled() && (r.URL.Path == pluginchannels.Path || r.URL.Path == personal.NodeBridgePath)) {
 		http.NotFound(w, r)
 		return
 	}

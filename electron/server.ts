@@ -236,7 +236,7 @@ import {
     TEMPORARY_MEMORY_CLEANUP_PROMPT,
     type ParsedMemory,
 } from './memory-service';
-import { liteEnabled, liteBundledSkillAllowed, liteCollaborationPath, liteProductGate, liteHerdrPath, liteMemoryActivityPath } from './lite-profile';
+import { liteEnabled, liteBundledSkillAllowed, liteCollaborationPath, liteProductGate, liteBrowserPath, liteHerdrPath, liteMemoryActivityPath } from './lite-profile';
 import { LAYER3_MERGE_SYSTEM_PROMPT, memorySleepService } from './memory-sleep-service';
 import { localEmbeddingService } from './local-embedding-service';
 import type { MemoryMetadata, MemoryDurability, MCPServerConfigData } from './database-schema';
@@ -245,7 +245,7 @@ import { getShellInfo, configureWindowsShellPreference, configureTerminalShell, 
 import { terminalEnv } from './terminalEnv';
 import { GoTerminalBridge, registerGoTerminalBridge } from './goTerminalBridge';
 import { coalesceLatest } from './tools/coalesceStream';
-import { builtInEditTools, builtInTools, type BuiltInToolSet } from './tools/builtInTools';
+import { builtInEditTools, builtInTools, historicalBrowserImageTools, type BuiltInToolSet } from './tools/builtInTools';
 import { screenshotTool } from './tools/screenshot';
 import { usesNativeIabBrowser } from './tools/nativeIabBrowser'; // go-bridge(turns): native_browser.go
 import { getSearchEngineFromSettings } from './tools/webSearch'; // go-bridge(turns): TurnNativeWeb.Engine
@@ -5883,8 +5883,7 @@ export class APIServer {
 
     private static readonly HISTORY_FALLBACK_BUILTIN_TOOLS: Record<string, any> = {
         Read: builtInTools.Read,
-        BrowserScreenshot: builtInTools.BrowserScreenshot,
-        ChromeRelayScreenshot: builtInTools.ChromeRelayScreenshot,
+        ...historicalBrowserImageTools,
         Screenshot: screenshotTool,
     };
 
@@ -24529,7 +24528,7 @@ Write it in the same language as the user's message (or the agent's reply if the
                 ws.close(4403, 'device_revoked');
                 return;
             }
-            if (liteCollaborationPath(path) || liteHerdrPath(path) || liteMemoryActivityPath(path)) {
+            if (liteBrowserPath(path) || liteCollaborationPath(path) || liteHerdrPath(path) || liteMemoryActivityPath(path)) {
                 ws.close(1008, 'Feature unavailable');
                 return;
             }
