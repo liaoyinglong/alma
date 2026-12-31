@@ -143,6 +143,12 @@ func (a *App) persPastFetch(mounted bool) {
 // The card follows at once; the server's personal_state_changed refreshes
 // the rest.
 func (a *App) persMakeMain(id string) {
+	if a.liteUnifiedChats() {
+		if id != "" {
+			a.liteMainSet(id)
+		}
+		return
+	}
 	client := a.client
 	if client == nil || id == "" || a.sb.pers.busy {
 		return
@@ -161,6 +167,11 @@ func (a *App) persMakeMain(id string) {
 // (Discord: ACAne0320): a server with the personal agent, and a chat that
 // is not hers already, a routine's or archived.
 func (a *App) persMakeMainOffer(t *api.Thread) bool {
+	if a.liteUnifiedChats() {
+		m := &a.sb.pers.lite
+		return a.client != nil && m.ready && !m.saving && !m.reading && t != nil && t.ID != "" && t.ID != m.id &&
+			!a.selectMode && !t.IsIncognito && !sbIsRun(t) && !ux38Archived(t)
+	}
 	if !liteSectionAvailable("personal") {
 		return false
 	}

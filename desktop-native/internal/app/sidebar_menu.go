@@ -41,6 +41,11 @@ func (a *App) sbOpenMenu(id string, x, y float32) {
 		// (Discord: Festria).
 		a.renaming = ""
 	}
+	// The bound Lite card can appear before its thread reaches the list.
+	if a.liteManageable(id) && a.threadByID(id) == nil {
+		a.openLiteManage(id)
+		return
+	}
 	a.sb.menu = &sbMenuState{threadID: id, x: x, y: y}
 	a.sb.subOpen = ""
 	a.armedDelete = ""
@@ -144,7 +149,7 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 	if gtd {
 		w = 182
 	}
-	if t.ID == a.sb.pers.id && !a.selectMode {
+	if (t.ID == a.sb.pers.id || a.liteManageable(t.ID)) && !a.selectMode {
 		w = 196 // Alma's card: New conversation, Past conversations (d6_persona.go)
 	}
 	var newInLbl string
@@ -225,6 +230,10 @@ func (a *App) sbThreadMenu(c *ui.Context, p *theme.Palette) bool {
 			if a.selectMode && a.selected[t.ID] {
 				a.mvBatchItems(c, p, item, sub, close) // sidebar_move.go
 				return
+			}
+			if a.liteManageable(t.ID) && item("lite-manage", luSlidersHorizontal, p.Foreground, liteManageTitle(), p.Foreground) {
+				close()
+				a.openLiteManage(t.ID)
 			}
 			a.persMenuItems(c, p, t, item, sub, close) // d6_persona.go
 			if gtd && !a.selectMode {

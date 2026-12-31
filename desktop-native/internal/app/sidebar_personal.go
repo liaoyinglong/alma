@@ -23,6 +23,7 @@ import (
 // as iOS's personalEntry is: in the Simple, Projects and GTD lists, out
 // of the rows under it.
 type sbPersonal struct {
+	lite  liteMainChat
 	id    string // the main thread; "" when there is none
 	asked bool
 	stale bool // personal_state_changed: read it again
@@ -57,6 +58,9 @@ type sbPersonal struct {
 // no card: her main conversation is a row like any other (Discord:
 // flydreamu2).
 func (a *App) persCardShown() bool {
+	if a.liteUnifiedChats() {
+		return a.sb.pers.lite.ready
+	}
 	s := &a.sb.pers
 	return !a.persCardOff() && (s.ti >= 0 || s.none && s.id == "")
 }
@@ -64,6 +68,9 @@ func (a *App) persCardShown() bool {
 // persCardOff is Settings → Chat's sidebar card switch turned off: no card
 // for Alma.
 func (a *App) persCardOff() bool {
+	if a.liteUnifiedChats() {
+		return !a.sb.pers.lite.ready
+	}
 	return !sidebarAlmaCardOn(a.settingAt("chat.sidebarAlmaCard"), a.settingAt("chat.companionEnabled"))
 }
 
@@ -102,9 +109,19 @@ func (a *App) persTitle(id, title string) string {
 	return title
 }
 
-// persThread reports whether id is the personal agent's main thread.
+func (a *App) sidebarMainID() string {
+	if a.liteUnifiedChats() {
+		return a.sb.pers.lite.id
+	}
+	if liteSectionAvailable("personal") {
+		return a.sb.pers.id
+	}
+	return ""
+}
+
+// persThread reports whether id is the main conversation.
 func (a *App) persThread(id string) bool {
-	return liteSectionAvailable("personal") && id != "" && id == a.sb.pers.id
+	return id != "" && id == a.sidebarMainID()
 }
 
 // sbPersonalFetch reads the main thread once connected, and again after
@@ -115,6 +132,10 @@ func (a *App) persThread(id string) bool {
 // the conversation is Alma's card from the first frame rather than a row
 // under its title that turns into the card seconds later.
 func (a *App) sbPersonalFetch() {
+	if a.liteUnifiedChats() {
+		a.liteMainFetch()
+		return
+	}
 	if !liteSectionAvailable("personal") {
 		return
 	}
@@ -235,10 +256,11 @@ func persMainCachePut(base, id string) {
 // row's end.
 func (a *App) sbPersonalCard(c *ui.Context, p *theme.Palette) {
 	ti := a.sb.pers.ti
-	id := a.sb.pers.id
+	id := a.sidebarMainID()
+	lite := a.liteUnifiedChats()
 	// With no main conversation she is still here, and a click starts one.
-	empty := id == "" && a.sb.pers.none
-	if !empty && (ti < 0 || ti >= len(a.threads) || a.threads[ti].ID != id) {
+	empty := id == "" && (lite || a.sb.pers.none)
+	if !lite && !empty && (ti < 0 || ti >= len(a.threads) || a.threads[ti].ID != id) {
 		return
 	}
 	active := !empty && a.current == id
@@ -291,7 +313,11 @@ func (a *App) sbPersonalCard(c *ui.Context, p *theme.Palette) {
 	})
 	if empty {
 		if card.Clicked() {
-			a.persNewMain(false) // d6_persona.go
+			if lite {
+				a.liteMainSet("")
+			} else {
+				a.persNewMain(false) // d6_persona.go
+			}
 		}
 		return
 	}

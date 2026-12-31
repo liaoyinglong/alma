@@ -240,6 +240,10 @@ import {
 } from './memory-service';
 import { blankChatIds } from './blank-chat';
 import { liteEnabled, liteBundledSkillAllowed, liteCollaborationPath, liteProductGate, liteBrowserPath, liteHerdrPath, liteMemoryActivityPath } from './lite-profile';
+import { registerLiteMainChat, isLiteMainChat } from './lite-main-chat';
+import { planRollover, rolloverDue } from './lite-rollover';
+import { liteSettings, registerLiteManagement } from './lite-manage';
+import { memoryPrompt, organizeMemory } from './lite-chat-memory';
 import { LAYER3_MERGE_SYSTEM_PROMPT, memorySleepService } from './memory-sleep-service';
 import { localEmbeddingService } from './local-embedding-service';
 import type { MemoryMetadata, MemoryDurability, MCPServerConfigData } from './database-schema';
@@ -6243,6 +6247,16 @@ export class APIServer {
         this.app.get('/api/threads/:id/scheduled-send', this.getScheduledSendApi.bind(this));
         this.app.put('/api/threads/:id/scheduled-send', this.setScheduledSendApi.bind(this));
         this.app.delete('/api/threads/:id/scheduled-send', this.clearScheduledSendApi.bind(this));
+        registerLiteMainChat(this.app);
+        registerLiteManagement(this.app, {
+            lock: id => this.acquireThreadCompaction(id),
+            busy: id => this.isGenerationActuallyLive(id) || !!databaseService.getThreadById(id)?.isGenerating,
+            estimate: messages => estimateTotalContextTokens('', messages),
+            persist: async (id, result, rows) => {
+                await this.persistCompactionResult(id, result, rows);
+                this.compactionThrashState.delete(id);
+            },
+        });
         this.app.post('/api/threads', this.createThread.bind(this));
         this.app.post('/api/tool-group-summary', this.handleToolGroupSummary.bind(this));
         this.app.post('/api/tool-group-summary/batch', this.handleToolGroupSummaryBatch.bind(this));
@@ -28405,6 +28419,7 @@ ${memoryList}`;
                 }
             };
             if (personalContext && companionOff()) personalContext = withoutPersonalVoice(personalContext);
+            if (!isIsolatedThread && !opts?.source && isLiteMainChat(threadId)) personalContext = memoryPrompt(threadId);
             if (personalContext)
                 opts = { ...opts, ephemeralContext: opts?.ephemeralContext ? `${personalContext}\n\n${opts.ephemeralContext}` : personalContext };
         } catch (err) {
@@ -28522,9 +28537,53 @@ ${memoryList}`;
         // uncompacted DB rows and fire a duplicate full-context request (Discord: iamguantik).
         await this.waitForThreadCompaction(threadId);
 
-        // Step 2: Read messages from database for generation
-        // Use getThreadWithMessages to get only messages in the active path (handles branching correctly)
-        const threadWithMessages = databaseService.getThreadWithMessages(threadId);
+        // Read the active branch only once on the normal path. A possible
+        // rollover rechecks it under the same lock as a manual compact.
+        let threadWithMessages = databaseService.getThreadWithMessages(threadId);
+        if (savedUserMessageId && !opts?.source && !opts?.retryOfMessageId && !opts?.replaceMessageId && liteEnabled()) {
+            try {
+                const settings = isLiteMainChat(threadId) ? liteSettings(threadId) : null;
+                const history = threadWithMessages?.messages ?? [];
+                if (settings?.dreaming) {
+                    const newest = history.at(-1);
+                    if (newest?.id === savedUserMessageId)
+                        setImmediate(() => {
+                            try {
+                                if (isLiteMainChat(threadId) && liteSettings(threadId).dreaming) organizeMemory(threadId, [newest]);
+                            } catch (error) {
+                                console.warn('[Lite] Memory organization failed', error);
+                            }
+                        });
+                }
+                if (
+                    settings &&
+                    rolloverDue(history, savedUserMessageId, Date.now(), settings) &&
+                    resolveAutoCompactSettings(JSON.parse(databaseService.getSettings()?.settingsData || '{}')).enabled
+                ) {
+                    const lock = await this.acquireThreadCompaction(threadId);
+                    try {
+                        const rows = databaseService.getActivePathMessages(threadId);
+                        const handoff = planRollover(
+                            threadId,
+                            rows,
+                            savedUserMessageId,
+                            Date.now(),
+                            messages => estimateTotalContextTokens('', messages),
+                            settings
+                        );
+                        if (handoff) {
+                            await this.persistCompactionResult(threadId, handoff, rows);
+                            this.compactionThrashState.delete(threadId);
+                        }
+                    } finally {
+                        lock.release();
+                        threadWithMessages = databaseService.getThreadWithMessages(threadId);
+                    }
+                }
+            } catch (error) {
+                console.warn('[Lite] Could not rotate main chat context', error);
+            }
+        }
         if (savedUserMessageId && threadWithMessages) {
             // A message sent in an archived chat brings it back (by hand or
             // auto-archived alike), and one marked Done is open again:

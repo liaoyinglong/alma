@@ -1,4 +1,21 @@
 {
+    "liteManage": {
+        "title": "Quản lý trò chuyện chính",
+        "invalid": "Nhập số nguyên dương.",
+        "conflict": "Cuộc trò chuyện chính đã thay đổi. Hãy sao chép các chỉnh sửa trước khi làm mới.",
+        "local": "Bộ nhớ được sắp xếp cục bộ. Các ghi chú đã lưu có thể được gửi đến mô hình trong cuộc trò chuyện chính sau này.",
+        "preview": "Xem trước bản bàn giao",
+        "history": "Lịch sử chuyển phiên",
+        "memory": "Bộ nhớ",
+        "settings": "Cài đặt",
+        "status": "Phiên {{session}} · Đã nén {{count}} lần",
+        "confirm": "Bắt đầu phiên tiếp theo",
+        "dream": "Sắp xếp ngay",
+        "auto": "Tự động chuyển phiên",
+        "count": "Số lần nén trước khi chuyển phiên",
+        "idle": "Số giờ không hoạt động trước khi chuyển phiên",
+        "dreaming": "Tự động sắp xếp bộ nhớ"
+    },
     "tray": {
         "showApp": "Hiện Alma",
         "quickChat": "Trò chuyện nhanh",

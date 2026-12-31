@@ -1,4 +1,21 @@
 {
+    "liteManage": {
+        "title": "管理主對話",
+        "invalid": "請輸入正整數。",
+        "conflict": "主對話已更新。請先複製尚未儲存的變更，再重新整理。",
+        "local": "記憶在本機整理。後續主對話可能將儲存的記憶傳送給模型。",
+        "preview": "預覽交接摘要",
+        "history": "輪替紀錄",
+        "memory": "記憶",
+        "settings": "設定",
+        "status": "第 {{session}} 輪對話 · 已壓縮 {{count}} 次",
+        "confirm": "確認輪替",
+        "dream": "立即整理",
+        "auto": "自動輪替對話",
+        "count": "輪替前的壓縮次數",
+        "idle": "輪替前的閒置時數",
+        "dreaming": "自動整理記憶"
+    },
     "tray": {
         "showApp": "顯示 Alma",
         "quickChat": "快速對話",

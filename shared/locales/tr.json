@@ -1,4 +1,21 @@
 {
+  "liteManage": {
+    "title": "Ana sohbeti yönet",
+    "invalid": "Pozitif tam sayılar girin.",
+    "conflict": "Ana sohbet değişti. Yenilemeden önce değişikliklerinizi kopyalayın.",
+    "local": "Bellek yerel olarak düzenlenir. Kaydedilen notlar sonraki ana sohbetlerde modele gönderilebilir.",
+    "preview": "Devir özetini incele",
+    "history": "Oturum geçmişi",
+    "memory": "Bellek",
+    "settings": "Ayarlar",
+    "status": "Oturum {{session}} · Sıkıştırma sayısı {{count}}",
+    "confirm": "Sonraki oturumu başlat",
+    "dream": "Şimdi düzenle",
+    "auto": "Oturumu otomatik değiştir",
+    "count": "Geçiş öncesi sıkıştırma sayısı",
+    "idle": "Geçiş öncesi bekleme süresi (saat)",
+    "dreaming": "Belleği otomatik düzenle"
+  },
   "tray": {
     "showApp": "Alma'ı göster",
     "quickChat": "Hızlı sohbet",

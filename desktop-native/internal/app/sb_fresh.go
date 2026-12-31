@@ -103,7 +103,7 @@ func (a *App) sbFlushFreshGone(c *ui.Context) {
 // A safe local candidate must still be an ordinary New Chat. Drafts are
 // device-local, so an unknown historical blank is never selected on New.
 func (a *App) sbBlankLocal(t *api.Thread) bool {
-	if t == nil || t.Title != api.NewThreadTitle || t.IsGenerating || t.IsFavorited ||
+	if t == nil || t.ID == a.sb.pers.lite.id || t.Title != api.NewThreadTitle || t.IsGenerating || t.IsFavorited ||
 		t.IsFavoritePinned || t.FavoritePinnedOrder != nil || t.SidebarPinSlot != nil ||
 		t.IsIncognito || t.EnableArtifacts || t.ParentThreadID != nil || t.PromptAppID != nil ||
 		t.ArtifactWorkspaceID != nil || a.unread[t.ID] || a.generating[t.ID] ||

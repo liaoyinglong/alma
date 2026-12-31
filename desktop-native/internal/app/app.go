@@ -1271,6 +1271,10 @@ func (a *App) removeThread(id string) {
 	if a.current == id {
 		a.current = ""
 	}
+	if id != "" && a.sb.pers.lite.id == id {
+		a.sb.pers.lite.id, a.sb.pers.stale = "", true
+		a.sbTouch()
+	}
 	if id != "" && a.sb.pers.id == id {
 		// Her main conversation went: her card stays, as the way to start
 		// another (sidebar_personal.go), and the server is asked again

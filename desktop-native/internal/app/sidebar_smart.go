@@ -221,7 +221,7 @@ func (a *App) sbSmartMaybeAutoClassify() {
 		if hiddenFromThreadList(*t) || a.sb.mo.smoked[t.ID] || ux28Snoozed(t, now) || arc && ux38Archived(t) || bgRunTucked(t) {
 			continue
 		}
-		if t.ID == a.sb.pers.id && t.ID != "" && !a.persCardOff() {
+		if a.persThread(t.ID) && !a.persCardOff() {
 			continue
 		}
 		if a.sbBotCardThread(t.ID) {

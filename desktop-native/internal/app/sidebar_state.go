@@ -16,6 +16,7 @@ import (
 // sbState is the sidebar's own state: the persisted width, the caches the
 // three modes build their rows from, the menus and confirms.
 type sbState struct {
+	litePanel *liteManagePanel
 	discovery projectDiscovery
 	shift  ux21Shift                // ux21_shift.go: clicks on rows that just slid in
 	pers   sbPersonal               // sidebar_personal.go: Alma's own conversation, pinned on top
@@ -332,12 +333,13 @@ func (a *App) sbVisible() []int {
 	a.ux28Scan(now)
 	arc, scope := a.ux38Hides(), k.sc
 	a.sb.pers.ti = -1
+	mainID := a.sidebarMainID()
 	for i := range a.threads {
 		t := &a.threads[i]
 		if hiddenFromThreadList(*t) || a.sb.mo.smoked[t.ID] || ux28Snoozed(t, now) || arc && ux38Archived(t) || bgRunTucked(t) || a.ux39Out(t, scope) {
 			continue
 		}
-		if t.ID == a.sb.pers.id && t.ID != "" && !k.po {
+		if t.ID == mainID && t.ID != "" && !k.po {
 			a.sb.pers.ti = i // the card on top shows it (sidebar_personal.go)
 			continue
 		}

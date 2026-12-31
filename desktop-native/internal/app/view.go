@@ -192,6 +192,7 @@ func (a *App) View(c *ui.Context) {
 	a.commandPalette(c, p)
 	a.projectPickerDialog(c, p)
 	a.archivedProjectsDialog(c, p)
+	a.liteManageDialog(c, p)
 	a.hdncPicker(c, p)    // ⌘N on the herdr side (hdnc_picker.go)
 	a.projectSearch(c, p) // ux18_search.go
 	a.themePicker(c, p)   // ux19_theme.go

@@ -255,6 +255,9 @@ func (a *App) handleEvent(ev api.Event) {
 			return
 		}
 		a.mergeThreadMeta(t)
+		if t.ID == a.sb.pers.lite.id && ux38Archived(&t) {
+			a.sb.pers.stale = true // archived chats lose their Lite binding
+		}
 		if a.client != nil && t.ID == a.artOwner() && !artIsHd(t.ID) {
 			if wsID := artTargetWorkspace(&t); wsID != "" {
 				s := a.artS()

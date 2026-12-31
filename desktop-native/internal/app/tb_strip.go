@@ -85,6 +85,12 @@ func (a *App) tbStrip(c *ui.Context, p *theme.Palette, navShown bool) {
 	row.Children(func() {
 		sliver := laid && rowW < cvCrumbTitle+8+tbToolW // beside a panel dragged this wide: the title alone
 		a.cvCrumb(c, p, t, !laid || rowW >= cvCrumbTitle+8+tbToolW+48, sliver)
+		if rowW >= cvCrumbTitle+2*(8+tbToolW) && a.liteManageable(a.current) {
+			if pjIconBtn(c.Key("lite-manage"), p, luSlidersHorizontal, tbToolIcon, liteManageTitle(), false).Size(tbToolW, tbToolW).Clicked() {
+				a.openLiteManage(a.current)
+			}
+			rowW -= 8 + tbToolW
+		}
 		ui.Box(c).Grow(1).MinWidth(0)
 		// Alma's own conversation has Chat | Today in the middle
 		// (cvTitleCenter): its meta and tools stay right of it, the meta

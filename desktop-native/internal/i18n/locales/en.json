@@ -1,4 +1,21 @@
 {
+    "liteManage": {
+        "title": "Manage main chat",
+        "invalid": "Enter positive whole numbers.",
+        "conflict": "The main chat changed. Copy any edits before refreshing.",
+        "local": "Memory is organized locally. Saved notes can be sent to the model in future main chat messages.",
+        "preview": "Preview handoff",
+        "history": "Session history",
+        "memory": "Memory",
+        "settings": "Settings",
+        "status": "Session {{session}} · Compactions {{count}}",
+        "confirm": "Start next session",
+        "dream": "Organize now",
+        "auto": "Automatic session rotation",
+        "count": "Compactions before rotation",
+        "idle": "Idle hours before rotation",
+        "dreaming": "Organize memory automatically"
+    },
     "tray": {
         "showApp": "Show Alma",
         "quickChat": "Quick Chat",

@@ -1,4 +1,21 @@
 {
+    "liteManage": {
+        "title": "메인 채팅 관리",
+        "invalid": "양의 정수를 입력해 주세요.",
+        "conflict": "메인 채팅이 변경됐어요. 수정한 내용을 복사한 다음 새로 고침해 주세요.",
+        "local": "기억은 로컬에서 정리됩니다. 이후 기본 채팅에서 저장된 기억이 모델에 전송될 수 있습니다.",
+        "preview": "다음 세션으로 넘길 내용 미리보기",
+        "history": "세션 전환 기록",
+        "memory": "메모리",
+        "settings": "설정",
+        "status": "세션 {{session}} · 컴팩션 {{count}}회",
+        "confirm": "다음 세션 시작",
+        "dream": "지금 정리",
+        "auto": "자동 세션 전환",
+        "count": "전환 전 컴팩션 횟수",
+        "idle": "전환 전 유휴 시간(시간)",
+        "dreaming": "메모리 자동 정리"
+    },
     "tray": {
         "showApp": "Alma 표시",
         "quickChat": "퀵챗",
