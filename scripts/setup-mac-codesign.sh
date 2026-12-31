@@ -51,14 +51,18 @@ openssl req -x509 -newkey rsa:2048 -nodes \
   -keyout "$KEY_PEM" \
   -out "$CERT_PEM" \
   -days 3650 \
-  -config "$CERT_CFG" >/dev/null 2>&1
+  -config "$CERT_CFG"
 
+# Use SHA-1/3DES PBE so macOS `security import` accepts PKCS#12 exported by OpenSSL 3+/4+
 openssl pkcs12 -export \
+  -keypbe PBE-SHA1-3DES \
+  -certpbe PBE-SHA1-3DES \
+  -macalg sha1 \
   -inkey "$KEY_PEM" \
   -in "$CERT_PEM" \
   -out "$CERT_P12" \
   -name "$IDENTITY" \
-  -passout "pass:${P12_PASS}" >/dev/null 2>&1
+  -passout "pass:${P12_PASS}"
 
 echo "[setup-mac-codesign] Importing into ${KEYCHAIN}..."
 security import "$CERT_P12" -k "$KEYCHAIN" -P "$P12_PASS" -T /usr/bin/codesign
