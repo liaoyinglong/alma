@@ -32,12 +32,17 @@ async function run(){
  await chat.tell({kind:'testClick',target:'modelDone'});
  const initial=chat.threads.length;
  await chat.tell({kind:'testClick',target:'newChat'});
- await until(()=>chat.active!==m.chat&&chat.threads.length===initial+1&&chat.testState?.active===chat.active,'new actual project thread');
+ try { await until(()=>chat.active!==m.chat&&chat.threads.length===initial+1&&chat.testState?.active===chat.active,'new actual project thread'); }
+ catch(e){console.error('New thread diagnostics',JSON.stringify({active:chat.active,threads:chat.threads.map(t=>({id:t.id,title:t.title,workspaceId:t.workspaceId})),state:chat.testState,last:chat.lastCommand}));throw e;}
+ await promisify(execFile)('import',['-window','root',path.join(process.env.ALMA_VSCODE_SHOTS,'vscode-real-alma-new.png')]);
  const response=await fetch('http://127.0.0.1:'+m.port+'/api/threads/'+encodeURIComponent(chat.active));
  assert(response.ok);
  assert.equal((await response.json()).workspaceId,m.project);
- await chat.open(m.chat);
- await until(()=>chat.testState?.text.includes('Both clients read the same history'),'original thread restored');
+ await chat.tell({kind:'testClick',target:'history'});
+ await until(()=>chat.testState?.historyOpen,'reopen actual workspace history');
+ await chat.tell({kind:'testClick',target:'historyThread',value:m.chat});
+ await until(()=>chat.testState?.active===m.chat&&chat.testState?.text.includes('Both clients read the same history'),'original thread restored through history picker');
+ await promisify(execFile)('import',['-window','root',path.join(process.env.ALMA_VSCODE_SHOTS,'vscode-real-alma-restored.png')]);
  console.log('Actual Alma Go/SQLite + actual VS Code: scoped history, model catalog, new thread and original persisted conversation PASS');
 }
 module.exports={run};

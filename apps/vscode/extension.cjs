@@ -167,6 +167,22 @@ class Chat {
         };
     }
     async refresh() {
+        // A server thread_created/update event can race the initiating REST
+        // mutation. Await the newest index, not an obsolete request that
+        // deliberately discarded its results. Auto-open happens afterwards
+        // so a migration event during open cannot wait on itself.
+        let task = this.refreshIndex();
+        this.latestRefresh = task;
+        for (;;) {
+            try { await task; } catch (e) { if (task === this.latestRefresh) throw e; }
+            if (task === this.latestRefresh) break;
+            task = this.latestRefresh;
+        }
+        if (this.ready && this.view?.visible && !this.active && this.threads.length && !this.opening) {
+            await this.open(this.threads[0].id);
+        }
+    }
+    async refreshIndex() {
         const seq = ++this.refreshSeq;
         const folder = await this.currentFolder();
         const root = folder ? await canonical(folder.uri.fsPath) : '';
@@ -193,9 +209,6 @@ class Chat {
             await this.onActive?.();
         }
         this.sendCatalog();
-        if (this.ready && this.view?.visible && !this.active && this.threads.length && !this.opening) {
-            await this.open(this.threads[0].id);
-        }
     }
     sendCatalog() {
         this.tell({

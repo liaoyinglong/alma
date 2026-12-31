@@ -158,7 +158,7 @@ function ChatHeader(props: { state: ViewState; actions: Actions }) {
                         <For each={items()} fallback={<div class="muted">No matching conversations</div>}>
                             {t => (
                                 <div class="history-row">
-                                    <button class={'popup-item history-open ' + (props.state.active === t.id ? 'chosen' : '')} onClick={() => {props.actions.open(t.id);close();}}>
+                                    <button data-thread-id={t.id} class={'popup-item history-open ' + (props.state.active === t.id ? 'chosen' : '')} onClick={() => {props.actions.open(t.id);close();}}>
                                         {t.title}
                                     </button>
                                     <button class="history-action" title="Rename conversation" aria-label={'Rename '+t.title} onClick={()=>props.actions.rename(t.id)}>✎</button>

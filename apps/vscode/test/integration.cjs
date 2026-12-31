@@ -317,7 +317,7 @@ async function run() {
         assert(chat.testState.viewport.width >= 340 && chat.testState.viewport.width <= 460, 'sidebar width ' + chat.testState.viewport.width);
         assert(chat.testState.viewport.header <= 40, 'slim toolbar actual height ' + chat.testState.viewport.header);
         await chat.open(blankThread.id);
-        await until(() => chat.testState?.active === blankThread.id && chat.testState?.text.includes('No messages yet.'), 'empty conversation');
+        await until(() => chat.testState?.active === blankThread.id && chat.testState?.text.includes('What can I help with?'), 'empty conversation');
         assertLayout('400 empty dark');
         await shot('vscode-empty-chat');
         await resizeSidebar(300);
@@ -718,6 +718,12 @@ async function run() {
 
         await chat.tell({kind:'testClick',target:'newChat'});
         await until(()=>createdThreads.length===1&&chat.testState?.active===createdThreads[0].id,'actual new chat bound to current VS Code workspace');
+        await shot('vscode-current-project-new');
+        await chat.tell({kind:'testClick',target:'history'});
+        await until(()=>chat.testState?.historyOpen,'new local history');
+        await chat.tell({kind:'testClick',target:'historyThread',value:thread.id});
+        await until(()=>chat.testState?.active===thread.id&&chat.testState?.text.includes('Queued after current response'),'return to previous current-workspace chat using actual picker');
+        await shot('vscode-current-project-restored');
         assert(!requests.some(r=>typeof r[1]==='string'&&(r[1].includes('/foreign-thread')||r[1].includes('/global-thread'))));
     } finally {
         for (const ws of wss.clients) ws.terminate();

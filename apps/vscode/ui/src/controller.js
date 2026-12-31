@@ -168,6 +168,7 @@ export function startChat(mountView) {
                             text: $('messages').innerText,
                             connected,
                             approvals: $('handoffs').innerText,
+                            notice: $('notice')?.innerText || '',
                             model: thread?.model || '',
                             effort: thread?.reasoningEffort || '',
                         },
@@ -312,7 +313,7 @@ export function startChat(mountView) {
         if (['generation_completed', 'generation_stopped', 'generation_error'].includes(frame.type) && id === active) {
             if (thread) thread.isGenerating = false;
             resnapshot();
-            if (frame.type === 'generation_error') { notice('Generation failed on Alma. Queued messages were retained.'); draftOf().queuePaused = true; }
+            if (frame.type !== 'generation_completed') { notice(frame.type === 'generation_error' ? 'Generation failed on Alma. Queued messages were retained.' : 'Generation stopped. Queued messages were retained.'); draftOf().queuePaused = true; }
             status();
             return;
         }
@@ -624,6 +625,7 @@ export function startChat(mountView) {
             } else if (target === 'recorded') $('changes').querySelector('button')?.click();
             else if (target === 'send') $('send').click();
             else if (target === 'history') $('historyButton').click();
+            else if (target === 'historyThread') [...document.querySelectorAll('.history-open')].find(n=>n.dataset.threadId===m.value)?.click();
             else if (target === 'newChat') $('new').click();
             else if (target === 'nativeComments') { $('moreButton').click();setTimeout(()=>$('nativeComments')?.click(),70); }
             else if (target === 'modelSearch') {const el=$('modelPopup')?.querySelector('input');if(el){el.value=m.value;el.dispatchEvent(new InputEvent('input',{bubbles:true}));}}
