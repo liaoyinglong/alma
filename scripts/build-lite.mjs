@@ -48,13 +48,14 @@ function parseArgs(argv) {
 
 Packages D-Alma Lite via desktop-native/cmd/almapack (-profile lite -skip-feed).
 On macOS outside CI, automatically installs D-Alma.app into /Applications.
+On Windows outside CI, automatically runs the generated NSIS installer silently (/S).
 
 Options:
   --dmg            Also create a macOS disk image (.dmg)
   --self-test      Run the packaged app's --self-test afterwards
   --skip-server    Skip pnpm build:server and pnpm build:tui
-  --install        Force install to --app-dir (macOS only)
-  --no-install     Do not install to --app-dir
+  --install        Force install (macOS: to --app-dir; Windows: silent NSIS /S)
+  --no-install     Do not install afterwards
   --app-dir <dir>  Install destination on macOS (default: /Applications)
   -h, --help       Show this help`);
       process.exit(0);
@@ -78,9 +79,12 @@ function runSync(cmd, args, options = {}) {
   }
 }
 
+function goArch() {
+  return process.arch === 'arm64' ? 'arm64' : process.arch === 'x64' ? 'amd64' : process.arch;
+}
+
 function archDir() {
-  const goarch = process.arch === 'arm64' ? 'arm64' : process.arch === 'x64' ? 'amd64' : process.arch;
-  return `${process.platform}-${goarch}`;
+  return `${process.platform}-${goArch()}`;
 }
 
 function installMacApp(srcApp, appDir) {
@@ -104,6 +108,36 @@ function installMacApp(srcApp, appDir) {
   console.log(`[build:lite] Installed ${destApp}`);
 }
 
+function findWindowsInstaller(appOutDir) {
+  if (!fs.existsSync(appOutDir)) {
+    throw new Error(`Package output directory not found: ${appOutDir}`);
+  }
+  const suffix = `-${goArch()}.exe`;
+  const candidates = fs
+    .readdirSync(appOutDir)
+    .filter(name => name.includes('-setup-') && name.endsWith(suffix))
+    .map(name => {
+      const fullPath = path.join(appOutDir, name);
+      return { fullPath, mtimeMs: fs.statSync(fullPath).mtimeMs };
+    })
+    .sort((a, b) => b.mtimeMs - a.mtimeMs);
+  if (candidates.length === 0) {
+    throw new Error(`No Windows NSIS installer (*-setup-*${suffix}) found in ${appOutDir}`);
+  }
+  return candidates[0].fullPath;
+}
+
+function installWindowsApp(appOutDir) {
+  if (process.platform !== 'win32') {
+    throw new Error('--install is only supported on macOS and Windows.');
+  }
+  const installer = findWindowsInstaller(appOutDir);
+  console.log(`[build:lite] Installing ${path.basename(installer)} (silent /S)...`);
+  // NSIS silent switch is case-sensitive (/S).
+  runSync(installer, ['/S']);
+  console.log(`[build:lite] Installed via ${path.basename(installer)}`);
+}
+
 function main() {
   const opts = parseArgs(process.argv.slice(2));
   const ci = isCI();
@@ -121,9 +155,9 @@ function main() {
   console.log(`[build:lite] Packaging D-Alma Lite (${archDir()})...`);
   runSync('go', packArgs, { cwd: desktopDir });
 
-  if (process.platform !== 'darwin') {
+  if (process.platform !== 'darwin' && process.platform !== 'win32') {
     if (opts.install === true) {
-      throw new Error('--install is only supported on macOS.');
+      throw new Error('--install is only supported on macOS and Windows.');
     }
     return;
   }
@@ -131,14 +165,20 @@ function main() {
   const shouldInstall = opts.install !== null ? opts.install : !ci;
   if (!shouldInstall) {
     if (ci) {
-      console.log('[build:lite] CI environment detected; skipping /Applications install.');
+      console.log('[build:lite] CI environment detected; skipping install.');
     } else {
-      console.log('[build:lite] Skipping /Applications install (--no-install).');
+      console.log('[build:lite] Skipping install (--no-install).');
     }
     return;
   }
 
-  const srcApp = path.join(desktopDir, 'build', 'package-lite', 'app', archDir(), 'D-Alma.app');
+  const appOutDir = path.join(desktopDir, 'build', 'package-lite', 'app');
+  if (process.platform === 'win32') {
+    installWindowsApp(appOutDir);
+    return;
+  }
+
+  const srcApp = path.join(appOutDir, archDir(), 'D-Alma.app');
   installMacApp(srcApp, opts.appDir);
 }
 
