@@ -7,6 +7,7 @@ import { AnchoredPopup, composerWidth } from './anchored-popup';
 import { SlashPicker, SkillWand, slashDomId, type SlashRow } from './slash-picker';
 import { mergeSkills, pasteSkills, serializeSkills, slashRows } from './slash-draft';
 import { deleteImageTokenAtCaret, imageToken } from './image-refs';
+import { formatMessageTime, usageRows, usageSummary, workedForLabel } from './usage';
 import {
     initialView,
     type Actions,
@@ -327,6 +328,82 @@ function ToolGroup(props: { start: number; row: () => Row; open: boolean; onTogg
         </details>
     );
 }
+function UsageBadge(props: { row: () => Row }) {
+    const [open, setOpen] = createSignal(false);
+    const [pinned, setPinned] = createSignal(false);
+    let hideTimer: ReturnType<typeof setTimeout> | undefined;
+    let wrap!: HTMLSpanElement;
+    const summary = createMemo(() => usageSummary(props.row()));
+    const rows = createMemo(() => usageRows(props.row()));
+    const clearHide = () => {
+        if (hideTimer) {
+            clearTimeout(hideTimer);
+            hideTimer = undefined;
+        }
+    };
+    const scheduleHide = () => {
+        if (pinned()) return;
+        clearHide();
+        hideTimer = setTimeout(() => setOpen(false), 100);
+    };
+    createEffect(
+        () => open(),
+        isOpen => {
+            if (!isOpen) return;
+            const onDown = (e: PointerEvent) => {
+                if (e.target instanceof Node && !wrap?.contains(e.target)) {
+                    setPinned(false);
+                    setOpen(false);
+                }
+            };
+            const onKey = (e: KeyboardEvent) => {
+                if (e.key === 'Escape') {
+                    setPinned(false);
+                    setOpen(false);
+                }
+            };
+            document.addEventListener('pointerdown', onDown);
+            document.addEventListener('keydown', onKey);
+            return () => {
+                document.removeEventListener('pointerdown', onDown);
+                document.removeEventListener('keydown', onKey);
+            };
+        }
+    );
+    return (
+        <Show when={summary() && rows().length > 0}>
+            <span class="usage-wrap" ref={wrap} onPointerEnter={() => { clearHide(); setOpen(true); }} onPointerLeave={scheduleHide}>
+                <button
+                    type="button"
+                    class={'usage-trigger ' + (open() ? 'open' : '')}
+                    aria-expanded={open() ? 'true' : 'false'}
+                    onClick={() => {
+                        const next = !pinned();
+                        setPinned(next);
+                        setOpen(next);
+                    }}
+                >
+                    {summary()}
+                </button>
+                <Show when={open()}>
+                    <div class="usage-popover" role="tooltip" onPointerEnter={clearHide} onPointerLeave={scheduleHide}>
+                        <div class="usage-title">Usage</div>
+                        <div class="usage-rows">
+                            <For each={rows()}>
+                                {r => (
+                                    <div class="usage-row">
+                                        <span>{r.label}</span>
+                                        <code>{r.value}</code>
+                                    </div>
+                                )}
+                            </For>
+                        </div>
+                    </div>
+                </Show>
+            </span>
+        </Show>
+    );
+}
 function ChatRow(props: { entry: Entry; last: boolean; generating: boolean; actions: Actions; onPreview?: (img: { title: string; url: string }) => void }) {
     const row = props.entry.row;
     const [groupOpen, setGroupOpen] = createSignal<Record<number, boolean>>({});
@@ -342,6 +419,24 @@ function ChatRow(props: { entry: Entry; last: boolean; generating: boolean; acti
         const k = groupsKey();
         return k ? k.split(',').map(Number) : [];
     });
+    const toolGroupStarts = createMemo(() => groups().filter(i => isToolPart(row().message.parts[i])));
+    const firstToolGroup = createMemo(() => toolGroupStarts()[0] ?? -1);
+    const lastToolGroup = createMemo(() => toolGroupStarts().at(-1) ?? -1);
+    const allToolsOpen = createMemo(() => {
+        const starts = toolGroupStarts();
+        if (!starts.length) return false;
+        const saved = groupOpen();
+        return starts.every(s => !!saved[s]);
+    });
+    const toggleAllTools = () => {
+        const nextOpen = !allToolsOpen();
+        const next: Record<number, boolean> = {};
+        for (const s of toolGroupStarts()) next[s] = nextOpen;
+        setGroupOpen(next);
+    };
+    const worked = createMemo(() => workedForLabel(row(), props.generating, props.last));
+    const msgTime = createMemo(() => formatMessageTime(row()));
+    const hasUsage = createMemo(() => !!usageSummary(row()));
     const imageRefKey = createMemo(() =>
         row()
             .message.parts.filter(p => p.type === 'file' && p.url && p.mediaType?.startsWith('image/') && p.imageNumber)
@@ -377,25 +472,49 @@ function ChatRow(props: { entry: Entry; last: boolean; generating: boolean; acti
     const setOneGroupOpen = (start: number, open: boolean) => {
         setGroupOpen(prev => (prev[start] === open ? prev : { ...prev, [start]: open }));
     };
+    const isAssistant = () => row().message.role !== 'user';
+    const showFooter = () => isAssistant() && !(props.generating && props.last) && (hasUsage() || props.last || !!msgTime());
     return (
-        <article class={'message ' + (row().message.role === 'user' ? 'user' : 'assistant')}>
-            <div class="label">{row().message.role === 'user' ? 'You' : 'Alma'}</div>
+        <article class={'message ' + (isAssistant() ? 'assistant' : 'user')}>
+            <div class="label">{isAssistant() ? 'Alma' : 'You'}</div>
             <div class="content">
                 <For each={groups()}>
                     {i => (
-                        <Show
-                            when={isToolPart(row().message.parts[i])}
-                            fallback={<MessagePart part={row().message.parts[i]} actions={props.actions} imageRefs={imageRefs()} onPreview={props.onPreview} />}
-                        >
-                            <ToolGroup start={i} row={row} open={isGroupOpen(i)} onToggle={open => setOneGroupOpen(i, open)} actions={props.actions} />
-                        </Show>
+                        <>
+                            <Show when={isAssistant() && i === firstToolGroup()}>
+                                <div class="tools-controls">
+                                    <button type="button" class="tools-toggle-all" onClick={toggleAllTools}>
+                                        {allToolsOpen() ? 'Collapse all' : 'Expand all'}
+                                    </button>
+                                </div>
+                            </Show>
+                            <Show
+                                when={isToolPart(row().message.parts[i])}
+                                fallback={<MessagePart part={row().message.parts[i]} actions={props.actions} imageRefs={imageRefs()} onPreview={props.onPreview} />}
+                            >
+                                <ToolGroup start={i} row={row} open={isGroupOpen(i)} onToggle={open => setOneGroupOpen(i, open)} actions={props.actions} />
+                            </Show>
+                            <Show when={isAssistant() && i === lastToolGroup() && worked()}>
+                                <div class="worked-for-divider">
+                                    <span>{worked()}</span>
+                                </div>
+                            </Show>
+                        </>
                     )}
                 </For>
             </div>
-            <Show when={props.last && !props.generating && row().message.role === 'assistant'}>
-                <button class="message-action" onClick={() => props.actions.retry(row().id)}>
-                    ↻ Retry
-                </button>
+            <Show when={showFooter()}>
+                <div class="message-footer">
+                    <UsageBadge row={row} />
+                    <Show when={props.last && !props.generating}>
+                        <button class="message-action" onClick={() => props.actions.retry(row().id)}>
+                            ↻ Retry
+                        </button>
+                    </Show>
+                    <Show when={msgTime()}>
+                        <span class="message-time">{msgTime()}</span>
+                    </Show>
+                </div>
             </Show>
         </article>
     );

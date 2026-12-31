@@ -1323,3 +1323,115 @@ body {
     gap: 5px;
     color: var(--alma-muted);
 }
+
+/* Desktop-parity turn chrome: Expand/Collapse all, Worked for divider,
+   and inline usage summary with hover/click Usage popover. */
+.tools-controls {
+    display: flex;
+    justify-content: flex-end;
+    margin: 2px 0 0;
+}
+.tools-toggle-all {
+    font-size: 12px;
+    color: var(--alma-muted);
+    padding: 2px 6px;
+    border-radius: 5px;
+}
+.tools-toggle-all:hover {
+    color: var(--vscode-foreground);
+    background: var(--alma-hover);
+}
+.worked-for-divider {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 10px 0 8px;
+    color: var(--alma-muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+.worked-for-divider::before,
+.worked-for-divider::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--alma-line);
+}
+.message-footer {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 6px;
+}
+.message-footer .message-action {
+    margin-top: 0;
+}
+.message-time {
+    font-size: 12px;
+    color: var(--alma-muted);
+    font-variant-numeric: tabular-nums;
+}
+.usage-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+}
+.usage-trigger {
+    font-size: 12px;
+    line-height: 1.3;
+    font-variant-numeric: tabular-nums;
+    color: var(--alma-muted);
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: transparent;
+}
+.usage-trigger:hover,
+.usage-trigger.open {
+    color: var(--vscode-foreground);
+    background: color-mix(in srgb, var(--vscode-foreground) 7%, transparent);
+}
+.usage-popover {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 6px);
+    z-index: 25;
+    min-width: 228px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--alma-surface);
+    border: 1px solid var(--alma-line);
+    box-shadow: 0 8px 24px #0002;
+}
+.usage-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--alma-muted);
+    margin-bottom: 6px;
+}
+.usage-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+}
+.usage-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    font-size: 12.5px;
+    line-height: 1.35;
+}
+.usage-row span {
+    color: var(--alma-muted);
+    white-space: nowrap;
+}
+.usage-row code {
+    background: transparent !important;
+    border: 0 !important;
+    padding: 0 !important;
+    font: 12.5px var(--vscode-editor-font-family, monospace);
+    font-variant-numeric: tabular-nums;
+    color: var(--vscode-foreground);
+    white-space: nowrap;
+}
