@@ -15,6 +15,9 @@ import (
 
 // Thread is ChatThread (shared/types/chat.ts).
 type Thread struct {
+	// BlankChat is a read-only opt-in server hint: every persisted message
+	// (not just the active path) is absent, and ordinary metadata is untouched.
+	BlankChat           bool            `json:"blankChat,omitempty"`
 	ID                  string          `json:"id"`
 	Title               string          `json:"title"`
 	Model               string          `json:"model,omitempty"`

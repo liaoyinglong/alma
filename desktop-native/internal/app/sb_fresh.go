@@ -10,6 +10,8 @@ package app
 // quietly. Anything typed or sent keeps it, as any other chat.
 
 import (
+	"encoding/json"
+	"sort"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -54,6 +56,12 @@ func (a *App) sbLeaveFresh(prev, next string) {
 		delete(a.sb.fresh, prev) // used: an ordinary chat from now on
 		return
 	}
+	if a.liteUnifiedChats() {
+		// This database may be shared with Alma/phone/VS Code. Never delete a
+		// row merely because the local composer was empty when we left it.
+		a.sbTouch()
+		return
+	}
 	if !a.sbFreshEmpty(prev) {
 		return
 	}
@@ -90,4 +98,113 @@ func (a *App) sbFlushFreshGone(c *ui.Context) {
 	if c != nil {
 		c.AnimationFrame()
 	}
+}
+
+// A safe local candidate must still be an ordinary New Chat. Drafts are
+// device-local, so an unknown historical blank is never selected on New.
+func (a *App) sbBlankLocal(t *api.Thread) bool {
+	if t == nil || t.Title != api.NewThreadTitle || t.IsGenerating || t.IsFavorited ||
+		t.IsFavoritePinned || t.FavoritePinnedOrder != nil || t.SidebarPinSlot != nil ||
+		t.IsIncognito || t.EnableArtifacts || t.ParentThreadID != nil || t.PromptAppID != nil ||
+		t.ArtifactWorkspaceID != nil || a.unread[t.ID] || a.generating[t.ID] ||
+		a.sbHasDraft(t.ID) || strings.TrimSpace(a.draft[t.ID]) != "" ||
+		len(a.cmp.atts[t.ID]) > 0 || len(a.cmp.queue[t.ID]) > 0 ||
+		len(a.cmp.picks[t.ID]) > 0 || a.cmp.held[t.ID] != "" || a.cmp.flushing[t.ID] {
+		return false
+	}
+	if ts := a.states[t.ID]; ts != nil && (ts.fetching > 0 && !t.BlankChat ||
+		ts.data != nil && (len(ts.data.Messages) > 0 || ts.data.MessagesTotal != nil && *ts.data.MessagesTotal > 0)) {
+		return false
+	}
+	for _, raw := range []json.RawMessage{t.Tools, t.SkillIDs} {
+		if len(raw) > 0 && string(raw) != "null" {
+			return false
+		}
+	}
+	// Full thread reads and WS updates may carry benign empty bookkeeping.
+	// Unknown metadata can mean an archive, group, goal, or other intent.
+	if len(t.Metadata) > 0 && string(t.Metadata) != "null" {
+		var m map[string]json.RawMessage
+		if json.Unmarshal(t.Metadata, &m) != nil {
+			return false
+		}
+		for k, v := range m {
+			switch k {
+			case "activePath":
+				var path []string
+				if json.Unmarshal(v, &path) != nil || len(path) > 0 || string(v) == "null" {
+					return false
+				}
+			case "savedTails":
+				var tails map[string]any
+				if json.Unmarshal(v, &tails) != nil || tails == nil || len(tails) > 0 {
+					return false
+				}
+			case "chronology":
+				var c map[string]any
+				if json.Unmarshal(v, &c) != nil || c == nil {
+					return false
+				}
+				for k, v := range c {
+					if !((k == "firstUserMessageAt" || k == "lastUserMessageAt") && v == nil || k == "coverage" && v == "active-path") {
+						return false
+					}
+				}
+			default:
+				return false
+			}
+		}
+	}
+	if a.msgPend != nil {
+		for _, approval := range a.msgPend.approvals {
+			if approval.ThreadID == t.ID {
+				return false
+			}
+		}
+	}
+	a.cvSplitLoad()
+	return cvSplitTreeOf(a.cvs.trees, t.ID) == nil
+}
+
+func sbBlankWorkspace(t *api.Thread) string {
+	if t != nil && t.WorkspaceID != nil {
+		return *t.WorkspaceID
+	}
+	return ""
+}
+
+func (a *App) sbHideBlank(t *api.Thread) bool {
+	return a.liteUnifiedChats() && t.ID != a.current &&
+		(t.BlankChat || a.sb.fresh[t.ID] && t.CreatedAt == t.UpdatedAt && a.sbFreshEmpty(t.ID)) && a.sbBlankLocal(t)
+}
+
+func (a *App) sbBlankCandidate(wsID string) *api.Thread {
+	if !a.liteUnifiedChats() {
+		return nil
+	}
+	if t := a.threadByID(a.current); t != nil && sbBlankWorkspace(t) == wsID &&
+		a.sbBlankLocal(t) && (t.BlankChat || a.sb.fresh[t.ID] && t.CreatedAt == t.UpdatedAt && a.sbFreshEmpty(t.ID)) {
+		return t
+	}
+	var ids []string
+	for id := range a.sb.fresh {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		if t := a.threadByID(id); t != nil && sbBlankWorkspace(t) == wsID && a.sbBlankLocal(t) &&
+			(t.BlankChat || t.CreatedAt == t.UpdatedAt && a.sbFreshEmpty(id)) {
+			return t
+		}
+	}
+	return nil
+}
+
+// A message event can arrive even for an unopened (and now hidden) row.
+func (a *App) sbBlankUsed(id string) {
+	if t := a.threadByID(id); t != nil && t.BlankChat {
+		t.BlankChat = false
+		a.sbTouch()
+	}
+	delete(a.sb.fresh, id)
 }

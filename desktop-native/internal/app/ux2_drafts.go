@@ -91,6 +91,9 @@ func (a *App) uxDraftSave(key, text string) {
 	if v, ok := d.all[key]; ok && v.Text == text || !ok && text == "" {
 		return
 	}
+	if a.liteUnifiedChats() {
+		a.sbTouch()
+	}
 	if text == "" {
 		delete(d.all, key)
 	} else {

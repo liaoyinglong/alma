@@ -237,6 +237,7 @@ import {
     TEMPORARY_MEMORY_CLEANUP_PROMPT,
     type ParsedMemory,
 } from './memory-service';
+import { blankChatIds } from './blank-chat';
 import { liteEnabled, liteBundledSkillAllowed, liteCollaborationPath, liteProductGate, liteBrowserPath, liteHerdrPath, liteMemoryActivityPath } from './lite-profile';
 import { LAYER3_MERGE_SYSTEM_PROMPT, memorySleepService } from './memory-sleep-service';
 import { localEmbeddingService } from './local-embedding-service';
@@ -16633,6 +16634,11 @@ Write it in the same language as the user's message (or the agent's reply if the
             const threads = (listOnly ? databaseService.getThreadListItems() : databaseService.getAllThreads()).filter(
                 t => !t.metadata?.teamChannel && !isBotLaneThread(t) && !isAgentSideChat(t)
             );
+            const blankIds = req.query.blankChatEligibility === '1' ? blankChatIds(databaseService.getSqlite()) : new Set<string>();
+            const withBlankHints = (rows: typeof threads) => blankIds.size ? rows.map(t => (
+                blankIds.has(t.id) && !this.threadBusy(t.id, 'blankChatList') && !this.inflightAssistantMessages.has(t.id)
+                && !this.pendingSteeringMessages.get(t.id)?.length && !this.goTurnBridge?.hasSteeredShell(t.id) ? { ...t, blankChat: true } : t
+            )) : rows;
             const showExternal = req.query.showExternal === 'true';
             // `includeCron=true` (alma threads --cron): the cron-run threads
             // too, so a plugin can find their ids (Discord: Lutra.x).
@@ -16649,11 +16655,11 @@ Write it in the same language as the user's message (or the agent's reply if the
                         )
                     );
                     const filtered = threads.filter(t => !mappedThreadIds.has(t.id) && !hidden(t));
-                    return res.json(filtered);
+                    return res.json(withBlankHints(filtered));
                 }
             }
             // Still filter cron threads and herdr follow-ups even when showExternal is true
-            res.json(threads.filter(t => !hidden(t)));
+            res.json(withBlankHints(threads.filter(t => !hidden(t))));
         } catch (error) {
             console.error('Error getting threads:', error);
             res.status(500).json({ error: `Failed to get threads: ${error instanceof Error ? error.message : String(error)}` });
@@ -16779,6 +16785,17 @@ Write it in the same language as the user's message (or the agent's reply if the
             // (card → 运行配置 → 优先使用) whenever the caller did not specify its own
             // model or reasoningEffort (Discord: youngw).
             const projectDefaults = getProjectRunDefaults(finalWorkspaceId);
+            const blankOptIn = req.body.blankChatEligibility === true && title === 'New Chat' && !enableArtifacts
+                && headless !== true && threadGroup == null && req.body.sideChat == null && fromThreadId == null
+                && model == null && reasoningEffort == null;
+            const candidate = req.body.reuseBlankThreadId;
+            if (blankOptIn && typeof candidate === 'string' && candidate && !this.threadBusy(candidate, 'blankChatReuse') && !this.inflightAssistantMessages.has(candidate)
+                && !this.pendingSteeringMessages.get(candidate)?.length && !this.goTurnBridge?.hasSteeredShell(candidate) && blankChatIds(databaseService.getSqlite(), candidate).has(candidate)) {
+                const existing = databaseService.getThreadById(candidate);
+                if (existing && (existing.workspaceId || undefined) === finalWorkspaceId) {
+                    return res.status(200).json({ ...existing, blankChat: true });
+                }
+            }
             let thread = databaseService.createThread(title, model || projectDefaults?.model, finalWorkspaceId, enableArtifacts);
             // Precedence: explicit request effort -> project default -> Settings → Chat → New chats
             // (`chat.newChatReasoningEffort`) -> column default `medium`.
@@ -16792,7 +16809,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             if (initialEffort && initialEffort !== thread.reasoningEffort) initialUpdates.reasoningEffort = initialEffort as ReasoningEffort;
             if (projectDefaults?.fastMode === true) initialUpdates.fastMode = true;
             if (Object.keys(initialUpdates).length > 0) {
-                thread = databaseService.updateThread(thread.id, initialUpdates) ?? thread;
+                thread = databaseService.updateThread(thread.id, initialUpdates, { skipUpdatedAt: blankOptIn }) ?? thread;
             }
             // `alma run` asks for a headless thread: its turns are a task run, not a
             // chat (turn-prompt.ts HEADLESS_RUN_PROMPT, activeToolSet.ts).
@@ -16823,7 +16840,7 @@ Write it in the same language as the user's message (or the agent's reply if the
             // Notify thread sync clients
             this.broadcastThreadSync('thread_created', thread);
 
-            res.status(201).json(thread);
+            res.status(201).json(blankOptIn ? { ...thread, blankChat: true } : thread);
         } catch (error) {
             console.error('Error creating thread:', error);
             res.status(500).json({ error: `Failed to create thread: ${error instanceof Error ? error.message : String(error)}` });
