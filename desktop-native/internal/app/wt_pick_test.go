@@ -199,3 +199,55 @@ func TestCmpWsPickProjectShowsItsWorktrees(t *testing.T) {
 		t.Fatal("a project with no other worktrees kept the card open")
 	}
 }
+
+func TestCmpWsDiscoveredWorktreesGroupAsTree(t *testing.T) {
+	a := New()
+	ws := a.cmpWs()
+	ws.list = []api.CmpWorkspace{
+		{ID: "child-b", Path: "/r/wt-b", Name: "DAC-3910-subtask-DAC-3916-fe"},
+		{ID: "root", Path: "/r/d-a-c", Name: "d-a-c"},
+		{ID: "child-a", Path: "/r/wt-a", Name: "DAC-3872-subtask-DAC-3876"},
+	}
+	ws.at = time.Now()
+	ws.homeSet = true
+	ws.p.open = true
+	a.sb.discovery.branches = map[string]projectBranch{
+		"root":    {ID: "root", Root: "root", Label: "release/prod", Path: "/r/d-a-c", Main: true},
+		"child-a": {ID: "child-a", Root: "root", Label: "DAC-3872 security", Path: "/r/wt-a", Main: false},
+		"child-b": {ID: "child-b", Root: "root", Label: "DAC-3910 input fix", Path: "/r/wt-b", Main: false},
+	}
+
+	tt := ui.NewTester(func(c *ui.Context) {
+		sel := a.cmpWsSelection("")
+		ui.Column(c).Size(320, 560).Children(func() {
+			a.cmpWsBody(c, a.palette(c), "", sel, nil, false, "", false)
+		})
+	}, 400, 600)
+	tt.Frame()
+
+	rootRect, okR := tt.Find("d-a-c")
+	kidARect, okA := tt.Find("DAC-3872 security")
+	kidBRect, okB := tt.Find("DAC-3910 input fix")
+	if !okR || !okA || !okB {
+		t.Fatalf("missing rows: root=%v kidA=%v kidB=%v", okR, okA, okB)
+	}
+	if tt.HasText("DAC-3910-subtask-DAC-3916-fe") || tt.HasText("DAC-3872-subtask-DAC-3876") {
+		t.Fatal("raw worktree folder names leaked instead of Herdr labels")
+	}
+	if !(rootRect.Y < kidARect.Y && kidARect.Y < kidBRect.Y) {
+		t.Fatalf("expected root above sorted children: root=%v kidA=%v kidB=%v", rootRect.Y, kidARect.Y, kidBRect.Y)
+	}
+	if kidARect.X <= rootRect.X || kidBRect.X <= rootRect.X {
+		t.Fatalf("expected children indented under root: root.X=%v kidA.X=%v kidB.X=%v", rootRect.X, kidARect.X, kidBRect.X)
+	}
+	if !a.cmpWsHasDiscoveredChild("root", "/r/wt-a") {
+		t.Fatal("expected discovered child path match for deduplication")
+	}
+	if err := tt.Click("DAC-3872 security"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if ws.homeID == nil || *ws.homeID != "child-a" || ws.p.open {
+		t.Fatalf("clicking discovered child did not select it and close picker: home=%v open=%v", ws.homeID, ws.p.open)
+	}
+}

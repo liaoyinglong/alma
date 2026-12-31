@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	inv "github.com/yetone/alma/desktop-native/internal/projectinventory"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -89,6 +90,9 @@ func (a *App) cmpWsTreeRows(c *ui.Context, p *theme.Palette, key, base string, c
 			continue
 		}
 		path := t.Path
+		if a.cmpWsHasDiscoveredChild(base, path) {
+			continue
+		}
 		selected := cur != nil && cur.IsWorktree && filepath.Clean(cur.Path) == filepath.Clean(path)
 		row := a.cmpWsRow(c.Key("ws-tree-"+path), p, luGitBranch, cmpWsTreeName(t), "", path, selected, true, func() {
 			a.cmpWsAdopt(key, base, path)
@@ -101,6 +105,21 @@ func (a *App) cmpWsTreeRows(c *ui.Context, p *theme.Palette, key, base string, c
 			row.ScrollIntoView()
 		}
 	}
+}
+
+// cmpWsHasDiscoveredChild reports whether path is already shown under base
+// from sidebar worktree discovery (a.sb.discovery.branches).
+func (a *App) cmpWsHasDiscoveredChild(base, path string) bool {
+	pk := inv.Key(path)
+	if pk == "" {
+		return false
+	}
+	for _, b := range a.sb.discovery.branches {
+		if !b.Main && b.Root == base && inv.Key(b.Path) == pk {
+			return true
+		}
+	}
+	return false
 }
 
 // cmpWsAdopt makes the chat work in an existing worktree.

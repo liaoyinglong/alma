@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -556,6 +557,47 @@ func (a *App) cmpWsBody(c *ui.Context, p *theme.Palette, key string, sel cmpWsSe
 	w := a.cmpWs()
 	q := strings.ToLower(strings.TrimSpace(w.q))
 	shown := ux26WsFilter(a.ux26WsOrdered(w.list), q) // ux26_wsorder.go, ux26_rank.go
+	inList := make(map[string]bool, len(w.list))
+	for _, ws := range w.list {
+		inList[ws.ID] = true
+	}
+	childOf := map[string]projectBranch{}
+	kidsByRoot := map[string][]api.CmpWorkspace{}
+	if len(a.sb.discovery.branches) > 0 {
+		for _, ws := range w.list {
+			b, ok := a.sb.discovery.branches[ws.ID]
+			if !ok || b.Main || b.Root == ws.ID || !inList[b.Root] {
+				continue
+			}
+			childOf[ws.ID] = b
+			kidsByRoot[b.Root] = append(kidsByRoot[b.Root], ws)
+		}
+		for root, kids := range kidsByRoot {
+			sort.Slice(kids, func(i, j int) bool {
+				li, lj := childOf[kids[i].ID].Label, childOf[kids[j].ID].Label
+				if li != lj {
+					return li < lj
+				}
+				return kids[i].Path < kids[j].Path
+			})
+			kidsByRoot[root] = kids
+		}
+	}
+	if q != "" && len(childOf) > 0 {
+		seen := make(map[string]bool, len(shown))
+		for _, ws := range shown {
+			seen[ws.ID] = true
+		}
+		for _, ws := range a.ux26WsOrdered(w.list) {
+			if seen[ws.ID] {
+				continue
+			}
+			if b, ok := childOf[ws.ID]; ok && ux26Score(b.Label, q) >= 0 {
+				shown = append(shown, ws)
+				seen[ws.ID] = true
+			}
+		}
+	}
 	treeBase := cmpWsTreeBase(cur)
 	choose := func(id *string) {
 		var v any
@@ -669,9 +711,19 @@ func (a *App) cmpWsBody(c *ui.Context, p *theme.Palette, key string, sel cmpWsSe
 			}
 			for i := range shown {
 				ws := &shown[i]
+				b, isChild := childOf[ws.ID]
+				if isChild && q == "" {
+					continue // rendered under its root project below
+				}
 				ic := cmpFolderOpen
+				label := cmpWsName(ws)
 				desc := ws.Path
-				if ws.RemoteHostID != nil {
+				if isChild {
+					ic = luGitBranch
+					if b.Label != "" {
+						label = b.Label
+					}
+				} else if ws.RemoteHostID != nil {
 					ic = cmpServer
 					hn := w.hostNames[*ws.RemoteHostID]
 					if hn == "" {
@@ -689,8 +741,9 @@ func (a *App) cmpWsBody(c *ui.Context, p *theme.Palette, key string, sel cmpWsSe
 				// as its row is hovered; picking one that has any keeps the
 				// card open, so they show under it (X: @LeptonBit).
 				local := ws.RemoteHostID == nil && !ws.IsTemporary && !ws.IsWorktree && !ws.IsSession
-				row := a.cmpWsRow(c.Key("ws-"+id), p, ic, cmpWsName(ws), tag, desc, selected, true, func() {
-					if local && q == "" && cmpWsHasTrees(w.trees[id]) {
+				kids := kidsByRoot[id]
+				row := a.cmpWsRow(c.Key("ws-"+id), p, ic, label, tag, desc, selected, true, func() {
+					if local && q == "" && len(kids) == 0 && cmpWsHasTrees(w.trees[id]) {
 						a.cmpWsPatch(key, map[string]any{"workspaceId": id})
 						return
 					}
@@ -703,6 +756,25 @@ func (a *App) cmpWsBody(c *ui.Context, p *theme.Palette, key string, sel cmpWsSe
 				}
 				if selected && entering {
 					row.ScrollIntoView()
+				}
+				if q == "" && len(kids) > 0 {
+					for j := range kids {
+						ch := &kids[j]
+						cid := ch.ID
+						cb := childOf[cid]
+						clabel := cb.Label
+						if clabel == "" {
+							clabel = cmpWsName(ch)
+						}
+						csel := cid == sel.id
+						crow := a.cmpWsRow(c.Key("ws-kid-"+cid), p, luGitBranch, clabel, "", ch.Path, csel, true, func() {
+							choose(&cid)
+						})
+						crow.Margin(0, 0, 0, 13)
+						if csel && entering {
+							crow.ScrollIntoView()
+						}
+					}
 				}
 				if id == treeBase && q == "" {
 					a.cmpWsTreeRows(c, p, key, treeBase, cur, entering) // wt_pick.go
