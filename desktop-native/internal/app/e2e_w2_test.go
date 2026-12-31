@@ -42,6 +42,7 @@ func w2PNG(w, h int, c color.NRGBA) []byte {
 // file diff's sticky @@ header after scrolling a long diff, stash rows
 // blocked while one runs, and the merge error text.
 func TestE2EW2Git(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0") // Full upstream inline-renderer regression; Lite uses side-diff tests
 	time.Local = time.UTC
 	// The merge route's success:false (HTTP 200) message and the
 	// fallback when it has none.

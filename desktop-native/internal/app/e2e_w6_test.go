@@ -98,6 +98,7 @@ func w6Event(a *App, typ string, data any) {
 // image placeholder, the translated tool-model reminder and a crew jump
 // landing on its Task card.
 func TestE2EW6Tools(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0") // Full upstream inline-renderer regression; Lite uses side-diff tests
 	a, p, tt, _ := msgE2EStart(t, w6Seed())
 	defer a.Close()
 	ctx := context.Background()

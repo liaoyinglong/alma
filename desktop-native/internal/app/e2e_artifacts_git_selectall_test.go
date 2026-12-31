@@ -28,6 +28,7 @@ func artGBox(t *testing.T, tt *ui.Tester, s string) ui.Rect {
 }
 
 func TestE2EArtifactsGitSelectAll(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0") // Full upstream inline-renderer regression; Lite uses side-diff tests
 	time.Local = time.UTC
 	for _, dark := range []bool{false, true} {
 		t.Run(artScheme(dark), func(t *testing.T) {

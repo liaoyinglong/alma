@@ -302,7 +302,7 @@ func (a *App) hdcChangedCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id 
 	ui.Column(c.Key("hdc-changed")).FillWidth().MaxWidth(760).Margin(chatTight-chatBlock, 0, 0, 0).Radius(10).Border(1, p.Border.Alpha(.7)).Clip().Children(func() {
 		for i, f := range shown {
 			fkey := key + "|" + f.path
-			open := a.hdcChangedFlip[fkey] // folded until clicked
+			open := !sideDiffLite() && a.hdcChangedFlip[fkey] // Full folded preview
 			rel := hdcRelPath(f.path, cwd)
 			dir, base := filepath.Split(rel)
 			abs := ""
@@ -320,14 +320,22 @@ func (a *App) hdcChangedCard(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, id 
 				row.Children(func() {
 					t := ui.ButtonBase(c.Key("toggle")).Grow(1).MinWidth(0).FillHeight().Padding(0, 0, 0, 9.75).Gap(6.5).AlignItems(ui.Center).Justify(ui.Start).Label(base)
 					if t.Clicked() {
-						if a.hdcChangedFlip == nil {
-							a.hdcChangedFlip = map[string]bool{}
+						if sideDiffLite() {
+							if len(f.changes) > 0 {
+								a.sideDiffOpenRecords(sideDiffRecordsForFile(&f, "Recorded change · relative line numbers"))
+							}
+						} else {
+							if a.hdcChangedFlip == nil {
+								a.hdcChangedFlip = map[string]bool{}
+							}
+							a.hdcChangedFlip[fkey] = !a.hdcChangedFlip[fkey]
 						}
-						a.hdcChangedFlip[fkey] = !a.hdcChangedFlip[fkey]
 					}
 					t.Children(func() {
 						ic := luChevronRight
-						if open {
+						if sideDiffLite() {
+							ic = artIFileDiff
+						} else if open {
 							ic = luChevronDown
 						}
 						ui.Icon(c, ic).Size(11.375, 11.375).TextColor(p.MutedForeground).Shrink(0)

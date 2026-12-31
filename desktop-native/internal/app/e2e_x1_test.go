@@ -137,6 +137,7 @@ func TestE2EX1Composer(t *testing.T) {
 // wraps (EditToolDiff wraps at any length), building only the rows near
 // the viewport.
 func TestE2EX1DiffWrap(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0") // Full upstream inline-renderer regression; Lite uses side-diff tests
 	a := New()
 	defer a.Close()
 	var lines []string

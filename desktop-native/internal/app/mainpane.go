@@ -568,7 +568,9 @@ func (a *App) toolBlockBody(c *ui.Context, p *theme.Palette, pt *api.Part) {
 				a.msgSectionTitle(c, p, "toolBlock.fileChanges", "File Changes")
 				for i, d := range diffs {
 					ui.Column(c.Key(fmt.Sprint("acpdiff", i))).Gap(3.25).Children(func() {
-						ui.Text(c, d.Path).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+						if !sideDiffLite() {
+							ui.Text(c, d.Path).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
+						}
 						a.w6ACPDiff(c, p, pt.ToolCallID, i, d.Path, d.OldText, d.NewText) // w6_diff.go
 					})
 				}

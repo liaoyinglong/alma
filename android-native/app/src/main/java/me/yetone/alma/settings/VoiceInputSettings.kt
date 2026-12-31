@@ -142,6 +142,7 @@ private fun ComputerServiceSection() {
 
 @Composable
 fun VoiceInputSettings() {
+    if (!me.yetone.alma.LiteProfile.voiceAvailable) return
     val selected = DictationEngine.current
     var apiKey by remember { mutableStateOf(DoubaoKeys.apiKey()) }
     var appID by remember { mutableStateOf(DoubaoKeys.appID()) }

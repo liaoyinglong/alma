@@ -364,7 +364,7 @@ func (a *App) artChangesTab(c *ui.Context, p *theme.Palette, s *artState) {
 func (a *App) artDiffItem(c *ui.Context, p *theme.Palette, s *artState, f *artDiffFile, last bool) {
 	st := &s.diff
 	k := f.key()
-	open := st.expanded[k]
+	open := st.expanded[k] && !sideDiffLite()
 	muted70 := p.MutedForeground.Alpha(0.7)
 	emer := tone2(p, artGEmerald600, artGEmerald400)
 	rose := tone2(p, artGRose600, artGRose400)
@@ -383,7 +383,11 @@ func (a *App) artDiffItem(c *ui.Context, p *theme.Palette, s *artState, f *artDi
 			diffs++
 			continue
 		}
-		added += strings.Count(ch.Content, "\n") + 1
+		if sideDiffLite() {
+			added += len(artDiffSplit(ch.Content))
+		} else {
+			added += strings.Count(ch.Content, "\n") + 1
+		}
 		bytes += ch.BytesWritten
 	}
 	only := (*artDiffChange)(nil)
@@ -406,7 +410,9 @@ func (a *App) artDiffItem(c *ui.Context, p *theme.Palette, s *artState, f *artDi
 		b.ContextMenu(func(m *ui.Menu) { artPathMenu(c, m, s, f.path) })
 		b.Children(func() {
 			chev := artGIChevronRight
-			if open {
+			if sideDiffLite() {
+				chev = artIFileDiff
+			} else if open {
 				chev = artGIChevronDown
 			}
 			ui.Icon(c, chev).Size(13, 13).TextColor(muted70).Shrink(0)
@@ -422,7 +428,7 @@ func (a *App) artDiffItem(c *ui.Context, p *theme.Palette, s *artState, f *artDi
 			if replaceAll {
 				artDiffTag(c, p, "all", muted70, 0)
 			}
-			if only != nil && diffs == 0 {
+			if !sideDiffLite() && only != nil && diffs == 0 {
 				// A single new file: its size and lines, as before.
 				ui.Text(c, artGFormatBytes(only.BytesWritten)).FontSize(textXs).LineHeight(lhXs).TextColor(muted70).Shrink(0)
 				ui.Text(c, i18n.T("artifactsUi.linesCount", "{{n}} lines", "n", strings.Count(only.Content, "\n")+1)).
@@ -447,7 +453,20 @@ func (a *App) artDiffItem(c *ui.Context, p *theme.Palette, s *artState, f *artDi
 			}
 		})
 		if b.Clicked() {
-			if open {
+			if sideDiffLite() {
+				var rs []sideDiffRecord
+				for _, ch := range f.changes {
+					old, next := w2DiffSides(ch)
+					scope := "Recorded file snapshots"
+					if ch.Type == "edit" {
+						scope = "Recorded edit excerpt · relative line numbers"
+					} else if ch.PreviousContent == nil {
+						scope = "Recorded new file"
+					}
+					rs = append(rs, sideDiffRecord{path: ch.FilePath, scope: scope, old: old, next: next, start: 1, cached: st.changeDiff(ch)})
+				}
+				a.sideDiffOpenRecords(rs)
+			} else if open {
 				delete(st.expanded, k)
 			} else {
 				st.expanded[k] = true
@@ -494,6 +513,23 @@ func (st *artDiffState) changeDiff(ch *artDiffChange) *artDiffResult {
 // artDiffBody is one change's content: a new file's text, or its diff.
 func (a *App) artDiffBody(c *ui.Context, p *theme.Palette, st *artDiffState, ch *artDiffChange) {
 	d := st.changeDiff(ch)
+	if sideDiffLite() {
+		old, next := w2DiffSides(ch)
+		a.sideDiffSummary(c, p, ch.key(), ch.FilePath, "Recorded change · relative line numbers", old, next, 1)
+		return
+	}
+	ui.Row(c.Key("compare-entry")).FillWidth().Padding(4, 9.75).AlignItems(ui.Center).Justify(ui.End).Children(func() {
+		if sideDiffButton(c, p, "compare") {
+			old, next := w2DiffSides(ch)
+			scope := "Recorded file snapshots"
+			if ch.Type == "edit" {
+				scope = "Recorded edit excerpt · relative line numbers"
+			} else if ch.PreviousContent == nil {
+				scope = "Recorded new file"
+			}
+			a.sideDiffOpen(sideDiffSnapshot(ch.FilePath, scope, old, next, 1, d))
+		}
+	})
 	if d == nil {
 		if a.c1ArtDiffWriteHL(c, p, ch) { // c1_art_view.go: a written file, highlighted
 			return

@@ -81,6 +81,7 @@ type threadState struct {
 
 // App is the whole UI state.
 type App struct {
+	sideDiff   *sideDiffState // modal comparison of a recorded change or Git patch
 	win        *mygo.Window
 	post       func(func()) // tests: where update sends work when there is no window
 	postQuiet  func(func()) // tests: where updateIf sends it, not redrawing

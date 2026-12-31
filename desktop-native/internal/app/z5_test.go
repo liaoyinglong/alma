@@ -219,6 +219,7 @@ func TestZ5TaskFloor(t *testing.T) {
 // TestZ5DiffSelection: a selection in a long wrapped diff survives
 // scrolling its rows out of view.
 func TestZ5DiffSelection(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0") // Full upstream inline-renderer regression; Lite uses side-diff tests
 	a := New()
 	defer a.Close()
 	var lines []string

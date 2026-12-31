@@ -348,12 +348,12 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
         check(backend.get("/api/thread-labels")).json?.array.orEmpty().mapNotNull { me.yetone.alma.chat.ThreadLabel.from(it) }
 
     suspend fun workspaces(): List<Workspace> =
-        check(backend.get("/api/workspaces?includeWorktrees=true")).json?.array.orEmpty().mapNotNull { Workspace.from(it) }
+        check(backend.get("/api/workspaces?includeWorktrees=true&includeGitHierarchy=true")).json?.array.orEmpty().mapNotNull { Workspace.from(it) }
 
     /** One folder on the computer and its subfolders (GET /api/fs/browse).
      *  Null path starts at the computer's home folder. */
     suspend fun browseFolders(path: String?, showHidden: Boolean = false): FolderListing {
-        val r = backend.get("/api/fs/browse" + query("path" to path, "showHidden" to (if (showHidden) "true" else null)))
+        val r = backend.get("/api/fs/browse" + query("includeGitHierarchy" to "true", "path" to path, "showHidden" to (if (showHidden) "true" else null)))
         // A Mac on an older Alma has no such route.
         if (r.status == 404 && r.json?.get("code")?.string == null) throw ApiError(404, "Update Alma on your computer to create projects from here.")
         return FolderListing.from(check(r).json) ?: throw ApiError(r.status, "Bad folder listing")
@@ -907,7 +907,7 @@ class AlmaApi(val backend: Backend, val scope: String? = null, disk: DiskCache? 
 /** A folder on the computer and the folders inside it (GET /api/fs/browse).
  *  `drives`: a Windows computer's drive list ("This PC", above C:\), not a folder to pick. */
 data class FolderListing(val path: String, val parent: String?, val home: String, val entries: List<Entry>, val truncated: Boolean, val drives: Boolean = false) {
-    data class Entry(val name: String, val path: String)
+    data class Entry(val name: String, val path: String, val gitRoot: String? = null, val gitBranch: String? = null)
 
     companion object {
         fun from(json: JsonValue?): FolderListing? {
@@ -919,7 +919,7 @@ data class FolderListing(val path: String, val parent: String?, val home: String
                 entries = json.get("entries")?.array.orEmpty().mapNotNull { e ->
                     val name = e.get("name")?.string ?: return@mapNotNull null
                     val p = e.get("path")?.string ?: return@mapNotNull null
-                    Entry(name, p)
+                    Entry(name, p, e.get("gitRoot")?.string, e.get("gitBranch")?.string)
                 },
                 truncated = json.get("truncated")?.bool ?: false,
                 drives = json.get("drives")?.bool ?: false,

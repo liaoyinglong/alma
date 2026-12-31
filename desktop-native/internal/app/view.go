@@ -205,6 +205,7 @@ func (a *App) View(c *ui.Context) {
 	a.rcSideOverlays(c, p)
 	a.ux34DockOverlays(c, p) // ux34_side_home.go
 	a.rcOverlays(c, p)       // this computer's dialogs over the Alma side (rc_host.go)
+	a.sideDiffOverlay(c, p)  // read-only expanded comparison of the exact source
 	if !a.gwcHideChrome() {
 		// Sonner toasts paint last, above every modal dialog (Crystal, Settings, Capture, etc.).
 		a.toaster(c, p)
@@ -231,6 +232,8 @@ func (a *App) shortcuts(c *ui.Context) {
 	a.gb1Frame()       // $pageview on a route change, loading watchdog (gb1_analytics.go)
 	if c.Shortcut(0, ui.KeyEscape) {
 		switch {
+		case a.sideDiff != nil:
+			a.sideDiffClose()
 		case azIgFS != nil: // the infographic fullscreen preview (az_infographic.go)
 			azIgFS = nil
 		case a.pmwEscape(): // the macOS more-menu window (pmw_popup.go)

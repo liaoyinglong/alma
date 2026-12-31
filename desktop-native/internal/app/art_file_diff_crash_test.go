@@ -135,6 +135,7 @@ func artFileCrashRepo(t *testing.T) (string, []api.ArtGitChange) {
 // Clicking any file of the Commit tab's change list opens its diff
 // without taking the app down, whatever its lines hold.
 func TestArtFileDiffNoCrash(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0") // Full upstream inline-renderer regression; Lite uses side-diff tests
 	dir, changes := artFileCrashRepo(t)
 	git := func(args ...string) string {
 		cmd := exec.Command("git", args...)

@@ -17,6 +17,7 @@ import (
 )
 
 func TestE2EDqDiffQuote(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0") // Full upstream inline-renderer regression; Lite uses side-diff tests
 	if os.Getenv("ALMA_E2E_URL") == "" {
 		t.Skip("ALMA_E2E_URL not set")
 	}

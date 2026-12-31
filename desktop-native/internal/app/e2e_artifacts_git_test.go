@@ -11,6 +11,7 @@ import (
 )
 
 func TestE2EArtifactsGit(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0") // Full upstream inline-renderer regression; Lite uses side-diff tests
 	time.Local = time.UTC // the references run with timezoneId UTC
 	for _, dark := range []bool{false, true} {
 		t.Run(artScheme(dark), func(t *testing.T) {

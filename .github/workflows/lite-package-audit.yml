@@ -2,26 +2,40 @@ name: Lite package audit
 on:
   workflow_dispatch:
   pull_request:
-    paths:
-      - '.github/workflows/lite-package-audit.yml'
-      - 'scripts/audit-package-profile.py'
-      - 'scripts/d-alma-package-smoke.sh'
-      - 'scripts/audit-go-profile.go'
-      - 'scripts/stage-profile-resources.mjs'
-      - 'scripts/generate-lite-skill-catalog.mjs'
-      - 'desktop-native/internal/app/lite_skill_catalog_gen.go'
-      - 'scripts/build-server-package.ts'
-      - 'server-go/internal/liteprofile/**'
-      - 'desktop-native/cmd/almapack/**'
-      - 'electron/headless/alma-server-launcher.sh'
-      - 'desktop-native/internal/nupdate/config.go'
+    types: [opened, synchronize, reopened]
 permissions:
   contents: read
 concurrency:
   group: lite-package-audit-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  scope:
+    name: Plan package audit scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      package: ${{ steps.plan.outputs.package }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # For a PR, checkout is the tested merge commit. Its first parent
+          # is the PR base. If that commit is unexpectedly unavailable, all
+          # suites run rather than trusting a truncated path inventory.
+          fetch-depth: 2
+          # Only route scripts are needed; tree-level diff doesn't fetch blobs.
+          sparse-checkout: .github/ci
+          persist-credentials: false
+      - name: Determine suites from the actual Git diff
+        id: plan
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
+        run: python3 .github/ci/ci-plan.py
+
   package:
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.package != 'false') }}
     name: Linux ${{ matrix.product }} Full vs Lite
     runs-on: ubuntu-24.04
     timeout-minutes: 100

@@ -34,6 +34,7 @@ func w5cApp(t *testing.T, parts ...api.Part) (*App, *threadState) {
 // the names and the paths off. It lists them: whole name, folder, lines
 // added and removed; a click shows the diff.
 func TestChangedFilesList(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0") // Full upstream inline-renderer regression; Lite uses side-diff tests
 	prev := i18n.Language()
 	defer i18n.SetLanguage(prev)
 	const long = "useConversationComposerAttachmentUploadProgress.ts"
