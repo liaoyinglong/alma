@@ -12,7 +12,11 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-func init() { settingsPages["bots"] = (*App).settingsBots }
+func init() {
+	if !desktopCompiledLite {
+		settingsPages["bots"] = (*App).settingsBots
+	}
+}
 
 type botsSettingsState struct {
 	stale bool

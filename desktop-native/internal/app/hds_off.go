@@ -1,8 +1,6 @@
 package app
 
 import (
-	"os"
-
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/herdr"
@@ -30,7 +28,7 @@ import (
 // chat's is this computer's too. Its notifications and Dock badge follow
 // it; the sidebar's tabs and the routes they gate follow hdsShownUse.
 func (a *App) hdsHerdrOn() bool {
-	if os.Getenv("ALMA_LITE") != "0" {
+	if desktopLiteEnabled() {
 		return false
 	}
 	return a.rcRoot().settingAt("general.herdrEnabled") != false
@@ -57,7 +55,7 @@ func hdsUseOf(alma, herdrV any) [2]bool {
 // computer still used both (Discord: -。-). This computer's otherwise,
 // and until the other's is read.
 func (a *App) hdsShownUse() (almaOn, herdrOn bool) {
-	if os.Getenv("ALMA_LITE") != "0" {
+	if desktopLiteEnabled() {
 		return true, false
 	}
 	r := a.rcRoot()
@@ -117,7 +115,7 @@ func hdsModeSettings(mode string) (almaOn, herdrOn bool) {
 // hdsModeRow is Settings → General → Use: one choice of three rather than
 // two switches, so Alma and Herdr are never both off.
 func (a *App) hdsModeRow(c *ui.Context, p *theme.Palette) {
-	if os.Getenv("ALMA_LITE") != "0" {
+	if desktopLiteEnabled() {
 		return
 	}
 	s := &a.sw

@@ -32,6 +32,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"github.com/yetone/alma/server-go/internal/providers"
 )
 
@@ -370,6 +371,9 @@ func (r *Runner) sendLocked(force bool) {
 // model Go runs, while Go may fetch it: loadModel in the background, the
 // state ending "ready" or "error". false: Node's.
 func (r *Runner) StartLoad(model string) bool {
+	if liteprofile.Compiled {
+		return false
+	}
 	hfID, ok := r.goHF(model)
 	if !ok || !r.downloadable() {
 		return false
@@ -385,6 +389,9 @@ func (r *Runner) StartLoad(model string) bool {
 // flight, or one Go ran since while the Node child holds nothing (a Node
 // that has not started holds the initial state). false: not Go's.
 func (r *Runner) Progress() (*jsonx.Object, bool) {
+	if liteprofile.Compiled {
+		return nil, false
+	}
 	if r == nil {
 		return nil, false
 	}

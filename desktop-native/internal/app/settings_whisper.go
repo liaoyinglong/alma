@@ -23,7 +23,9 @@ import (
 // Whisper models. GET /api/whisper/models is polled every 1s.
 
 func init() {
-	settingsPages["whisper"] = (*App).settingsWhisper
+	if !desktopCompiledLite {
+		settingsPages["whisper"] = (*App).settingsWhisper
+	}
 	settingsDefaults["whisper.model"] = "base"
 	settingsDefaults["whisper.language"] = "auto"
 }

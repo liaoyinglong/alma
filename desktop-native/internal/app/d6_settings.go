@@ -19,7 +19,11 @@ import (
 // settings live in the personal agent's own state (/api/personal), not in
 // AppSettings, so every control saves at once.
 
-func init() { settingsPages["personal"] = (*App).d6Settings }
+func init() {
+	if !desktopCompiledLite {
+		settingsPages["personal"] = (*App).d6Settings
+	}
+}
 
 // d6Dedupe is both useSWR calls' dedupingInterval.
 const d6Dedupe = 2 * time.Second

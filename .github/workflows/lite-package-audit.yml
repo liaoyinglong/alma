@@ -110,7 +110,11 @@ jobs:
             full=("$RUNNER_TEMP/full/app/linux-amd64/alma-server/go/alma-server")
             lite=("$RUNNER_TEMP/lite/app/linux-amd64/alma-server/go/alma-server")
           fi
-          go run scripts/audit-go-profile.go "${full[0]}" "${lite[0]}" > "$RUNNER_TEMP/audit/go-functions.json"
+          desktop=()
+          if [ "$PRODUCT" = desktop ]; then
+            desktop=("$RUNNER_TEMP/full/app/linux-amd64/alma" "$RUNNER_TEMP/lite/app/linux-amd64/d-alma")
+          fi
+          go run scripts/audit-go-profile.go "${full[0]}" "${lite[0]}" "${desktop[@]}" > "$RUNNER_TEMP/audit/go-functions.json"
       - name: Save verified inventories, not release assets
         uses: actions/upload-artifact@v4
         with:

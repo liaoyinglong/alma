@@ -757,3 +757,9 @@ Lite excludes the bundled Feishu/Lark channel binary and the bundled uv used to 
 ### Optional embedding and presentation runtime
 
 Lite keeps only message-scan and JPEG workers. It does not stage local embedding inference (transformers, ONNX Runtime and its sharp/libvips dependency chain) or the standalone PowerPoint compilation/rendering/material workers. Native generic file links and attachments still work, including bounded native OOXML fallback for existing decks; PDF and image rendering and the Canvas dependency remain. sqlite-vec is retained for compatibility with the shared database. Lite text memory is independent of the old vector inference runtime; existing downloaded models and data are not deleted. Full builds retain all seven workers and their original dependency list, endpoints and model support.
+
+### Physical Go code profile
+
+The Lite packager passes `alma_lite` to the desktop MyGo build (in addition to its normal production flags/runtime overlay) and to the Go server. Source/dev builds without the tag and upstream Full packages retain their normal registration paths. On desktop, the compiled Lite app leaves out the registration roots of the already-hidden People/Team, old vector memory/activity, Voice, bot, channel, and bundled browser/computer-use settings pages; a stale settings link goes to General. Shared Chat/ACP, model/provider settings, external MCP, native screen/Relay and workspace controls remain.
+
+The server's Lite executable does not link the standalone presentation catalog or register PowerPoint/local embedding routes, and its local model runner is inert at compile time. Source data, downloaded models, existing SQLite records and ordinary document/file previews remain intact. The existing Linux package audit reads the Go function table even in stripped executables to verify the omitted and retained entry points; it measures the actual binary files rather than interpreting source sizes as savings.

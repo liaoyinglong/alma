@@ -14,6 +14,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/embedrun"
 	"github.com/yetone/alma/server-go/internal/gctune"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 )
 
 // ErrNode means the model is Node's to run: not downloaded yet (Node
@@ -142,7 +143,7 @@ func (r *Runner) logf(format string, args ...any) {
 // vector. model is a catalog id or HF id; "" is the catalog's first. Once
 // ctx ends the run stops, with ctx's error.
 func (r *Runner) Embed(ctx context.Context, model, text string) ([]float32, error) {
-	if r != nil && r.Disabled {
+	if liteprofile.Compiled || (r != nil && r.Disabled) {
 		return nil, errors.New("local embeddings unavailable in Lite")
 	}
 	hfID, ok := r.goHF(model)
@@ -187,7 +188,7 @@ func (r *Runner) Embed(ctx context.Context, model, text string) ([]float32, erro
 
 // goHF is the HF id of model when Go runs it.
 func (r *Runner) goHF(model string) (string, bool) {
-	if r == nil || r.Disabled || os.Getenv("ALMA_NODE_LOCAL_EMBED") == "1" {
+	if liteprofile.Compiled || r == nil || r.Disabled || os.Getenv("ALMA_NODE_LOCAL_EMBED") == "1" {
 		return "", false
 	}
 	hfID := model
@@ -203,6 +204,9 @@ func (r *Runner) goHF(model string) (string, bool) {
 // at once: Go runs it, it is downloaded, and its file has not failed to
 // load. Nothing is loaded.
 func (r *Runner) Runs(model string) bool {
+	if liteprofile.Compiled {
+		return false
+	}
 	hfID, ok := r.goHF(model)
 	if !ok {
 		return false
@@ -226,6 +230,9 @@ func (r *Runner) Runs(model string) bool {
 // Warm loads model if its files are here, so that the Embed about to come
 // does not wait for that. It downloads nothing.
 func (r *Runner) Warm(model string) {
+	if liteprofile.Compiled {
+		return
+	}
 	if !r.Runs(model) {
 		return
 	}
@@ -237,6 +244,9 @@ func (r *Runner) Warm(model string) {
 
 // Loaded says whether model is loaded here (isModelLoaded for it).
 func (r *Runner) Loaded(model string) bool {
+	if liteprofile.Compiled {
+		return false
+	}
 	hfID, ok := r.goHF(model)
 	if !ok {
 		return false
@@ -249,6 +259,9 @@ func (r *Runner) Loaded(model string) bool {
 // Ready is localEmbeddingService.isReady() for the Go side: a model is
 // loaded here.
 func (r *Runner) Ready() bool {
+	if liteprofile.Compiled {
+		return false
+	}
 	if r == nil {
 		return false
 	}
@@ -259,6 +272,9 @@ func (r *Runner) Ready() bool {
 
 // Release drops a loaded model whose files are about to be deleted.
 func (r *Runner) Release(hfID string) {
+	if liteprofile.Compiled {
+		return
+	}
 	if r == nil {
 		return
 	}

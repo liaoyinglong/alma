@@ -15,7 +15,11 @@ import (
 // test, the three computerUse* toggles, and the approved-apps list with
 // its revoke confirmation.
 
-func init() { settingsPages["computer-use"] = (*App).settingsComputerUse }
+func init() {
+	if !desktopCompiledLite {
+		settingsPages["computer-use"] = (*App).settingsComputerUse
+	}
+}
 
 type cuState struct {
 	asked      bool

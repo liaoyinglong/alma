@@ -1374,7 +1374,9 @@ func New(cfg Config) *Server {
 			}
 		},
 	}
-	(&localembed.Service{DataDir: s.cfg.DataDir, Bridge: s.Bridge.LocalEmbeddings, Runner: s.localEmbed}).Register(r) // B81
+	if !liteprofile.Compiled {
+		(&localembed.Service{DataDir: s.cfg.DataDir, Bridge: s.Bridge.LocalEmbeddings, Runner: s.localEmbed}).Register(r) // B81
+	}
 	s.Caps = &modelcaps.Catalog{DB: s.DB, Fetch: func(ctx context.Context, url string, headers [][2]string) (any, error) {
 		return providers.NetFetchJSON(ctx, s.DB, s.systemProxy, url, headers)
 	}, FetchBody: func(ctx context.Context, url, tag string) ([]byte, string, bool, error) {
@@ -1881,7 +1883,9 @@ func New(cfg Config) *Server {
 	// rest and hands it back).
 	(&llmproxy.Service{Bridge: s.Bridge, Fetch: &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy},
 		Prepare: s.proxyPreparer(), NodeIdle: s.nodeIdle}).Register(r)
-	(&presentations.Service{DB: s.DB, Bridge: s.Bridge}).Register(r)
+	if !liteprofile.Compiled {
+		(&presentations.Service{DB: s.DB, Bridge: s.Bridge}).Register(r)
+	}
 	cloudsync.Register(r, s.DB)
 	att := &attachments.Service{DataDir: s.cfg.DataDir, PublicPort: s.cfg.PublicPort}
 	att.Register(r)

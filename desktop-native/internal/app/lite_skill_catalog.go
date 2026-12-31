@@ -2,7 +2,6 @@ package app
 
 import (
 	"encoding/json"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -16,7 +15,7 @@ import (
 // Generated names mirror the same canonical JSON as Go/Node; independent
 // user/project/external skills are never blocked by their name.
 func liteSkillInstalled(sk api.SKSkill) bool {
-	if os.Getenv("ALMA_LITE") == "0" || sk.Source != "bundled" {
+	if !desktopLiteEnabled() || sk.Source != "bundled" {
 		return true
 	}
 	return !slices.Contains(liteExcludedSkillNames, strings.ToLower(strings.TrimSpace(sk.Name)))
@@ -25,7 +24,7 @@ func cmpSkillOffered(sk api.SKSkill) bool {
 	if !sk.Enabled || !liteSkillInstalled(sk) {
 		return false
 	}
-	if os.Getenv("ALMA_LITE") != "0" && sk.Source == "bundled" && slices.Contains(liteOptionalSkillNames, strings.ToLower(strings.TrimSpace(sk.Name))) {
+	if desktopLiteEnabled() && sk.Source == "bundled" && slices.Contains(liteOptionalSkillNames, strings.ToLower(strings.TrimSpace(sk.Name))) {
 		return sk.EnabledExplicit
 	}
 	return true
@@ -51,7 +50,7 @@ func (a *App) cmpOfferedSkillID(id string) bool {
 // Avoid carrying known disabled/excluded selections through another pick,
 // without clearing old IDs while a different workspace's list is loading.
 func (a *App) cmpRemoveBlockedSkillIDs(sel cmpSel) cmpSel {
-	if sel.auto || os.Getenv("ALMA_LITE") == "0" {
+	if sel.auto || !desktopLiteEnabled() {
 		return sel
 	}
 	blocked := map[string]bool{}

@@ -6,3 +6,6 @@ package liteprofile
 // eliminates unreachable product registrations before the Go linker runs.
 // Keep shared routes and consumers outside product-only branches.
 func Enabled() bool { return true }
+
+// Compiled is immutable and lets physical runtime branches disappear at link time.
+const Compiled = true

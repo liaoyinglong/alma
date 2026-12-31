@@ -258,7 +258,11 @@ func (a *App) ttsSubscribe(st *ttsState) {
 	})
 }
 
-func init() { a2Leave["whisper"] = (*App).ttsPageLeft }
+func init() {
+	if !desktopCompiledLite {
+		a2Leave["whisper"] = (*App).ttsPageLeft
+	}
+}
 
 // ttsPageLeft is the Read Aloud group's unmount, when the Settings window
 // leaves the Voice page or closes: the events stream ends and a voice
