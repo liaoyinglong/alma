@@ -50,6 +50,14 @@ func TestG463CannotPage(t *testing.T) {
 	if w, ok := serve("HEAD", "/a/b.png"); !ok || w.Body.Len() != 0 || w.Header().Get("Content-Length") != "147" {
 		t.Fatal("HEAD", ok, w.Body.String(), w.Header().Get("Content-Length"))
 	}
+	// Lite packages have no standalone Web root or manifest. The lazy
+	// Go server must answer these 404s without launching Node.
+	for _, target := range []string{"/", "/manifest.webmanifest"} {
+		w, ok := serve("GET", target)
+		if !ok || w.Code != 404 || !strings.Contains(w.Body.String(), "Cannot GET "+target) {
+			t.Fatalf("no standalone Web: %s got=%d %q handled=%v", target, w.Code, w.Body.String(), ok)
+		}
+	}
 	if w, ok := serve("GET", "/api/nothing-here"); !ok || !strings.HasPrefix(w.Body.String(), `{"error":"Route not found"`) {
 		t.Fatal("/api keeps the JSON 404", ok)
 	}

@@ -74,7 +74,7 @@ func (p *packer) x4PatchedServer() (bool, error) {
 		mjs := filepath.Join(p.repo, "bin", "server.mjs")
 		if !p.serverBuilt(mjs) || p.rebuildServer {
 			logf("pnpm build:server in %s", p.repo)
-			if err := command(p.repo, nil, "pnpm", "build:server"); err != nil {
+			if err := command(p.repo, []string{"ALMA_BUILD_PROFILE=" + p.profile}, "pnpm", "build:server"); err != nil {
 				return false, err
 			}
 		}
@@ -115,7 +115,7 @@ func (p *packer) x4PatchedServer() (bool, error) {
 		}
 	}
 	logf("pnpm build:server (patched)")
-	if err := command(src, nil, "pnpm", "run", "build:server"); err != nil {
+	if err := command(src, []string{"ALMA_BUILD_PROFILE=" + p.profile}, "pnpm", "run", "build:server"); err != nil {
 		return false, err
 	}
 	mjs := filepath.Join(src, "bin", "server.mjs")

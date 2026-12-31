@@ -158,7 +158,7 @@ async function waitForHealth(port, serverProc, timeoutMs = 30000) {
   throw new Error(`Timed out waiting for server health check at ${url}`);
 }
 
-function verifyServerArtifacts(version) {
+function verifyServerArtifacts(version, full) {
   const res = spawnSync(serverExe, ['--build-version'], { encoding: 'utf8' });
   if (res.error || res.status !== 0) {
     throw new Error(
@@ -174,6 +174,9 @@ function verifyServerArtifacts(version) {
     throw new Error(
       `Missing Node server bundle (${nodeServerBundle}). Rebuild without --no-build.`
     );
+  }
+  if (full && !fs.existsSync(path.join(repoRoot, 'bin', 'whisper.worker.js'))) {
+    throw new Error('Missing Full Whisper worker. Rebuild without --no-build.');
   }
   const head = fs
     .readFileSync(nodeServerBundle, 'utf8')
@@ -307,6 +310,7 @@ async function main() {
   baseEnv.D_ALMA_SERVER_VERSION = version;
   baseEnv.ALMA_VERSION = version;
   baseEnv.ALMA_LITE = opts.full ? '0' : '1';
+  baseEnv.ALMA_BUILD_PROFILE = opts.full ? 'full' : 'lite';
   baseEnv.ALMA_PORT = String(opts.port);
   baseEnv.ALMA_DATA_DIR = dataDir;
 
@@ -320,7 +324,7 @@ async function main() {
   if (!opts.noBuild) {
     if (needServer) {
       console.log('Building Node server bundle (pnpm build:server)...');
-      if (process.env.D_ALMA_MISE_BUILD === '1') {
+      if (process.env.D_ALMA_MISE_BUILD === '1' && !opts.full) {
         runSync('mise', ['run', 'lite:server'], { cwd: repoRoot, env: baseEnv });
       } else {
         runSync('pnpm', ['build:server'], { cwd: repoRoot, env: baseEnv });
@@ -348,7 +352,7 @@ async function main() {
   }
 
   if (needServer) {
-    verifyServerArtifacts(version);
+    verifyServerArtifacts(version, opts.full);
   }
   if (needDesktop && !fs.existsSync(desktopExe)) {
     throw new Error(

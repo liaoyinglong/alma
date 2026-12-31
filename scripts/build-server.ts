@@ -17,11 +17,15 @@ import fs from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { asciiBundle } from '../electron/headless/ascii-bundle';
 import { SERVER_WORKERS } from './server-workers';
+import { packageProfile } from './stage-profile-resources.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
 
 const { version } = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8')) as { version: string };
+
+const profile = packageProfile();
+const workers = SERVER_WORKERS.filter(worker => profile !== 'lite' || worker.outfile !== 'bin/whisper.worker.js');
 
 const result = await esbuild.build({
     entryPoints: [path.join(root, 'electron/headless/server-entry.ts')],
@@ -141,7 +145,7 @@ await fs.writeFile(outfile, asciiBundle(await fs.readFile(outfile, 'utf8'), outf
 // A missing one fails only when the server reaches it, with "Cannot find
 // module …/<name>.worker.js": presentations, local Whisper, or a quiet fallback
 // to the main thread for the message scans, local embeddings and JPEG frames.
-for (const worker of SERVER_WORKERS) {
+for (const worker of workers) {
     const built = await esbuild.build({
         entryPoints: [path.join(root, 'electron/workers', path.basename(worker.outfile, '.js') + '.ts')],
         bundle: true,
@@ -170,4 +174,4 @@ for (const worker of SERVER_WORKERS) {
     }
 }
 
-console.log(`✅ Server bundled → bin/server.mjs, ${SERVER_WORKERS.map(w => w.outfile).join(', ')}`);
+console.log(`✅ Server bundled → bin/server.mjs, ${workers.map(w => w.outfile).join(', ')}`);

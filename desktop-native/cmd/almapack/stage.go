@@ -157,7 +157,7 @@ func (p *packer) ensureServer() error {
 		return fmt.Errorf("%s is not the Alma repo (no scripts/build-server.ts); pass -repo", p.repo)
 	}
 	logf("pnpm build:server in %s", p.repo)
-	return command(p.repo, nil, "pnpm", "build:server")
+	return command(p.repo, []string{"ALMA_BUILD_PROFILE=" + p.profile}, "pnpm", "build:server")
 }
 
 func (p *packer) runtimePackages() []string {
@@ -343,6 +343,27 @@ func npmFor(node string) []string {
 	return []string{"npm"}
 }
 
+// A terminal or browser chat client is not required by native clients or
+// the shared API. The stage is fresh; existing outputs in the checkout
+// must not be copied into a Lite package.
+func (p *packer) stageTUI(lib string) error {
+	if p.profile == "lite" {
+		return nil
+	}
+	if tui := filepath.Join(p.repo, "bin", "tui.mjs"); exists(tui) {
+		return copyFile(tui, filepath.Join(lib, "tui.mjs"), 0o644)
+	}
+	return nil
+}
+
+func (p *packer) stageWeb(rs string, build func(string, string, string) error) error {
+	if p.profile == "lite" {
+		logf("Lite: skipping standalone Web UI and TUI")
+		return nil
+	}
+	return build(p.wt, filepath.Join(rs, "web"), p.version)
+}
+
 // stage writes the mygo project of this build: mygo.json, and the
 // resources of the target with the backend in them.
 func (p *packer) stage() error {
@@ -400,8 +421,8 @@ func (p *packer) stage() error {
 	if err := copyFile(p.x4ServerMJS(), filepath.Join(lib, "server.mjs"), 0o644); err != nil {
 		return err
 	}
-	if tui := filepath.Join(p.repo, "bin", "tui.mjs"); exists(tui) {
-		copyFile(tui, filepath.Join(lib, "tui.mjs"), 0o644)
+	if err := p.stageTUI(lib); err != nil {
+		return err
 	}
 	if err := p.stageServerWorkers(lib); err != nil {
 		return err
@@ -544,7 +565,7 @@ func (p *packer) stage() error {
 	if err := command(p.repo, nil, "node", filepath.Join(p.wt, "..", "scripts", "stage-profile-resources.mjs"), p.repo, rs, "desktop", p.profile); err != nil {
 		return err
 	}
-	if err := buildWeb(p.wt, filepath.Join(rs, "web"), p.version); err != nil { // web.go: the Web UI alma-server serves
+	if err := p.stageWeb(rs, buildWeb); err != nil { // optional standalone browser UI
 		return err
 	}
 	if p.goos == "darwin" {

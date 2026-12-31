@@ -53,7 +53,7 @@ On Windows outside CI, automatically runs the generated NSIS installer silently 
 Options:
   --dmg            Also create a macOS disk image (.dmg)
   --self-test      Run the packaged app's --self-test afterwards
-  --skip-server    Skip pnpm build:server and pnpm build:tui
+  --skip-server    Skip pnpm build:server
   --install        Force install (macOS: to --app-dir; Windows: silent NSIS /S)
   --no-install     Do not install afterwards
   --app-dir <dir>  Install destination on macOS (default: /Applications)
@@ -173,13 +173,12 @@ function main() {
   const ci = isCI();
 
   if (!opts.skipServer) {
-    console.log('[build:lite] Building server and TUI bundles...');
+    console.log('[build:lite] Building server bundle...');
     if (process.env.D_ALMA_MISE_BUILD === '1') {
       runSync('mise', ['run', 'lite:server'], { cwd: repoRoot });
     } else {
-      runSync('pnpm', ['build:server'], { cwd: repoRoot });
+      runSync('pnpm', ['build:server'], { cwd: repoRoot, env: { ...process.env, ALMA_BUILD_PROFILE: 'lite' } });
     }
-    runSync('pnpm', ['build:tui'], { cwd: repoRoot });
   }
 
   const packArgs = ['run', './cmd/almapack', '-profile', 'lite', '-skip-feed'];

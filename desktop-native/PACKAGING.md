@@ -732,3 +732,20 @@ In both Lite products, 23 excluded built-in skill directories, the Chrome extens
 For a local Linux comparison, build the two variants in separate clean output directories, using matching runtime profiles and an isolated data directory. Then run `python3 scripts/audit-package-profile.py server FULL_SERVER_ROOT LITE_SERVER_ROOT REPORT` (or `desktop` and the two roots containing the native `alma` executables). Reports include every packaged path, size and digest, normalized tar.gz sizes and changes. `--resources-only` explicitly means not an app-size result. Neither path publishes packages or needs a production account. Use `-skip-feed -self-test` for a local-only native test.
 
 **Dedicated runtime packages.** In Lite there is no `lib/whisper.worker.js`, `lib/node_modules/discord.js`, or (native desktop) `lib/node_modules/@fugood/whisper.node` and its CPU/Vulkan packages. These are removed from the install/stage inputs, not installed and hidden by a toggle. Full verification still loads the actual Whisper binding; the Lite app self-test checks the missing paths instead and still parses every retained worker. Ordinary WebSocket, local file search and extraction, presentation/manual previews and shared JPEG screen encoding keep their workers and libraries. Source checkout dependencies in the dev lockfile are a different issue: the same tree must still produce an upstream-compatible Full build. The general model/embedding stack has not been removed.
+
+
+### Optional standalone clients
+
+Lite desktop and standalone server packages serve the HTTP/WebSocket API for
+D-Alma desktop, Android (including QR/Relay and screen sharing) and the
+VS Code extension, without the independent browser (Go/WASM) client and
+terminal (TUI) chat client. `pnpm build:lite` no longer builds the TUI or Web
+client; even a previously built Full bundle is not copied. The shared `alma`
+CLI, `alma-server pair/status/unpair`, native clients, API routes and relay
+transport are unchanged. Without separately configured browser assets, HTTP
+requests for the browser UI return 404. Terminal chat commands require a TUI
+bundle and are not part of the Lite package. Full packages and direct
+`pnpm build:web` / `pnpm build:tui` remain available. Existing explicit
+`ALMA_WEB_DIR` configuration is unchanged.
+
+Lite server bundle builds also skip the Whisper worker (set `ALMA_BUILD_PROFILE=lite` for a direct `pnpm build:server`). A pre-existing Full worker is never staged in Lite. Local speech transcription, microphone controls, Whisper platform binaries and model downloads were already excluded/gated in Lite; OS dictation and ordinary audio attachments are independent and unchanged. User-downloaded models in shared app data are untouched. Full builds keep the worker and original voice functionality.

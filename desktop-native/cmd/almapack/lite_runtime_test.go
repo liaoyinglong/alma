@@ -78,3 +78,46 @@ func TestLiteSkipsFullOnlyMacHelpers(t *testing.T) {
 		t.Fatalf("lite helpers = %+v, want only Alma Computer Use.app", lite)
 	}
 }
+
+// The native packager must not build standalone clients or copy stale Full
+// outputs, even when vendor=fetch would ordinarily build missing bundles.
+func TestLiteOptionalClients(t *testing.T) {
+	repo := t.TempDir()
+	bin := filepath.Join(repo, "bin")
+	if err := os.Mkdir(bin, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "package.json"), []byte(`{"scripts":{"build:tui":"fixture","build:computer-use-mcp":"fixture"}}`), 0644); err != nil {
+		t.Fatal(err)
+	}
+	lite := &packer{repo: repo, profile: "lite"}
+	lite.k2.vendor = "fetch"
+	t.Setenv("PATH", t.TempDir()) // prove it does not try pnpm
+	if err := lite.k2EnsureCLI(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bin, "tui.mjs"), []byte("stale Full TUI"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	for _, profile := range []string{"full", "lite"} {
+		p := &packer{repo: repo, profile: profile, wt: repo, version: "1.0"}
+		dir := t.TempDir()
+		if err := p.stageTUI(dir); err != nil {
+			t.Fatal(err)
+		}
+		built := false
+		if err := p.stageWeb(dir, func(wt, out, version string) error {
+			if wt != repo || out != filepath.Join(dir, "web") || version != "1.0" {
+				t.Fatal("wrong Web build invocation")
+			}
+			built = true
+			return os.MkdirAll(out, 0755)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		full := profile == "full"
+		if exists(filepath.Join(dir, "tui.mjs")) != full || exists(filepath.Join(dir, "web")) != full || built != full {
+			t.Fatal("wrong optional clients for", profile)
+		}
+	}
+}

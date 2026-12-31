@@ -32,18 +32,19 @@ hide = true
 run = "node scripts/lite-build-inputs.mjs"
 
 [tasks."lite:server"]
-description = "Build the Node server and every worker when its inputs change"
+description = "Build the Node server and required Lite workers when their inputs change"
+env = { ALMA_BUILD_PROFILE = "lite" }
 depends = ["lite:inputs"]
 run = "node --import tsx scripts/build-server.ts"
 sources = [
   "desktop-native/build/.mise-lite/node-inputs.json",
   "package.json", "pnpm-lock.yaml", "tsconfig.json", ".npmrc",
   "electron/**/*", "shared/**/*", "server-go/internal/liteprofile/*.json",
-  "scripts/build-server.ts", "scripts/server-workers.ts", "scripts/lite-build-inputs.mjs",
+  "mise.toml", "scripts/build-server.ts", "scripts/server-workers.ts", "scripts/stage-profile-resources.mjs", "scripts/lite-build-inputs.mjs",
 ]
 # Keep explicit: losing one worker invalidates the task, even if the others remain.
 outputs = [
   "bin/server.mjs", "bin/messageScan.worker.js", "bin/embedding.worker.js",
-  "bin/whisper.worker.js", "bin/jpegEncoder.worker.js", "bin/presentationCompiler.worker.js",
+  "bin/jpegEncoder.worker.js", "bin/presentationCompiler.worker.js",
   "bin/presentationRenderer.worker.js", "bin/presentationMaterialExtractor.worker.js",
 ]

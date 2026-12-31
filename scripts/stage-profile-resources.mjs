@@ -15,7 +15,7 @@ export function stageProfileResources(repo, dest, product, rawProfile) {
     if (!['server', 'desktop'].includes(product)) throw Error('Expected server or desktop');
     // Both callers start a fresh stage. Refuse reused/stale resources rather
     // than leaving files from a previous Full build in a Lite archive.
-    for (const key of ['bundled-skills', 'tts', 'chrome-extension', 'cli', 'AppIcons', 'ALMA_BUILD_PROFILE']) {
+    for (const key of ['bundled-skills', 'tts', 'chrome-extension', 'cli', 'AppIcons', 'web', 'ALMA_BUILD_PROFILE']) {
         if (fs.existsSync(path.join(dest, key))) throw Error('Refusing stale profile resource: ' + key);
     }
     const copy = (from, to) => {
@@ -33,7 +33,7 @@ export function stageProfileResources(repo, dest, product, rawProfile) {
         copy('electron/chrome-extension', 'chrome-extension');
     }
     if (product === 'desktop') {
-        if (fs.existsSync(path.join(repo, 'bin/tui.mjs'))) copy('bin/tui.mjs', 'cli/tui.mjs');
+        if (profile === 'full' && fs.existsSync(path.join(repo, 'bin/tui.mjs'))) copy('bin/tui.mjs', 'cli/tui.mjs');
         if (profile === 'full' && fs.existsSync(path.join(repo, 'bin/alma-computer-use-mcp.mjs'))) {
             copy('bin/alma-computer-use-mcp.mjs', 'cli/alma-computer-use-mcp.mjs');
         }

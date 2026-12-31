@@ -30,6 +30,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { packageProfile, stageProfileResources } from './stage-profile-resources.mjs';
 import { SERVER_WORKERS } from './server-workers';
+import { probePackagedServerUI } from './package-smoke-ui.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -109,10 +110,10 @@ function copy(from: string, to: string) {
 }
 
 const serverBundle = requireFile('bin/server.mjs', 'pnpm build:server');
-const tuiBundle = requireFile('bin/tui.mjs', 'pnpm build:tui');
+const tuiBundle = profile === 'full' ? requireFile('bin/tui.mjs', 'pnpm build:tui') : null;
 const workers = SERVER_WORKERS.filter(worker => profile !== 'lite' || worker.outfile !== 'bin/whisper.worker.js')
     .map(worker => requireFile(worker.outfile, 'pnpm build:server'));
-const webDist = requireFile('desktop-native/build/web/index.html', 'pnpm build:web');
+const webDist = profile === 'full' ? requireFile('desktop-native/build/web/index.html', 'pnpm build:web') : null;
 const vendorTools = ['bun', 'uv', 'rtk', 'lark-cli'].map(tool => ({
     tool,
     dir: requireFile(`vendor/${tool}/linux-${arch}`, 'pnpm download-vendors'),
@@ -130,7 +131,7 @@ fs.chmodSync(path.join(stage, 'runtime', 'node'), 0o755);
 // Bundles + native modules.
 const lib = path.join(stage, 'lib');
 copy(serverBundle, path.join(lib, 'server.mjs'));
-copy(tuiBundle, path.join(lib, 'tui.mjs'));
+if (tuiBundle) copy(tuiBundle, path.join(lib, 'tui.mjs'));
 for (const worker of workers) copy(worker, path.join(lib, path.basename(worker)));
 const dependencies = Object.fromEntries(RUNTIME_PACKAGES.filter(pkg => profile !== 'lite' || pkg !== 'discord.js').map(pkg => [pkg, installedVersion(pkg)]));
 fs.writeFileSync(path.join(lib, 'package.json'), JSON.stringify({ name: 'alma-server-runtime', version, private: true, dependencies }, null, 2) + '\n');
@@ -186,7 +187,7 @@ for (const worker of workers) {
 const resources = path.join(stage, 'resources');
 stageProfileResources(root, resources, 'server', profile);
 for (const { tool, dir } of vendorTools) copy(dir, path.join(resources, tool));
-copy(path.dirname(webDist), path.join(resources, 'web'));
+if (webDist) copy(path.dirname(webDist), path.join(resources, 'web'));
 
 // The Go server (server-go's cmd/alma-server) in front of Node, which it
 // runs as its child. Pure Go (SQLite through WebAssembly): CGO_ENABLED=0.
@@ -212,7 +213,8 @@ copy(path.join(root, 'electron/headless/README.server.md'), path.join(stage, 'RE
 fs.writeFileSync(path.join(stage, 'VERSION'), `${version}\n`);
 
 // Boot the packaged server once (fresh data dir, spare port) and require the
-// web UI and a health answer: a missing runtime package only shows up here.
+// profile-appropriate Web response and health answer: a missing runtime
+// package only shows up here.
 await smokeTest();
 
 if (!skipTarball) {
@@ -255,19 +257,9 @@ async function smokeTest() {
         const deadline = Date.now() + 90_000;
         for (;;) {
             if (child.exitCode !== null) throw new Error(`the server exited with ${child.exitCode}`);
-            if (Date.now() > deadline) throw new Error('the server did not answer within 90s');
+            if (Date.now() > deadline) throw new Error(`the ${profile} server did not satisfy health and Web profile checks within 90s`);
             try {
-                const health = await fetch(`http://127.0.0.1:${port}/api/health`);
-                const page = await fetch(`http://127.0.0.1:${port}/`);
-                // The web UI is the native app built for browsers (almapack
-                // -web-only): a loader page that names one .wasm and asks for
-                // it whole or packed. All must be served. Only the name in
-                // quotes is looked for (almapack's TestWebPageListsItsFiles
-                // holds the page to it): a check for the words around it
-                // failed every Linux build at 72d57377b and in 0.4.3108.
-                const wasm = health.ok && page.ok ? /"([^"]+\.wasm)"/.exec(await page.text())?.[1] : undefined;
-                const served = async (file: string) => (await fetch(new URL(file, `http://127.0.0.1:${port}/`))).ok;
-                if (wasm && (await served(wasm)) && (await served(`${wasm}?packed`))) break;
+                if (await probePackagedServerUI(`http://127.0.0.1:${port}/`, profile)) break;
             } catch {
                 // Not listening yet.
             }
@@ -278,7 +270,9 @@ async function smokeTest() {
             const body = await check.json() as { status?: string };
             if (!check.ok || body.status !== 'unavailable') throw new Error('Lite package unexpectedly exposes a standalone updater');
         }
-        console.log('Smoke test: the packaged server started and served the web UI');
+        console.log(profile === 'lite'
+            ? 'Smoke test: Lite server healthy; standalone Web root and manifest return 404'
+            : 'Smoke test: the packaged server started and served the web UI');
     } catch (error) {
         console.error(`Smoke test failed: ${error instanceof Error ? error.message : String(error)}\n${output}`);
         process.exitCode = 1;
