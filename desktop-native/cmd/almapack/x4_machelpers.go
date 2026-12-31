@@ -20,16 +20,34 @@ import (
 // (ALMA_APP_PATH: alma-server, which the sidecar sets), so CalTool is
 // linked there too.
 
-// x4MacHelper is one helper: its folder in the repo and its app.
-type x4MacHelper struct{ dir, app string }
+// x4MacHelper is one helper: its folder in the repo, its app, and whether
+// Lite builds keep it (the Screen/Appshots helper is shared; CalTool,
+// SimTool and HapticTool are Full-only).
+type x4MacHelper struct {
+	dir, app string
+	lite     bool
+}
 
 var x4MacHelpers = []x4MacHelper{
-	{"caltool", "CalTool.app"},
-	{"simtool", "SimTool.app"},
-	{"haptictool", "HapticTool.app"},
+	{dir: "caltool", app: "CalTool.app"},
+	{dir: "simtool", app: "SimTool.app"},
+	{dir: "haptictool", app: "HapticTool.app"},
 	// Computer Use and Appshots (internal/asdaemon, the computer-use MCP
-	// server): origin builds it in build:native-helpers.
-	{"computer-use", "Alma Computer Use.app"},
+	// server): origin builds it in build:native-helpers. Shared by Screen/Appshots in Lite.
+	{dir: "computer-use", app: "Alma Computer Use.app", lite: true},
+}
+
+func (p *packer) x4Helpers() []x4MacHelper {
+	if p.profile != "lite" {
+		return x4MacHelpers
+	}
+	var out []x4MacHelper
+	for _, h := range x4MacHelpers {
+		if h.lite {
+			out = append(out, h)
+		}
+	}
+	return out
 }
 
 // x4StageMacHelpers builds each helper from the repo's sources (its
@@ -39,7 +57,8 @@ var x4MacHelpers = []x4MacHelper{
 // packaging fails.
 func (p *packer) x4StageMacHelpers(srv string) error {
 	rs := filepath.Join(srv, "resources")
-	for _, h := range x4MacHelpers {
+	hasCalTool := false
+	for _, h := range p.x4Helpers() {
 		app, err := p.x4BuildMacHelper(h)
 		if err != nil {
 			prebuilt := filepath.Join(p.repo, h.dir, h.app)
@@ -56,7 +75,13 @@ func (p *packer) x4StageMacHelpers(srv string) error {
 		if err := copyTree(app, dst); err != nil {
 			return fmt.Errorf("%s: %w", h.app, err)
 		}
+		if h.app == "CalTool.app" {
+			hasCalTool = true
+		}
 		logf("Staged %s", filepath.Join("alma-server", "resources", h.app))
+	}
+	if !hasCalTool {
+		return nil
 	}
 	link := filepath.Join(srv, "caltool", "CalTool.app")
 	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
@@ -88,7 +113,13 @@ func (p *packer) x4BuildMacHelper(h x4MacHelper) (string, error) {
 		}
 	}
 	logf("Building %s from %s", h.app, src)
-	if out, err := exec.Command("/bin/bash", filepath.Join(work, "build.sh")).CombinedOutput(); err != nil {
+	cmd := exec.Command("/bin/bash", filepath.Join(work, "build.sh"))
+	if p.goarch == "arm64" {
+		cmd.Env = append(os.Environ(), "ALMA_HELPER_ARCH=arm64")
+	} else if p.goarch == "amd64" {
+		cmd.Env = append(os.Environ(), "ALMA_HELPER_ARCH=x86_64")
+	}
+	if out, err := cmd.CombinedOutput(); err != nil {
 		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
 		if len(lines) > 8 {
 			lines = lines[len(lines)-8:]

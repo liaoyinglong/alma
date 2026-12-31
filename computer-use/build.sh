@@ -74,15 +74,20 @@ build_arch() {
         -O -o "$out"
 }
 
-build_arch arm64   "$MACOS_DIR/AlmaComputerUse-arm64"
-build_arch x86_64  "$MACOS_DIR/AlmaComputerUse-x86_64"
+ARCH="${ALMA_HELPER_ARCH:-}"
+if [[ -n "$ARCH" && "$ARCH" != "universal" ]]; then
+    build_arch "$ARCH" "$MACOS_DIR/AlmaComputerUse"
+else
+    build_arch arm64   "$MACOS_DIR/AlmaComputerUse-arm64"
+    build_arch x86_64  "$MACOS_DIR/AlmaComputerUse-x86_64"
 
-echo "Creating universal binary..."
-lipo -create \
-    "$MACOS_DIR/AlmaComputerUse-arm64" \
-    "$MACOS_DIR/AlmaComputerUse-x86_64" \
-    -output "$MACOS_DIR/AlmaComputerUse"
-rm "$MACOS_DIR/AlmaComputerUse-arm64" "$MACOS_DIR/AlmaComputerUse-x86_64"
+    echo "Creating universal binary..."
+    lipo -create \
+        "$MACOS_DIR/AlmaComputerUse-arm64" \
+        "$MACOS_DIR/AlmaComputerUse-x86_64" \
+        -output "$MACOS_DIR/AlmaComputerUse"
+    rm "$MACOS_DIR/AlmaComputerUse-arm64" "$MACOS_DIR/AlmaComputerUse-x86_64"
+fi
 chmod +x "$MACOS_DIR/AlmaComputerUse"
 
 # Ad-hoc sign so macOS reads the Info.plist usage strings and assigns a stable

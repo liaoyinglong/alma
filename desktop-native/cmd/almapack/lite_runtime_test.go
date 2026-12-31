@@ -67,3 +67,14 @@ func TestLitePackagedRuntime(t *testing.T) {
 		}
 	}
 }
+
+func TestLiteSkipsFullOnlyMacHelpers(t *testing.T) {
+	full := (&packer{profile: "full"}).x4Helpers()
+	if len(full) != 4 {
+		t.Fatalf("full helpers = %+v, want 4", full)
+	}
+	lite := (&packer{profile: "lite"}).x4Helpers()
+	if len(lite) != 1 || lite[0].app != "Alma Computer Use.app" {
+		t.Fatalf("lite helpers = %+v, want only Alma Computer Use.app", lite)
+	}
+}
