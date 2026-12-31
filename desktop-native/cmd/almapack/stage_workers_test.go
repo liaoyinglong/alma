@@ -75,6 +75,19 @@ func TestServerWorkersCoverWhatTheServerLoads(t *testing.T) {
 			t.Errorf("desktop-native/selftest.go selfTestWorkerBundles lacks %s", name)
 		}
 	}
+	liteSection := regexp.MustCompile(`(?s)var selfTestLiteWorkerBundles = \[\]string\{([^}]*)\}`).FindStringSubmatch(string(selftest))
+	if len(liteSection) != 2 {
+		t.Fatal("desktop self-test Lite worker inventory missing")
+	}
+	var selfTestLite []string
+	for _, match := range workerFileLiteral.FindAllStringSubmatch(liteSection[1], -1) {
+		selfTestLite = append(selfTestLite, match[1])
+	}
+	wantLite := (&packer{repo: repo, profile: "lite"}).serverWorkers()
+	if !slices.Equal(selfTestLite, wantLite) {
+		t.Fatalf("self-test Lite workers %v differ from stage inventory %v", selfTestLite, wantLite)
+	}
+
 }
 
 var (

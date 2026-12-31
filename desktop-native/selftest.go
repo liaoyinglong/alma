@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -153,7 +154,7 @@ func selfTest(args []string) int {
 			return fail(err)
 		}
 		if profile == "lite" {
-			for _, rel := range []string{"lib/whisper.worker.js", "lib/node_modules/discord.js", "lib/node_modules/@fugood/whisper.node"} {
+			for _, rel := range []string{"lib/node_modules/discord.js", "lib/node_modules/@fugood/whisper.node", "lib/node_modules/@huggingface/transformers", "lib/node_modules/onnxruntime-node", "lib/node_modules/onnxruntime-common", "lib/node_modules/sharp"} {
 				if _, err := os.Lstat(filepath.Join(bundle, filepath.FromSlash(rel))); !os.IsNotExist(err) {
 					return fail(fmt.Errorf("Lite physical omission check failed: %s (%v)", rel, err))
 				}
@@ -184,6 +185,12 @@ var selfTestWorkerBundles = []string{
 	"presentationMaterialExtractor.worker.js",
 }
 
+// Keep in sync with the lite: true flags of scripts/server-workers.ts.
+var selfTestLiteWorkerBundles = []string{
+	"messageScan.worker.js",
+	"jpegEncoder.worker.js",
+}
+
 // selfTestServerWorkers: the worker bundles the server starts from beside
 // lib/server.mjs are there and parse as ESM under the bundled Node.
 // Without embedding.worker.js (0.4.956–0.4.1190) local embedding models
@@ -195,17 +202,31 @@ func selfTestServerWorkers(ctx context.Context, bundle string, lite bool) ([]str
 		node += ".exe"
 	}
 	node = sidecar.Z1BundleNode(bundle, node)
+	return checkSelfTestServerWorkers(bundle, lite, func(path string) error {
+		if out, err := exec.CommandContext(ctx, node, "--check", path).CombinedOutput(); err != nil {
+			return fmt.Errorf("%w: %s", err, tail(string(out), 5))
+		}
+		return nil
+	})
+}
+
+// checkSelfTestServerWorkers validates actual packaged assets; even a stale
+// Full worker accidentally copied into Lite must fail the self-test.
+func checkSelfTestServerWorkers(bundle string, lite bool, check func(path string) error) ([]string, error) {
 	var found []string
 	for _, name := range selfTestWorkerBundles {
-		if lite && name == "whisper.worker.js" {
+		path := filepath.Join(bundle, "lib", name)
+		if lite && !slices.Contains(selfTestLiteWorkerBundles, name) {
+			if _, err := os.Lstat(path); !os.IsNotExist(err) {
+				return found, fmt.Errorf("unexpected Full worker in Lite: %s (%v)", name, err)
+			}
 			continue
 		}
-		path := filepath.Join(bundle, "lib", name)
 		if _, err := os.Stat(path); err != nil {
 			return found, fmt.Errorf("the server's %s is not in the app: %w", name, err)
 		}
-		if out, err := exec.CommandContext(ctx, node, "--check", path).CombinedOutput(); err != nil {
-			return found, fmt.Errorf("the server's %s does not parse under the bundled Node: %w: %s", name, err, tail(string(out), 5))
+		if err := check(path); err != nil {
+			return found, fmt.Errorf("the server's %s does not parse under the bundled Node: %w", name, err)
 		}
 		found = append(found, name)
 	}
