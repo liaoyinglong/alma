@@ -76,5 +76,5 @@ func (a *App) scopeThreadProject(t *api.Thread) string {
 }
 func (a *App) chatsScopeMatch(q string) bool {
 	return q == "" || strings.Contains(strings.ToLower(a.chatsLabel()), q) ||
-		a.liteUnifiedChats() && strings.Contains(strings.ToLower(mvUncatLabel()), q)
+		a.liteUnifiedChats() && strings.Contains(strings.ToLower(i18n.T("sidebar.project.uncategorized", "Uncategorized")), q)
 }
