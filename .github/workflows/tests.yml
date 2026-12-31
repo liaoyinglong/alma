@@ -320,6 +320,14 @@ jobs:
           go test -count=1 ./internal/projectinventory
           go test -count=1 ./internal/app -run 'Test(ProjectDiscovery|ProjectWorktreeNativeTree|ProjectPickerAndArchiveNative|SidebarGroupsWorktreeThreadsWithProject)'
 
+      - name: Native expanded file comparison (recorded snapshots and real local Git)
+        working-directory: desktop-native
+        env:
+          ALMA_SETTINGS_SHOTS: ${{ runner.temp }}/lite-shots
+        run: |
+          mkdir -p "$ALMA_SETTINGS_SHOTS"
+          go test -count=1 ./internal/app -run '^TestSideDiff'
+
       - uses: actions/upload-artifact@v4
         with:
           name: lite-team-people-settings

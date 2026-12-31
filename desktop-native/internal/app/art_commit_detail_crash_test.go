@@ -128,6 +128,7 @@ func artCrashDetail(t *testing.T, dir, hash string) api.ArtGitCommitDetail {
 // taking the app down, whatever the commit holds; a large commit opens
 // in a bounded number of rows, its large files behind Load diff.
 func TestArtCommitDetailNoCrash(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0") // Full upstream inline-renderer regression; Lite uses side-diff tests
 	dir := artCrashRepo(t)
 	hashes := strings.Fields(func() string {
 		out, _ := exec.Command("git", "-C", dir, "log", "--format=%H").Output()

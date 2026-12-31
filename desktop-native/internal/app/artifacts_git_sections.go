@@ -393,6 +393,9 @@ func (a *App) artGFileItem(c *ui.Context, p *theme.Palette, s *artState, f api.A
 		}
 		nb := ui.ButtonBase(c.Key("name")).Justify(ui.Start).Grow(1).Shrink(1).MinWidth(0).Gap(4.875).AlignItems(ui.Center).
 			Label(f.Path).Tooltip(f.Path)
+		if sideDiffLite() {
+			nb.Label("Compare " + f.Path).Tooltip("Open comparison: " + f.Path)
+		}
 		nb.Children(func() {
 			ui.Text(c, letter).Font(theme.FontMono).FontSize(textXs).FontWeight(500).LineHeight(lhXs).TextColor(color).Shrink(0)
 			ui.Text(c, name).FontSize(textSm).LineHeight(lhSm).TextColor(p.Foreground).MaxLines(1).Shrink(1).MinWidth(0)

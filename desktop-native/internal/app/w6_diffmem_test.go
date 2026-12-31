@@ -14,6 +14,7 @@ import (
 // the diffs drawn lately only, and a diff drawn again after giving its
 // lines back rebuilds them, highlighted, where it was scrolled.
 func TestW6DiffMemoryBounded(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0") // Full upstream inline-renderer regression; Lite uses side-diff tests
 	a := New()
 	defer a.Close()
 	clear(w6Diffs)

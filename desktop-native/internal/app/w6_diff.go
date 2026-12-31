@@ -144,6 +144,9 @@ func w6DiffTrim(now time.Time, budget int) {
 
 // w6DiffSetting is settings.ui.showEditDiffPreview (default on).
 func (a *App) w6DiffSetting() bool {
+	if sideDiffLite() {
+		return true
+	} // the Lite summary is always available
 	v := a.settingAt("ui.showEditDiffPreview")
 	return v == nil || truthy(v)
 }
@@ -339,6 +342,14 @@ func (a *App) w6Diff(c *ui.Context, p *theme.Palette, key, old, nw, path string,
 // names the file already (hdc_changed.go): no path bar (the path still
 // picks the language), and it starts at its top, not following its end.
 func (a *App) w6DiffView(c *ui.Context, p *theme.Palette, key, old, nw, path string, start int, settled bool) {
+	if sideDiffLite() {
+		scope := "Recorded tool snapshot · line numbers from the recorded start"
+		if settled {
+			scope = "Recorded change · relative line numbers"
+		}
+		a.sideDiffSummary(c, p, key, path, scope, old, nw, start)
+		return
+	}
 	st := w6Diffs[key]
 	if st == nil {
 		if len(w6Diffs) > 512 {
@@ -403,10 +414,21 @@ func (a *App) w6DiffView(c *ui.Context, p *theme.Palette, key, old, nw, path str
 	spans := func(i int) []ui.Span { return w6DiffSpans(st, i, p.Foreground) }
 
 	ui.Column(c.Key("w6-diff-"+key)).Radius(radiusMd).Border(1, p.Border.Alpha(.6)).Background(p.Muted.Alpha(.4)).Clip().Children(func() {
-		if path != "" && !settled {
-			ui.Text(c, path).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
-				MaxLines(1).Ellipsis("…").Padding(4.875, 9.75).Background(p.Muted.Alpha(.6)).
-				BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(.6))
+		if path != "" {
+			ui.Row(c.Key("w6-compare-bar")).FillWidth().Padding(3, 7).Gap(6).AlignItems(ui.Center).Justify(ui.End).
+				Background(p.Muted.Alpha(.6)).BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(.6)).Children(func() {
+				if !settled {
+					ui.Text(c, path).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).
+						MaxLines(1).Ellipsis("…").Tooltip(path).Grow(1).Shrink(1).MinWidth(0)
+				}
+				if sideDiffButton(c, p, "w6-compare") {
+					scope := "Recorded tool snapshot · line numbers from the recorded start"
+					if settled {
+						scope = "Recorded change · relative line numbers"
+					}
+					a.sideDiffOpen(sideDiffSnapshot(path, scope, old, nw, start, nil))
+				}
+			})
 		}
 		if n == 0 {
 			return

@@ -24,7 +24,7 @@ import (
 const (
 	artGLineH   = 15.5 + 2*1.625         // a line of a diff
 	artGHunkH   = 15.5 + 2*3.25          // its @@ header, and a row of a commit's list of files
-	artGFileH   = 15.5 + 2*4.875 + 1 + 2 // a file block less its diff: its header, that one's line and the block's border
+	artGFileH   = 26.0 + 2*4.875 + 1 + 2 // a file block less its diff: its header, that one's line and the block's border
 	artGLargeH  = 2*13 + 15.5 + 6.5 + 26 // artGLargeDiff
 	artGFileGap = 13
 	artGAhead   = 240 // how far past the view rows are built

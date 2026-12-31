@@ -157,6 +157,7 @@ func (m *artGDiffs) picture() *image.RGBA {
 // of them and scrolls as far, wherever it is scrolled, and builds a few
 // screens of them at most.
 func TestArtGitDiffNearTheView(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0") // Full upstream inline-renderer regression; Lite uses side-diff tests
 	check := func(t *testing.T, m *artGDiffs, sc *ui.ScrollState) {
 		t.Helper()
 		at := func(x, y float32) {
@@ -221,6 +222,7 @@ func TestArtGitDiffNearTheView(t *testing.T) {
 
 // A file in the commit's list scrolls to its diff, however far it is.
 func TestArtGitDiffListJumps(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0") // Full upstream inline-renderer regression; Lite uses side-diff tests
 	n := make([]int, 40)
 	for i := range n {
 		n[i] = 30 + i%50
@@ -251,6 +253,7 @@ func TestArtGitDiffListJumps(t *testing.T) {
 // Text selected in a diff stays selected, and is copied whole, with lines
 // between its ends and the ends themselves scrolled out of view.
 func TestArtGitDiffSelectsPastTheView(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0") // Full upstream inline-renderer regression; Lite uses side-diff tests
 	mod := ui.Cmd
 	for _, kind := range []string{"file", "commit"} {
 		t.Run(kind, func(t *testing.T) {
@@ -336,6 +339,7 @@ func TestArtGitDiffSelectsPastTheView(t *testing.T) {
 
 // ALMA_DIFFW_BENCH=whole|near measures scrolling a diff of 1,900 lines.
 func TestArtGitDiffWindowBench(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0") // Full upstream inline-renderer regression; Lite uses side-diff tests
 	how := os.Getenv("ALMA_DIFFW_BENCH")
 	if how == "" {
 		t.Skip("ALMA_DIFFW_BENCH")

@@ -13,6 +13,7 @@ import (
 // by as many rows as it takes, short or over w6DiffWrapMax lines, in Latin
 // and in Chinese (postmortem 766).
 func TestDiffWrappedLinesDoNotOverlap(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0") // Full upstream inline-renderer regression; Lite uses side-diff tests
 	for _, n := range []int{12, w6DiffWrapMax + 20} {
 		t.Run(fmt.Sprint(n), func(t *testing.T) {
 			a := New()

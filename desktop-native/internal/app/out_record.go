@@ -96,6 +96,17 @@ func (a *App) outRecord(c *ui.Context, p *theme.Palette, st *outPanelSt, note st
 		outEmpty(c, p, i18n.T("herdr.chat.fileGone", "That file isn't there anymore"))
 		return
 	}
+	if sideDiffLite() {
+		rs := make([]sideDiffRecord, len(f.changes))
+		for i, ch := range f.changes {
+			rs[i] = sideDiffRecord{path: f.path, scope: "Recorded output excerpt · relative line numbers", old: ch.old, next: ch.new, start: 1}
+		}
+		ui.Column(c).FillWidth().Padding(11.375, 9.75).Gap(6.5).Children(func() {
+			outNote(c, p, note)
+			a.sideDiffSummaryRecords(c, p, f.id(), f.path, f.add, f.del, rs)
+		})
+		return
+	}
 	from := 0
 	if !st.viewAll && len(f.changes) > outRecordMax {
 		from = len(f.changes) - outRecordMax

@@ -12,6 +12,7 @@ import (
 // Markdown file twice. One row a file, its counts summed; expanding it
 // shows each change.
 func TestE2EArtifactsDiffMerged(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0") // Full upstream inline-renderer regression; Lite uses side-diff tests
 	e := artE2ESetup(t, false)
 	a, tt := e.a, e.tt
 	s := a.artS()

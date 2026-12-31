@@ -15,6 +15,7 @@ import (
 )
 
 func TestE2EArtifactsGitFileClicks(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0") // Full upstream inline-renderer regression; Lite uses side-diff tests
 	e := artE2ESetup(t, false)
 	a, tt := e.a, e.tt
 	s := a.artS()
@@ -137,6 +138,7 @@ func artGSafe(s string) string {
 // A panic in the Commit tab's file view is logged and the tab goes back
 // to the list; the app keeps running.
 func TestE2EArtifactsGitPanicBoundary(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0") // Full upstream inline-renderer regression; Lite uses side-diff tests
 	e := artE2ESetup(t, false)
 	a, tt := e.a, e.tt
 	s := a.artS()

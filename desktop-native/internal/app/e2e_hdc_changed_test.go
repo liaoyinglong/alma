@@ -34,6 +34,7 @@ func hdcChangedFixture(fx *hdcFixture) {
 }
 
 func TestE2EHdcChangedFiles(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0") // Full upstream inline-renderer regression; Lite uses side-diff tests
 	for _, dark := range []bool{false, true} {
 		scheme := "light"
 		if dark {
