@@ -3,25 +3,26 @@
 The normal PR path tests the affected product rather than every desktop and
 mobile platform on every commit. The existing suites are retained, including
 both Full and Lite tests, native SQLite, local ACP/Relay, native screenshots,
-and the offline Android/VS Code integration checks.
+and the offline Android/VS Code integration checks. The VS Code host checks
+are opt-in, not part of the normal PR path.
 
 | Change | Main required coverage on PR |
 | --- | --- |
 | Docs/evidence images/website only | Routing checks only; existing website deployment unchanged |
-| VS Code extension | Actual VS Code host + local Alma backend |
+| VS Code extension | VSIX build (includes UI typecheck) + Node contract tests; no VS Code/Xvfb or Go fixture |
 | Native desktop UI/theme/tests | Desktop-native fences (macOS) |
 | Herdr inventory, Windows identity/attach, Windows quota/ACP paths | Windows fixtures, plus the affected native/backend suite(s) |
 | Android app, Gradle, or Android UI tests | Android JVM + offline Lite APK/emulator integration |
 | Private Go compute/prompt/tool internals | Go server + Lite core data/agent/streaming tests |
 | Go client-facing contracts, shared messages/types, Node runtime/bridge | Affected backend and clients; conservative wider coverage |
 | Native package/Lite resource/profile inputs | Relevant suites plus Full/Lite Linux package audit |
-| Root lockfile, unknown paths, routing/CI or ambiguous changes | All |
+| Root lockfile, unknown paths, routing/CI or ambiguous changes | All routine suites (VS Code host remains opt-in) |
 
 Routes are unioned for mixed PRs. The planner reads the complete NUL-delimited
 `git diff --no-renames` from the PR base to the **actual merge checkout**.
 Deleted files and both sides of renames matter, and there is no 300-file API
 limit. A missing base, invalid diff or failed planner defaults to executing
-all suites. Workflow triggers don't filter on paths: existing named jobs are
+all routine suites. Workflow triggers don't filter on paths: existing named jobs are
 present even when skipped by their scope gate. GitHub treats a job skipped
 by its own condition as a successful check; this does not change any branch
 protection rule. No workflow that deploys, releases, signs or publishes was changed.
@@ -73,7 +74,8 @@ observed job log spans:
 These are job log spans, not billable minutes or predicted parallel wall time.
 Before routing, a VS Code-only PR scheduled eight unconditional Tests jobs
 and one VS Code job. After routing it schedules one heavy VS Code job and
-three small scope jobs (no SDK installs). A docs-only PR schedules zero
+three small scope jobs (no SDK installs) in that baseline. The current normal
+VS Code job instead runs only the VSIX build and Node contracts. A docs-only PR still schedules zero
 heavy jobs; desktop UI one; Android app changes two. A protocol or ambiguous
 build change deliberately retains wider coverage rather than trading safety
 for lower cost.
