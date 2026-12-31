@@ -64,14 +64,50 @@ FRAMEWORKS=(-framework AppKit -framework ApplicationServices -framework AVFounda
 # macOS.
 TARGET_OS=13.0
 
+# Cache only swiftc's output. The canonical plist and final app signature are
+# always produced by this invocation, in the caller's staging directory.
+CACHE_DIR="${ALMA_HELPER_CACHE_DIR:-$SCRIPT_DIR/../desktop-native/build/.pack/helper-cache/standalone}"
+helper_inputs() (
+    cd "$SCRIPT_DIR" || return 1
+    # Custom includes, link libraries or a substituted frontend can change
+    # independently of the selected Apple SDK/toolchain.
+    [[ -z "${CPATH:-}${C_INCLUDE_PATH:-}${CPLUS_INCLUDE_PATH:-}${LIBRARY_PATH:-}${SWIFT_DRIVER_SWIFT_FRONTEND_EXEC:-}" ]] || return 1
+    printf '%s\n' "darwin/$1/$TARGET_OS" "${ALMA_HELPER_PROFILE:-standalone}" "${SDKROOT:-}" "${DEVELOPER_DIR:-}" "${TOOLCHAINS:-}" "${MACOSX_DEPLOYMENT_TARGET:-}" || return 1
+    command -v swiftc && xcrun --find swiftc && xcrun --find ld && swiftc --version &&
+        sw_vers -buildVersion && xcrun --show-sdk-path &&
+        xcrun --show-sdk-version && xcrun --show-sdk-build-version &&
+        LC_ALL=C shasum -a 256 build.sh Info.plist src/*.swift
+)
+digest() { shasum -a 256 | cut -d' ' -f1; }
+
 build_arch() {
-    local arch="$1"
-    local out="$2"
+    local arch="$1" out="$2" key="" hit sum tmp
+    # Relative input names make the key independent of the staging path.
+    # No complete fingerprint (or cache unavailable)? Do a normal build.
+    if key="$(helper_inputs "$arch" | digest)" && [[ -n "$key" ]] && mkdir -p "$CACHE_DIR"; then
+        for hit in "$CACHE_DIR/$key."*; do
+            [[ -f "$hit" && ! -L "$hit" ]] || continue
+            if sum="$(digest < "$hit")" && [[ "$hit" == "$CACHE_DIR/$key.$sum" ]] && cp "$hit" "$out"; then
+                echo "Reusing cached AlmaComputerUse for $arch"
+                return 0
+            fi
+        done
+    else
+        key=""
+        echo "AlmaComputerUse cache unavailable; compiling $arch" >&2
+    fi
     echo "Building AlmaComputerUse for $arch..."
     swiftc "${SOURCES[@]}" \
         "${FRAMEWORKS[@]}" \
         -target "${arch}-apple-macosx${TARGET_OS}" \
         -O -o "$out"
+    # Publish by rename, never via a hard link to the binary codesign mutates.
+    if [[ -n "$key" ]] && sum="$(digest < "$out")" && tmp="$(mktemp "$CACHE_DIR/.new.XXXXXXXX")"; then
+        if ! cp "$out" "$tmp" || ! mv -f "$tmp" "$CACHE_DIR/$key.$sum"; then
+            rm -f "$tmp"
+            echo "Could not save AlmaComputerUse cache; continuing" >&2
+        fi
+    fi
 }
 
 ARCH="${ALMA_HELPER_ARCH:-}"

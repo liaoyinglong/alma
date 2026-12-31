@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"debug/macho"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -51,16 +53,26 @@ func (p *packer) x4Helpers() []x4MacHelper {
 }
 
 // x4StageMacHelpers builds each helper from the repo's sources (its
-// build.sh, in a copy under build/.pack/helpers, so the repo is not
-// written) and stages it in srv/resources. A helper that does not build
-// falls back to the repo's prebuilt app with a warning; with neither,
-// packaging fails.
+// build.sh, in a private source snapshot, so the repo is not
+// written) and stages it in srv/resources. Where supported, a failed
+// build falls back to the repo prebuilt with a warning.
 func (p *packer) x4StageMacHelpers(srv string) error {
 	rs := filepath.Join(srv, "resources")
+	// Concurrent packagers must not erase each other's source snapshots.
+	work, err := os.MkdirTemp("", "almapack-mac-helpers-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(work)
 	hasCalTool := false
 	for _, h := range p.x4Helpers() {
-		app, err := p.x4BuildMacHelper(h)
+		app, err := p.x4BuildMacHelper(h, work)
 		if err != nil {
+			// Never mask a failed native rebuild of our shared Screen helper
+			// with an unrelated prebuilt from an older checkout.
+			if runtime.GOOS == "darwin" && h.dir == "computer-use" {
+				return fmt.Errorf("%s: %w", h.app, err)
+			}
 			prebuilt := filepath.Join(p.repo, h.dir, h.app)
 			if !exists(filepath.Join(prebuilt, "Contents", "Info.plist")) {
 				return fmt.Errorf("%s: %v, and the repo has no prebuilt %s (run `pnpm build:%s` there)", h.app, err, prebuilt, h.dir)
@@ -93,7 +105,7 @@ func (p *packer) x4StageMacHelpers(srv string) error {
 
 // x4BuildMacHelper runs a helper's build.sh in a copy of its folder and
 // returns the app it made.
-func (p *packer) x4BuildMacHelper(h x4MacHelper) (string, error) {
+func (p *packer) x4BuildMacHelper(h x4MacHelper, root string) (string, error) {
 	if runtime.GOOS != "darwin" {
 		return "", fmt.Errorf("building it needs macOS (swiftc/clang, lipo, codesign)")
 	}
@@ -101,10 +113,7 @@ func (p *packer) x4BuildMacHelper(h x4MacHelper) (string, error) {
 	if !exists(filepath.Join(src, "build.sh")) {
 		return "", fmt.Errorf("no %s", filepath.Join(src, "build.sh"))
 	}
-	work := filepath.Join(p.wt, "build", ".pack", "helpers", h.dir)
-	if err := os.RemoveAll(work); err != nil {
-		return "", err
-	}
+	work := filepath.Join(root, h.dir)
 	for _, name := range []string{"build.sh", "Info.plist", "src"} {
 		if from := filepath.Join(src, name); exists(from) {
 			if err := copyTree(from, filepath.Join(work, name)); err != nil {
@@ -112,15 +121,30 @@ func (p *packer) x4BuildMacHelper(h x4MacHelper) (string, error) {
 			}
 		}
 	}
-	logf("Building %s from %s", h.app, src)
+	logf("Preparing %s from %s", h.app, src)
 	cmd := exec.Command("/bin/bash", filepath.Join(work, "build.sh"))
-	if p.goarch == "arm64" {
-		cmd.Env = append(os.Environ(), "ALMA_HELPER_ARCH=arm64")
-	} else if p.goarch == "amd64" {
-		cmd.Env = append(os.Environ(), "ALMA_HELPER_ARCH=x86_64")
+	cmd.Env = os.Environ()
+	if h.dir == "computer-use" {
+		cmd.Env = append(cmd.Env, "ALMA_HELPER_PROFILE="+p.profile)
+		if os.Getenv("ALMA_HELPER_CACHE_DIR") == "" {
+			cache, err := k2CacheDir("mac-helpers")
+			if err != nil {
+				cache = filepath.Join(p.wt, "build", ".pack", "helper-cache")
+			}
+			cmd.Env = append(cmd.Env, "ALMA_HELPER_CACHE_DIR="+cache)
+		}
 	}
-	if out, err := cmd.CombinedOutput(); err != nil {
-		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if p.goarch == "arm64" {
+		cmd.Env = append(cmd.Env, "ALMA_HELPER_ARCH=arm64")
+	} else if p.goarch == "amd64" {
+		cmd.Env = append(cmd.Env, "ALMA_HELPER_ARCH=x86_64")
+	}
+	// Surface cache hits (and the actual compiler step) in package logs.
+	var output bytes.Buffer
+	cmd.Stdout = io.MultiWriter(os.Stdout, &output)
+	cmd.Stderr = cmd.Stdout
+	if err := cmd.Run(); err != nil {
+		lines := strings.Split(strings.TrimSpace(output.String()), "\n")
 		if len(lines) > 8 {
 			lines = lines[len(lines)-8:]
 		}

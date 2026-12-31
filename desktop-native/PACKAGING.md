@@ -152,13 +152,24 @@ building there. `X4_ORIGIN=<checkout> go test -run X4RealServerPatches
 
 ### macOS helper apps (x4, `cmd/almapack/x4_machelpers.go`)
 
-origin ships `caltool/CalTool.app`, `simtool/SimTool.app` and
-`haptictool/HapticTool.app` as extraResources. almapack runs each one's
-`build.sh` in a copy under `build/.pack/helpers/` (universal, ad hoc signed
-with its identifier) and stages it in `alma-server/resources`, where the
-server looks (`process.resourcesPath`); a helper that does not build falls
-back to the repo's prebuilt app with a warning, and with neither the build
-fails. `calendarDateSources.ts` looks at `getAppPath()/caltool/CalTool.app`
+Both profiles stage the macOS **Alma Computer Use.app** for Screen/Appshots;
+Lite does **not** bundle the Agent's Computer Use MCP launcher. Full also builds
+CalTool, SimTool and HapticTool. The packager stages these helpers in
+`alma-server/resources` from isolated build directories. On a Mac, failure to
+compile the shared Screen helper stops packaging instead of shipping a stale
+checkout binary. Other helpers retain their existing prebuilt fallback.
+
+`pnpm build:lite` automatically reuses the shared helper's **compiled Swift
+binary**, not a signed app. Look for `Building AlmaComputerUse for arm64`
+on a miss and `Reusing cached AlmaComputerUse for arm64` on repeat builds.
+Changing a Swift source, plist, build script, architecture, profile or Apple
+toolchain/SDK invalidates it. A missing or corrupt entry is rebuilt.
+The bundle and release signatures are produced normally on every run.
+Entries live in `mac-helpers/` under almapack's user cache (or
+`ALMAPACK_CACHE`); deleting that subdirectory forces a rebuild. For routine
+UI development, `pnpm dev:lite` does not run the macOS packager at all.
+
+`calendarDateSources.ts` looks at `getAppPath()/caltool/CalTool.app`
 in a headless server: the sidecar sets `ALMA_APP_PATH` to the bundle and
 `alma-server/caltool/CalTool.app` links to the staged app.
 `alma-macos-window.node` is not shipped: the native app does its own window
