@@ -87,10 +87,13 @@ func rcbBrowsing(t *testing.T, k *App, tt *ui.Tester, p *rcbPump) {
 func TestRcAddProjectBrowsesTheRemoteComputer(t *testing.T) {
 	_, k, tt, p := rcBrowseApp(t)
 	// The PROJECTS header's folder-plus.
-	if err := tt.Click(i18n.T("workspace.selectDirectory", "Add project")); err != nil {
+	if err := tt.Click(i18n.T("workspace.addWorkspace", "Add project")); err != nil {
 		t.Fatalf("click Add Project: %v (%v)", err, tt.Texts())
 	}
 	rcbBrowsing(t, k, tt, p)
+	if k.sb.discovery.picker.open {
+		t.Fatal("local Herdr chooser opened for a remote project")
+	}
 }
 
 // New chat → + → Select Project → Select Directory..., on a remote
