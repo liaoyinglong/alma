@@ -83,8 +83,12 @@ function goArch() {
   return process.arch === 'arm64' ? 'arm64' : process.arch === 'x64' ? 'amd64' : process.arch;
 }
 
+function goOS() {
+  return process.platform === 'win32' ? 'windows' : process.platform;
+}
+
 function archDir() {
-  return `${process.platform}-${goArch()}`;
+  return `${goOS()}-${goArch()}`;
 }
 
 function installMacApp(srcApp, appDir) {
@@ -201,7 +205,7 @@ function main() {
 
   const appOutDir = path.join(desktopDir, 'build', 'package-lite', 'app');
   if (process.platform === 'win32') {
-    installWindowsApp(appOutDir);
+    installWindowsApp(path.join(appOutDir, archDir()));
     return;
   }
 
