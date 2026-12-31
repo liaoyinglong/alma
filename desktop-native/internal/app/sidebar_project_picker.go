@@ -19,6 +19,7 @@ import (
 type projectOffer struct {
 	key, root, title, path string
 	child                  bool
+	children               []projectOffer
 }
 type projectPrefs struct{ Skip, Archived, Imported map[string]bool }
 type projectPicker struct {
@@ -92,7 +93,9 @@ func projectOffers(ctx context.Context, rows []api.Workspace, open []inv.Folder)
 		}
 	}
 	snap := inv.Scan(ctx, nil, open)
-	var out []projectOffer
+	roots := map[string]*projectOffer{}
+	var rootKeys []string
+	var children []projectOffer
 	for _, f := range snap.Folders {
 		k := inv.Key(f.Path)
 		if existing[k] {
@@ -109,15 +112,44 @@ func projectOffers(ctx context.Context, rows []api.Workspace, open []inv.Folder)
 				o.title += " · " + b.Branch
 			}
 		}
+		if o.child {
+			// Children of an already-imported main repo are managed automatically
+			// with their main workspace rather than shown orphaned under another repo.
+			if existing[o.root] {
+				continue
+			}
+			children = append(children, o)
+			continue
+		}
+		cp := o
+		roots[k] = &cp
+		rootKeys = append(rootKeys, k)
+	}
+	for _, ch := range children {
+		if parent, ok := roots[ch.root]; ok {
+			parent.children = append(parent.children, ch)
+		} else {
+			ch.child = false
+			cp := ch
+			roots[ch.key] = &cp
+			rootKeys = append(rootKeys, ch.key)
+		}
+	}
+	out := make([]projectOffer, 0, len(rootKeys))
+	for _, k := range rootKeys {
+		o := *roots[k]
+		sort.SliceStable(o.children, func(i, j int) bool {
+			if o.children[i].title != o.children[j].title {
+				return o.children[i].title < o.children[j].title
+			}
+			return o.children[i].path < o.children[j].path
+		})
 		out = append(out, o)
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		a, b := out[i], out[j]
 		if a.root != b.root {
 			return a.root < b.root
-		}
-		if a.child != b.child {
-			return !a.child
 		}
 		return a.title < b.title
 	})
@@ -216,11 +248,17 @@ func (a *App) importProjectsDialog(c *ui.Context, p *theme.Palette) {
 					pjCaption(c, p, "No new local projects found. You can still add a folder manually.")
 				}
 				for _, o := range d.offers {
-					ui.Column(c.Key(o.key)).PaddingStart(map[bool]float32{true: 20}[o.child]).Gap(2).Children(func() {
+					ui.Column(c.Key(o.key)).Gap(2).Children(func() {
 						if sCheckbox(c, p, o.title, d.checked[o.key], d.saving) && !d.saving {
 							d.checked[o.key] = !d.checked[o.key]
 						}
 						pjCaption(c, p, o.path)
+						for _, ch := range o.children {
+							ui.Column(c.Key(ch.key)).PaddingStart(20).Gap(1).Children(func() {
+								ui.Text(c, ch.title).FontSize(12).TextColor(p.MutedForeground)
+								pjCaption(c, p, ch.path)
+							})
+						}
 					})
 				}
 				if len(d.prefs.Archived) > 0 {
@@ -267,6 +305,11 @@ func (a *App) applyProjectSelection() {
 				d.prefs.Imported = map[string]bool{}
 			}
 			d.prefs.Imported[o.key] = true
+			for _, ch := range o.children {
+				wanted = append(wanted, ch)
+				delete(d.prefs.Skip, ch.key)
+				d.prefs.Imported[ch.key] = true
+			}
 		} else {
 			d.prefs.Skip[o.key] = true
 		}

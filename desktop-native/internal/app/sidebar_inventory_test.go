@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/api"
+	inv "github.com/yetone/alma/desktop-native/internal/projectinventory"
 
 	"image/png"
 	"io"
@@ -203,7 +204,10 @@ func TestProjectPickerAndArchiveNative(t *testing.T) {
 	p := &a.sb.discovery.picker
 	p.loaded = true
 	p.prefs = loadProjectPrefs(home)
-	p.offers = []projectOffer{{key: "/projects/winc", root: "/projects/winc", title: "Winc", path: "/projects/winc"}, {key: "/projects/winc-tabs", root: "/projects/winc", title: "feat/native-tabs", path: "/projects/winc-tabs", child: true}}
+	p.offers = []projectOffer{{
+		key: "/projects/winc", root: "/projects/winc", title: "Winc", path: "/projects/winc",
+		children: []projectOffer{{key: "/projects/winc-tabs", root: "/projects/winc", title: "feat/native-tabs", path: "/projects/winc-tabs", child: true}},
+	}}
 	tt := ui.NewTester(a.View, 1000, 680)
 	frames := func() {
 		for i := 0; i < 24; i++ {
@@ -247,7 +251,7 @@ func TestProjectPickerAndArchiveNative(t *testing.T) {
 	}
 	shot("archived")
 	t.Log("opening native project picker")
-	click("Import from Herdr (2)")
+	click("Import from Herdr (1)")
 	if !tt.HasText("Archived in this sidebar") {
 		t.Fatal("missing restore section")
 	}
@@ -260,13 +264,16 @@ func TestProjectPickerAndArchiveNative(t *testing.T) {
 	}
 	shot("restored-tree")
 	t.Log("opening native project picker")
-	click("Import from Herdr (2)")
-	if !p.checked["/projects/winc"] || !p.checked["/projects/winc-tabs"] {
+	click("Import from Herdr (1)")
+	if !p.checked["/projects/winc"] {
 		t.Fatal("new offers were not preselected")
 	}
-	click("feat/native-tabs")
-	if p.checked["/projects/winc-tabs"] || tt.HasText("Workbench / Review Center") || tt.HasText("Select the folders to add. Panel names are shown for context; they do not create separate projects.") || !tt.HasText("/projects/winc") {
-		t.Fatal("unchecked branch/name missing")
+	if !tt.HasText("feat/native-tabs") || !tt.HasText("/projects/winc-tabs") {
+		t.Fatal("child worktree should be listed under its primary project")
+	}
+	// Clicking a child label must not uncheck it independently from its root project.
+	if tt.HasText("Workbench / Review Center") || !tt.HasText("/projects/winc") {
+		t.Fatal("picker header/path missing")
 	}
 	shot("chooser")
 	sent := make(chan string, 2)
@@ -281,20 +288,72 @@ func TestProjectPickerAndArchiveNative(t *testing.T) {
 		return &http.Response{StatusCode: 201, Body: io.NopCloser(strings.NewReader("{\"id\":\"added\"}")), Header: make(http.Header)}, nil
 	})}
 	click("Save selection")
-	select {
-	case path := <-sent:
-		if path != "/projects/winc" {
-			t.Fatal(path)
+	var got []string
+	deadline := time.After(time.Second)
+	for len(got) < 2 {
+		select {
+		case path := <-sent:
+			got = append(got, path)
+		case <-deadline:
+			t.Fatalf("expected root and child worktree imports, got %v", got)
 		}
-	case <-time.After(time.Second):
-		t.Fatal("no project import")
 	}
-	if p.checked["/projects/winc-tabs"] || !loadProjectPrefs(home).Skip["/projects/winc-tabs"] {
-		t.Fatal("unchecked branch not remembered")
+	if strings.Join(got, ",") != "/projects/winc,/projects/winc-tabs" {
+		t.Fatalf("unexpected import order: %v", got)
 	}
-	select {
-	case extra := <-sent:
-		t.Fatalf("unchecked project imported %s", extra)
-	default:
+	if loadProjectPrefs(home).Skip["/projects/winc-tabs"] {
+		t.Fatal("child worktree should not be marked skipped when primary is imported")
+	}
+}
+
+func TestProjectOffersAndDiscoveryGroupWorktrees(t *testing.T) {
+	root := t.TempDir()
+	other := filepath.Join(root, "alpha")
+	main := filepath.Join(root, "d-a-c")
+	child := filepath.Join(root, "d-a-c-wt")
+	for _, d := range []string{other, main} {
+		if e := os.Mkdir(d, 0700); e != nil {
+			t.Fatal(e)
+		}
+	}
+	git := func(dir string, args ...string) {
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=Fixture", "-c", "user.email=a@example.invalid"}, args...)...)
+		if b, e := cmd.CombinedOutput(); e != nil {
+			t.Fatalf("%s: %s", args, b)
+		}
+	}
+	git(main, "init", "-b", "main")
+	git(main, "commit", "--allow-empty", "-m", "first")
+	git(main, "worktree", "add", "-b", "feat/sub", child)
+
+	// When the main repo is not imported yet, its child worktree is grouped inside offer.children.
+	offers := projectOffers(context.Background(), nil, []inv.Folder{{Path: other, Name: "alpha"}, {Path: main, Name: "d-a-c"}})
+	if len(offers) != 2 {
+		t.Fatalf("expected 2 root offers, got %d: %+v", len(offers), offers)
+	}
+	if offers[1].title != "d-a-c" || len(offers[1].children) != 1 || offers[1].children[0].title != "feat/sub" {
+		t.Fatalf("child worktree not nested under d-a-c: %+v", offers)
+	}
+
+	// When the main repo is already imported, its child worktree must not appear orphaned under alpha.
+	existing := []api.Workspace{{ID: "dac-id", Name: "d-a-c", Path: main, ShowInList: true}}
+	offers = projectOffers(context.Background(), existing, []inv.Folder{{Path: other, Name: "alpha"}, {Path: main, Name: "d-a-c"}, {Path: child, Name: "d-a-c-wt"}})
+	if len(offers) != 1 || offers[0].title != "alpha" || len(offers[0].children) != 0 {
+		t.Fatalf("orphan child leaked into offers: %+v", offers)
+	}
+
+	// A previously skipped child worktree of an active imported root is auto-imported.
+	skip := map[string]bool{inv.Key(child): true}
+	var created []string
+	rows := append([]api.Workspace{}, existing...)
+	create := func(_ context.Context, p, n string) (*api.Workspace, error) {
+		created = append(created, p)
+		w := api.Workspace{ID: "wt-id", Path: p, Name: n, ShowInList: true}
+		rows = append(rows, w)
+		return &w, nil
+	}
+	bs, added := discoverLocal(context.Background(), rows, filepath.Join(root, "seen.json"), create, skip)
+	if !added || len(created) != 1 || inv.Key(created[0]) != inv.Key(child) || bs["wt-id"].Root != "dac-id" {
+		t.Fatalf("expected child worktree auto-import, added=%v created=%v bs=%v", added, created, bs)
 	}
 }
