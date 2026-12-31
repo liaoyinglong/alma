@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -189,9 +190,11 @@ func TestProjectPickerAndArchiveNative(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("ALMA_LITE", "1")
 	t.Setenv("ALMA_DATA_DIR", home)
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(home, "prefs.json"))
 	t.Setenv("HC_SOCKET", filepath.Join(home, "none"))
 	t.Setenv("HERDR_SOCKET_PATH", filepath.Join(home, "none2"))
 	a := New()
+	defer a.Close()
 	a.threadsReady = true
 	a.sidebarMode = "project"
 	a.sidebarShown = true
@@ -201,26 +204,78 @@ func TestProjectPickerAndArchiveNative(t *testing.T) {
 	a.threads = []api.Thread{{ID: "r", Title: "Release checklist", WorkspaceID: &main, UpdatedAt: at}, {ID: "w", Title: "Review UI", WorkspaceID: &child, UpdatedAt: at}}
 	a.sb.workspaces = []api.Workspace{{ID: main, Name: "Alma", Path: filepath.Join(home, "alma"), ShowInList: true}, {ID: child, Name: "Alma checkout", Path: filepath.Join(home, "topic"), ShowInList: true}}
 	a.sb.discovery.branches = map[string]projectBranch{main: {main, main, "main", "/projects/alma", true}, child: {child, main, "feat/import", "/projects/topic", false}}
-	p := &a.sb.discovery.picker
+
+	// Loopback client transport is a deterministic backend fixture, not a
+	// live Herdr or Alma account. Create/list use the actual workspace API.
+	var mu sync.Mutex
+	backend := append([]api.Workspace(nil), a.sb.workspaces...)
+	sent := make(chan string, 8)
+	posts := make(chan func(), 128)
+	a.post = func(fn func()) {
+		select {
+		case posts <- fn:
+		case <-a.ctx.Done():
+		}
+	}
+	a.client = api.NewClient("http://127.0.0.1:23232")
+	a.client.HTTP = &http.Client{Transport: treeTransport(func(r *http.Request) (*http.Response, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		body := "{}"
+		status := 200
+		if r.URL.Path == "/api/workspaces" {
+			switch r.Method {
+			case "POST":
+				var req struct{ Path, Name string }
+				_ = json.NewDecoder(r.Body).Decode(&req)
+				w := api.Workspace{ID: "added-" + req.Name, Name: req.Name, Path: req.Path, ShowInList: true}
+				backend = append(backend, w)
+				b, _ := json.Marshal(w)
+				body, status = string(b), 201
+				sent <- req.Path
+			case "GET":
+				b, _ := json.Marshal(backend)
+				body = string(b)
+			}
+		}
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+	})}
+
+	d := &a.sb.discovery
+	d.client, d.next = a.client, time.Now().Add(time.Hour)
+	p := &d.picker
 	p.loaded = true
 	p.prefs = loadProjectPrefs(home)
-	p.offers = []projectOffer{{
-		key: "/projects/winc", root: "/projects/winc", title: "Winc", path: "/projects/winc",
-		children: []projectOffer{{key: "/projects/winc-tabs", root: "/projects/winc", title: "feat/native-tabs", path: "/projects/winc-tabs", child: true}},
-	}}
+	p.offers = []projectOffer{
+		{key: inv.Key(a.sb.workspaces[0].Path), root: inv.Key(a.sb.workspaces[0].Path), title: "Already installed", path: a.sb.workspaces[0].Path},
+		{key: "/projects/next-tools", root: "/projects/next-tools", title: "next-tools", path: "/projects/next-tools"},
+		{key: "/projects/winc", root: "/projects/winc", title: "Winc", path: "/projects/winc", children: []projectOffer{
+			{key: "/projects/winc-tabs", root: "/projects/winc", title: "feat/native-tabs", path: "/projects/winc-tabs", child: true},
+		}},
+		{key: "/projects/vscode-chat", root: "/projects/vscode-chat", title: "VSCode Chat", path: "/projects/vscode-chat"},
+	}
 	tt := ui.NewTester(a.View, 1000, 680)
 	frames := func() {
-		for i := 0; i < 24; i++ {
-			tt.Advance(20 * time.Millisecond)
+		for i := 0; i < 12; i++ {
+			for {
+				select {
+				case fn := <-posts:
+					fn()
+				default:
+					goto frame
+				}
+			}
+		frame:
+			tt.Advance(25 * time.Millisecond)
 			tt.Frame()
 		}
 	}
 	shot := func(name string) {
-		if d := os.Getenv("ALMA_PROJECT_SHOTS"); d != "" {
+		if dir := os.Getenv("ALMA_PROJECT_SHOTS"); dir != "" {
 			tt.SetRendering(true)
 			defer tt.SetRendering(false)
 			tt.Frame()
-			f, e := os.Create(filepath.Join(d, name+".png"))
+			f, e := os.Create(filepath.Join(dir, name+".png"))
 			if e != nil {
 				t.Fatal(e)
 			}
@@ -233,14 +288,15 @@ func TestProjectPickerAndArchiveNative(t *testing.T) {
 	click := func(label string) {
 		t.Helper()
 		if e := tt.Click(label); e != nil {
-			t.Fatal(e)
+			t.Fatalf("%s: %v; texts=%v", label, e, tt.Texts())
 		}
 		frames()
 	}
 	frames()
-	if tt.HasText("Design / Native panel") {
-		t.Fatal("Herdr pane names must not appear in project tree")
+	if strings.Contains(strings.Join(tt.Texts(), "|"), "Import from Herdr") || tt.HasText("Archived projects (1)") || !tt.HasText("Add project") {
+		t.Fatalf("duplicate or empty recovery entry: %v", tt.Texts())
 	}
+	shot("quickpick-sidebar-single-entry")
 	if e := tt.RightClick("Alma"); e != nil {
 		t.Fatal(e)
 	}
@@ -249,47 +305,88 @@ func TestProjectPickerAndArchiveNative(t *testing.T) {
 	if tt.HasText("feat/import") || tt.HasText("Release checklist") || !loadProjectPrefs(home).Archived[main] {
 		t.Fatal("archive must hide and persist entire family")
 	}
-	shot("archived")
-	t.Log("opening native project picker")
-	click("Import from Herdr (1)")
-	if !tt.HasText("Archived in this sidebar") {
-		t.Fatal("missing restore section")
+	click("Archived projects (1)")
+	if !p.archivedOpen || p.open || !tt.HasText("Restore Alma") {
+		t.Fatal("separate archived recovery missing")
 	}
-	t.Log("restore entry visible")
-	shot("restore")
+	shot("quickpick-archived")
 	click("Restore Alma")
-	click("Cancel")
-	if !tt.HasText("feat/import") || loadProjectPrefs(home).Archived[main] {
+	if p.archivedOpen || !tt.HasText("feat/import") || loadProjectPrefs(home).Archived[main] {
 		t.Fatal("restore must keep original checkout and chats")
 	}
-	shot("restored-tree")
-	t.Log("opening native project picker")
-	click("Import from Herdr (1)")
-	if !p.checked["/projects/winc"] {
-		t.Fatal("new offers were not preselected")
+	click("Add project")
+	if !p.open || p.archivedOpen || tt.HasText("Already installed") || tt.HasText("feat/native-tabs") {
+		t.Fatalf("unified picker first state: %v", tt.Texts())
 	}
-	if !tt.HasText("feat/native-tabs") || !tt.HasText("/projects/winc-tabs") {
-		t.Fatal("child worktree should be listed under its primary project")
+	if p.selected() != 4 || !tt.HasText("Add 4 projects") || !tt.HasText("Open folder…") {
+		t.Fatalf("wrong default count: %d %v", p.selected(), tt.Texts())
 	}
-	// Clicking a child label must not uncheck it independently from its root project.
-	if tt.HasText("Workbench / Review Center") || !tt.HasText("/projects/winc") {
-		t.Fatal("picker header/path missing")
+	click("Expand Winc worktrees")
+	if !tt.HasText("feat/native-tabs") || !tt.HasText("../winc-tabs") {
+		t.Fatalf("root worktree hierarchy not visible: %v", tt.Texts())
 	}
-	shot("chooser")
-	sent := make(chan string, 2)
-	a.post = func(func()) {}
-	a.client = api.NewClient("http://127.0.0.1:23232")
-	a.client.HTTP = &http.Client{Transport: treeTransport(func(r *http.Request) (*http.Response, error) {
-		if r.Method == "POST" && r.URL.Path == "/api/workspaces" {
-			var body struct{ Path string }
-			_ = json.NewDecoder(r.Body).Decode(&body)
-			sent <- body.Path
-		}
-		return &http.Response{StatusCode: 201, Body: io.NopCloser(strings.NewReader("{\"id\":\"added\"}")), Header: make(http.Header)}, nil
-	})}
-	click("Save selection")
+	click("Select none")
+	if p.selected() != 0 || !tt.HasText("0 selected") {
+		t.Fatal("select none failed")
+	}
+	click("Select all")
+	if p.selected() != 4 || !tt.HasText("Add 4 projects") {
+		t.Fatal("select all failed")
+	}
+	click("Select none")
+	click("Winc")
+	if p.selected() != 2 || !tt.HasText("Add 2 projects") {
+		t.Fatalf("root selection did not include child: %d", p.selected())
+	}
+	shot("quickpick-light-expanded")
+	click("Search projects")
+	tt.Type("native-tabs")
+	frames()
+	if p.query != "native-tabs" || !tt.HasText("feat/native-tabs") || tt.HasText("next-tools") || p.selected() != 2 {
+		t.Fatalf("worktree search lost root or selection: %q %v", p.query, tt.Texts())
+	}
+	shot("quickpick-search")
+	// On this headless native fixture the OS picker cannot open. Its
+	// real cancel callback must return to the same populated chooser.
+	click("Open folder…")
+	if !p.open || p.query != "native-tabs" || p.selected() != 2 {
+		t.Fatal("folder picker cancel did not restore the previous selection")
+	}
+	tt.Key(0, ui.KeyEscape)
+	frames()
+	if p.open {
+		t.Fatal("Escape did not dismiss the project picker")
+	}
+	click("Add project")
+	// The search receives native input without first clicking the field.
+	tt.Type("not-there")
+	frames()
+	if p.query != "not-there" || !tt.HasText("No matching projects") || !tt.HasText("Open folder…") {
+		t.Fatalf("search autofocus/empty result failed: %q %v", p.query, tt.Texts())
+	}
+	shot("quickpick-empty")
+	tt.Key(0, ui.KeyEscape)
+	frames()
+	click("Add project")
+	click("Select none")
+	click("Expand Winc worktrees")
+	click("Winc")
+	// The same actual modal stays usable in a narrow window and dark theme.
+	a.themeSetting = "dark"
+	tt.SetDark(true)
+	tt.SetSize(500, 620)
+	frames()
+	if !tt.HasText("Add 2 projects") || !tt.HasText("Open folder…") || !tt.HasText("feat/native-tabs") {
+		t.Fatalf("narrow picker clipped actions: %v", tt.Texts())
+	}
+	shot("quickpick-dark-narrow")
+	tt.SetSize(1000, 680)
+	a.themeSetting = "light"
+	tt.SetDark(false)
+	frames()
+	click("Add 2 projects")
 	var got []string
-	deadline := time.After(time.Second)
+	deadline := time.After(2 * time.Second)
 	for len(got) < 2 {
 		select {
 		case path := <-sent:
@@ -301,8 +398,54 @@ func TestProjectPickerAndArchiveNative(t *testing.T) {
 	if strings.Join(got, ",") != "/projects/winc,/projects/winc-tabs" {
 		t.Fatalf("unexpected import order: %v", got)
 	}
-	if loadProjectPrefs(home).Skip["/projects/winc-tabs"] {
-		t.Fatal("child worktree should not be marked skipped when primary is imported")
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); {
+		frames()
+		if !p.saving && !p.open && len(a.sb.workspaces) == 4 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if p.saving || p.open || len(a.sb.workspaces) != 4 || !tt.HasText("Winc") {
+		t.Fatalf("import did not refresh project sidebar: %v", tt.Texts())
+	}
+	if pref := loadProjectPrefs(home); pref.Skip["/projects/winc-tabs"] || !pref.Imported["/projects/winc"] || !pref.Skip["/projects/next-tools"] || !pref.Skip["/projects/vscode-chat"] {
+		t.Fatalf("selection persistence incorrect: %+v", pref)
+	}
+	select {
+	case extra := <-sent:
+		t.Fatalf("unchecked or already installed project imported: %s", extra)
+	default:
+	}
+	shot("quickpick-after-import")
+}
+
+func TestProjectQuickPickSearchPathsAndSelection(t *testing.T) {
+	p := projectPicker{offers: []projectOffer{
+		{key: "r", title: "Alma", path: "C:/Users/Leon/Work/Alma", children: []projectOffer{{key: "c", title: "fix/sidebar", path: "C:/Users/Leon/Work/Alma-wt"}}},
+		{key: "b", title: "Beta", path: "/work/beta"},
+	}, prefs: projectPrefs{Skip: map[string]bool{"b": true}}}
+	p.syncChecked()
+	if p.selected() != 2 {
+		t.Fatal(p.selected())
+	}
+	p.query = "fix/sidebar"
+	if rows := p.visibleRows(); len(rows) != 1 || !rows[0].expanded || rows[0].offer.key != "r" || len(rows[0].children) != 1 {
+		t.Fatal(rows)
+	}
+	if p.selected() != 2 {
+		t.Fatal("filter changed selection")
+	}
+	if got := projectPathHint("C:/Users/Leon/Work/Alma", "c:/users/leon"); got != "~/Work/Alma" {
+		t.Fatal(got)
+	}
+	if got := projectPathHint("/home/fixture/projects/a/b/repo", "/home/fixture"); got != "~/…/b/repo" {
+		t.Fatal(got)
+	}
+	if got := projectChildHint("/projects/winc", "/projects/winc-tabs", ""); got != "../winc-tabs" {
+		t.Fatal(got)
+	}
+	if got := projectPathHint("/", ""); got != "/" {
+		t.Fatal(got)
 	}
 }
 

@@ -712,7 +712,7 @@ function Composer(props: { state: ViewState; actions: Actions }) {
         }
     );
     const currentModel = () => props.state.models.find(m => m.id === props.state.model);
-    const modelLabel = () => currentModel()?.title || 'Model';
+    const modelLabel = () => currentModel()?.title || 'Select model…';
     const effortLabel = () => effortTitle(props.state.efforts.find(e => e.id === props.state.effort)?.title || props.state.effort,true);
     function closeModel(){setModelOpen(false);queueMicrotask(()=>document.getElementById('modelButton')?.focus());}
     function closeEffort(){setEffortOpen(false);queueMicrotask(()=>document.getElementById('effortButton')?.focus());}
@@ -831,13 +831,13 @@ function Composer(props: { state: ViewState; actions: Actions }) {
                         title={modelLabel()+(currentModel()?.provider?' · '+currentModel()?.provider:'')}
                         aria-label="Choose model" aria-haspopup="dialog" aria-expanded={modelOpen()?'true':'false'} disabled={!props.state.active}
                         onClick={()=>{if(!modelOpen())props.actions.refreshModels();setModelOpen(!modelOpen());setMoreOpen(false);setEffortOpen(false);}}>
-                        <ProviderGlyph model={currentModel()}/><span>{modelLabel()}<Show when={currentModel()?.provider}><span class="model-provider-name"> · {currentModel()?.provider}</span></Show></span>
+                        <Show when={currentModel()?.providerType}><ProviderGlyph model={currentModel()}/></Show><span>{modelLabel()}</span>
                         <ModelGlyph name="down"/>
                     </button>
                     <Show when={modelOpen()}><ModelPicker state={props.state} actions={props.actions} close={closeModel}/></Show>
                     <Show when={!props.state.effortDisabled||props.state.supportsFast}>
                         <button id="effortButton" class="effort-trigger" title={'Reasoning'+(effortLabel()?' · '+effortLabel():'')} aria-label="Reasoning" aria-haspopup="dialog" aria-expanded={effortOpen()?'true':'false'}
-                            onClick={()=>{setEffortOpen(!effortOpen());setModelOpen(false);setMoreOpen(false);}}><ModelGlyph name="bulb"/><span>{effortLabel()||'Effort'}</span><Show when={props.state.fast}><ModelGlyph name="zap" filled/></Show></button>
+                            onClick={()=>{setEffortOpen(!effortOpen());setModelOpen(false);setMoreOpen(false);}}><ModelGlyph name="bulb"/><Show when={effortLabel()&&effortLabel()!=='Off'}><span>{effortLabel()}</span></Show><Show when={props.state.fast}><ModelGlyph name="zap" filled/></Show></button>
                         <Show when={effortOpen()}><ReasoningPicker state={props.state} actions={props.actions} close={closeEffort}/></Show>
                     </Show>
                     <Show when={props.state.permission && props.state.permission!=='ask'}><button class="permission-badge" title="Permission mode" onClick={()=>setMoreOpen(!moreOpen())}>{props.state.permission}</button></Show>

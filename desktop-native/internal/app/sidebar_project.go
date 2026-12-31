@@ -64,7 +64,7 @@ const (
 	sbPKAdd         // the Add Project row at the list's end
 	sbPKThreadGroup // sb_groups.go: collapsible thread group header inside a project
 	sbPKCheckout
-	sbPKImport
+	sbPKArchived
 	sbPKLgRow // legion_nest.go: virtual commander, Level-1 agent, or Level-2 herdr session
 )
 
@@ -1000,22 +1000,22 @@ func (a *App) sbProjBuild() {
 			items = append(items, sbProjItem{key: sbProjItemKey{sbPKFold, g.id}, kind: sbPKFold, g: gi, hidden: -1})
 		}
 	}
-	if s.discovery.picker.loaded {
-		items = append(items, sbProjItem{key: sbProjItemKey{sbPKImport, ""}, kind: sbPKImport, g: len(groups)})
+	if s.discovery.picker.loaded && localProjectAPI(a.client) && !a.rcRemote() && len(a.archivedProjects()) > 0 {
+		items = append(items, sbProjItem{key: sbProjItemKey{sbPKArchived, ""}, kind: sbPKArchived, g: len(groups)})
 	}
 	if !w3On() { // the retro tree keeps its PROJECTS header and its button
 		// g past the groups: no project's sticky header or motion is its.
 		items = append(items, sbProjItem{key: sbProjItemKey{sbPKAdd, ""}, kind: sbPKAdd, g: len(groups)})
 	}
 	for i := range items { // .nav-sub's margin under each project
-		if items[i].kind == sbPKIdleFold || items[i].kind == sbPKAdd {
+		if items[i].kind == sbPKIdleFold || items[i].kind == sbPKAdd || items[i].kind == sbPKArchived {
 			continue
 		}
 		next := sbPKAdd
 		if i+1 < len(items) {
 			next = items[i+1].kind
 		}
-		items[i].last = next == sbPKHeader || next == sbPKIdleFold || next == sbPKAdd
+		items[i].last = next == sbPKHeader || next == sbPKIdleFold || next == sbPKAdd || next == sbPKArchived
 	}
 	s.proj.groups = groups
 	s.projItems = items
@@ -1085,9 +1085,17 @@ func (a *App) sbNewThreadIn(wsID string) {
 	}()
 }
 
-// sbAddProject is handleAddProject: pick a folder, create the project
-// named after it.
+// Local Lite has one Add project chooser for discovery and manual folders.
+// Full and remote retain their existing folder picker directly.
 func (a *App) sbAddProject() {
+	if localProjectAPI(a.client) && !a.rcRemote() {
+		a.openProjectPicker()
+		return
+	}
+	a.sbAddProjectFolder(nil)
+}
+
+func (a *App) sbAddProjectFolder(cancel func()) {
 	c := a.client
 	if c == nil {
 		return
@@ -1106,7 +1114,7 @@ func (a *App) sbAddProject() {
 			ws = nil
 		}
 		a.update(func() { a.sbProjectAdded(path, ws) })
-	}, nil)
+	}, cancel)
 }
 
 // sbProjectCard is the Project-mode card: the drag strip with its
@@ -1209,7 +1217,6 @@ func (a *App) sbProjectCard(c *ui.Context, p *theme.Palette, op float32) {
 		a.sbResizeHandle(c, p)
 		a.w8ProjDropOverlay(c, p, dropOver)
 	})
-	a.importProjectsDialog(c, p)
 }
 
 // sbSectionTitle is Pinned / Projects: Magpie's .nav-gl (mgLabelText).
@@ -1594,8 +1601,8 @@ func (a *App) sbProjSelectBand(c *ui.Context, p *theme.Palette) {
 
 func (a *App) sbProjItemView(c *ui.Context, p *theme.Palette, it *sbProjItem) {
 	s := &a.sb
-	if it.kind == sbPKImport {
-		a.importProjectsRow(c, p)
+	if it.kind == sbPKArchived {
+		a.archivedProjectsRow(c, p)
 		return
 	}
 	if it.kind == sbPKAdd {

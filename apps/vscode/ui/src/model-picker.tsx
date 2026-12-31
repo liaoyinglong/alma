@@ -59,9 +59,9 @@ function vendorGroups(ms:Option[]):Group[] {
     const groups=new Map<string,Group>();
     for(const m of ms){
         const raw=m.modelId||m.id, id=raw.toLowerCase(), slash=id.indexOf('/'), prefix=slash>0?id.slice(0,slash):'', tail=slash>0?id.slice(slash+1):id;
-        const pre=aliases[prefix]||prefix;
+        const pre=Object.hasOwn(aliases,prefix)?aliases[prefix]:prefix;
         const key=(Object.hasOwn(vendors,pre)?pre:families.find(([re])=>re.test(tail))?.[1])||prefix;
-        const v=vendors[key];let g=groups.get(key);
+        const v=Object.hasOwn(vendors,key)?vendors[key]:undefined;let g=groups.get(key);
         if(!g){g={id:key,name:v?.[0]||(prefix?raw.slice(0,slash):'Other'),brand:v?.[1],models:[]};groups.set(key,g);}
         g.models.push(m);
     }
@@ -142,7 +142,7 @@ export function ModelPicker(props:{state:ViewState;actions:Actions;close:()=>voi
                         <button type="button" class="model-group-title" aria-expanded={!folded().has(g.id)||!!q()?'true':'false'} onClick={()=>{if(q())return;const n=new Set(folded());n.has(g.id)?n.delete(g.id):n.add(g.id);setFolded(n);setHighlighted('')}}><ProviderGlyph model={g.models[0]}/><span>{g.name}</span><Show when={!q()}><ModelGlyph name={folded().has(g.id)?'right':'down'}/></Show></button>
                         <Show when={!folded().has(g.id)||!!q()}><GroupRows group={g}/></Show>
                     </>}>
-                        <button type="button" id={'model-group-'+encodeURIComponent(g.id)} class={'model-group-title model-group-drill '+(highlighted()==='model-group-'+encodeURIComponent(g.id)?'highlighted':'')} data-picker-choice="" data-model-group={g.id} onClick={()=>openGroup(g.id)}><ProviderGlyph model={g.models[0]}/><span>{g.name}</span><Show when={g.models.some(m=>m.id===props.state.model)}><ModelGlyph name="check"/></Show><small>{g.models.length}</small><ModelGlyph name="right"/></button>
+                        <button type="button" id={'model-group-'+encodeURIComponent(g.id)} role="option" aria-selected="false" class={'model-group-title model-group-drill '+(highlighted()==='model-group-'+encodeURIComponent(g.id)?'highlighted':'')} data-picker-choice="" data-model-group={g.id} onClick={()=>openGroup(g.id)}><ProviderGlyph model={g.models[0]}/><span>{g.name}</span><Show when={g.models.some(m=>m.id===props.state.model)}><ModelGlyph name="check"/></Show><small>{g.models.length}</small><ModelGlyph name="right"/></button>
                     </Show>
                 </section>}</For>
             </>}>{g=><GroupRows group={g()}/>}</Show>

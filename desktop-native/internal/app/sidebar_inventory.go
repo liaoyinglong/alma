@@ -93,17 +93,13 @@ func (a *App) discoverProjects(force bool) {
 				}
 				return
 			}
-			d.picker.offers = offers
-			if d.picker.open {
-				for _, o := range offers {
-					if _, ok := d.picker.checked[o.key]; !ok {
-						d.picker.checked[o.key] = !d.picker.prefs.Skip[o.key] && !d.picker.prefs.Imported[o.key]
-					}
-				}
-			}
 			if !d.picker.loaded {
 				d.picker.prefs = prefs
 				d.picker.loaded = true
+			}
+			d.picker.offers = pruneProjectOffers(a.sb.workspaces, offers)
+			if d.picker.open {
+				d.picker.syncChecked()
 			}
 			d.branches = branches
 			a.sb.proj.rev++
