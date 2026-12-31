@@ -42,6 +42,44 @@ export function pruneLiteRuntime(nodeModules, platform, arch) {
     };
     dropPdb(pty);
 
+    // Upstream node-pty postinstall uses third_party/conpty only on Windows,
+    // from win10-<target arch>. Keep the target Windows payload and any
+    // metadata/licenses, not PE binaries that could never load on this host.
+    const conpty = path.join(pty, 'third_party', 'conpty');
+    for (const version of children(conpty)) {
+        if (!version.isDirectory()) continue;
+        for (const entry of children(path.join(conpty, version.name))) {
+            if (!entry.isDirectory()) continue;
+            const m = /^win10-(x64|arm64|ia32)$/.exec(entry.name);
+            if (!m || (platform === 'win32' && m[1] === arch)) continue;
+            const dir = path.join(conpty, version.name, entry.name);
+            for (const binary of ['OpenConsole.exe', 'conpty.dll']) rm(path.join(dir, binary));
+        }
+    }
+
+    // Native WebSocket accelerators use node-gyp-build's platform+arch
+    // prebuild selector. Keep the target's glibc/musl variants and any
+    // unknown layout. Only known native binaries are trimmed.
+    for (const pkg of ['bufferutil', 'utf-8-validate']) {
+        const prebuilds = path.join(nodeModules, pkg, 'prebuilds');
+        for (const entry of children(prebuilds)) {
+            if (!entry.isDirectory()) continue;
+            const m = /^(darwin|linux|win32)-((?:x64|arm64|ia32)(?:\+(?:x64|arm64|ia32))*)$/.exec(entry.name);
+            if (!m || (m[1] === platform && m[2].split('+').includes(arch))) continue;
+            for (const file of children(path.join(prebuilds, entry.name))) {
+                if (file.isFile() && file.name.endsWith('.node')) rm(path.join(prebuilds, entry.name, file.name));
+            }
+        }
+    }
+
+    // font-list loads the native helper only in its Darwin branch; Linux
+    // uses fc-list and Windows its host font lookup. Keep source, metadata
+    // and the bundled license. Do not touch the application's own fonts.
+    if (platform !== 'darwin') {
+        const darwin = path.join(nodeModules, 'font-list', 'libs', 'darwin');
+        for (const binary of ['fontlist', 'fontlist2']) rm(path.join(darwin, binary));
+    }
+
     // Keep compiled native addon and JS loader. A missing addon must not be
     // hidden by claiming a successful trim.
     const sqlite = path.join(nodeModules, 'better-sqlite3');

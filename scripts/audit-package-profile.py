@@ -83,6 +83,16 @@ def main():
                 for entry in (node_modules/'node-pty/prebuilds').glob('*'):
                     if entry.name.startswith(('darwin-', 'win32-', 'linux-arm64', 'linux-ia32')):
                         raise SystemExit('Unexpected foreign node-pty prebuild: '+entry.name)
+                for binary in ['OpenConsole.exe', 'conpty.dll']:
+                    if list((node_modules/'node-pty/third_party/conpty').glob('*/win10-*/'+binary)):
+                        raise SystemExit('Unexpected Windows ConPTY binary in Linux Lite')
+                for helper in ['fontlist','fontlist2']:
+                    if (node_modules/'font-list/libs/darwin'/helper).exists():
+                        raise SystemExit('Unexpected macOS font helper in Linux Lite')
+                for pkg in ['bufferutil','utf-8-validate']:
+                    for subdir in (node_modules/pkg/'prebuilds').glob('*'):
+                        if subdir.name.startswith(('darwin-', 'win32-', 'linux-arm64', 'linux-ia32')) and list(subdir.glob('*.node')):
+                            raise SystemExit('Unexpected foreign prebuild: '+str(subdir))
                 if (node_modules/'better-sqlite3/deps').exists() or (node_modules/'better-sqlite3/src').exists():
                     raise SystemExit('Unexpected SQLite native sources in Lite')
                 fugood = server/'lib/node_modules/@fugood'
