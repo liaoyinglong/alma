@@ -72,8 +72,8 @@ final class ThreadModel {
     let workspace: WorkspaceModel
     private(set) var messages: [ChatMessage] = [] {
         didSet {
-            let nextTail = MessagesTail(messages)
-            if nextTail != tail { tail = nextTail }
+            if redo != nil, redo?.hides == nil { redo?.hold(messages) }
+            retail()
             guard !suppressSubagentRefresh else { return }
             refreshSubagentCache()
             nonStreamingMutationTick &+= 1
@@ -81,8 +81,30 @@ final class ThreadModel {
             recentStreamingIds.removeAll(keepingCapacity: true)
         }
     }
-    /// What the chat page's own body needs of `messages`, set only when it
-    /// changes: a view reading `messages` itself re-runs on every streamed
+    /// The retry or edit under way, until its turn is over however it ends
+    /// (`isGenerating`), so it hides nothing for longer than a turn runs.
+    private(set) var redo: Redo? {
+        didSet {
+            guard redo != oldValue else { return }
+            retail()
+            nonStreamingMutationTick &+= 1
+            userMarksRevision &+= 1
+            recentStreamingIds.removeAll(keepingCapacity: true)
+        }
+    }
+    /// The messages as the page draws them: `messages` without what a retry
+    /// or an edit is replacing.
+    var shown: [ChatMessage] { redo?.shown(messages) ?? messages }
+    private func retail() {
+        let next = MessagesTail(shown)
+        if next != tail { tail = next }
+    }
+    /// The reply whose retry never reached the computer: the error row's
+    /// Retry means that one, not the chat's last.
+    @ObservationIgnored private var failedRetry: String?
+
+    /// What the chat page's own body needs of `shown`, set only when it
+    /// changes: a view reading `shown` itself re-runs on every streamed
     /// delta (up to 30 a second), and the chat page is a big one.
     private(set) var tail = MessagesTail([])
     /// Cached subagent presence and calls, refreshed on structural/tool changes
@@ -104,8 +126,10 @@ final class ThreadModel {
             generatingChangedAt = Date()
             if isGenerating {
                 generatingSince = generatingChangedAt
+                failedRetry = nil
                 armStreamLivenessWatchdog()
             } else {
+                redo = nil
                 speed.reset()
                 streamLivenessTask?.cancel()
                 streamLivenessTask = nil
@@ -574,10 +598,15 @@ final class ThreadModel {
     /// What was said in the side chat itself. By id where the path is known:
     /// a new branch holds none of its copies, and a kept page only the last.
     var sideMessages: [ChatMessage] {
-        guard let side, side.record.base > 0 else { return messages }
-        guard pathKnown else { return Array(messages.dropFirst(side.copies(earlier: earlierCount, held: messages.count))) }
-        let copies = sideCopies
-        return Array(messages.drop { copies.contains($0.id) })
+        guard let side, side.record.base > 0 else { return shown }
+        let own: [ChatMessage]
+        if pathKnown {
+            let copies = sideCopies
+            own = Array(messages.drop { copies.contains($0.id) })
+        } else {
+            own = Array(messages.dropFirst(side.copies(earlier: earlierCount, held: messages.count)))
+        }
+        return redo?.shown(own) ?? own
     }
 
     /// The messages of the side chat itself still on the computer.
@@ -829,6 +858,7 @@ final class ThreadModel {
             let on = ids.contains { $0.string == threadId }
             if on {
                 isGenerating = true
+                replacing(Redo.replaced(in: threadId, snapshot: data))
             } else if isGenerating {
                 if ownSendInFlight {
                     Log.chat.info("snapshot says \(self.threadId) idle; keeping generating for a send in flight")
@@ -847,6 +877,13 @@ final class ThreadModel {
             Log.chat.info("compaction \(self.threadId): snapshot says idle; clearing")
             setCompaction(nil)
         }
+    }
+
+    /// The computer says which message the running turn replaces; nil says
+    /// nothing new (the end of the turn is what ends it).
+    private func replacing(_ id: String?) {
+        guard let id, redo?.id != id else { return }
+        redo = Redo(id, in: messages)
     }
 
     /// A send this page made that the Mac has not echoed yet: its turn may
@@ -1236,6 +1273,8 @@ final class ThreadModel {
         }
         stoppedUnprocessedSteerCount = 0
         isGenerating = true
+        // An edit: what followed the message it changes is about to go.
+        if let replacing { redo = Redo(replacing, after: true, in: messages) }
         lastError = nil
         pendingSend = nil
         sendTick &+= 1
@@ -1251,8 +1290,9 @@ final class ThreadModel {
             pendingSend = optimisticId.map { PendingSend(optimisticId: $0, text: text, files: files, attempt: attempt, replyTo: replyTo, voice: voice) }
             // An edit has no bubble of its own: its words go back into the
             // field, still as the edit, instead of being gone.
-            if let replacing, editing == nil {
-                editing = EditTarget(id: replacing, text: text, replyTo: replyTo)
+            if let replacing {
+                redo = nil
+                if editing == nil { editing = EditTarget(id: replacing, text: text, replyTo: replyTo) }
             }
             // A failed steer leaves the running reply running, as a failed
             // send leaves a room's members thinking.
@@ -1526,13 +1566,32 @@ final class ThreadModel {
     }
 
     func retry(assistantMessageId: String) async {
-        guard let socket = self.socket else { return }
+        await replyAgain(to: assistantMessageId)
+    }
+
+    /// Asks the computer for a reply again: in place of `id`, or a new one
+    /// to the message the chat ends on. A request that can't go says so, and
+    /// the reply it was to replace is back.
+    private func replyAgain(to id: String?) async {
         stoppedUnprocessedSteerCount = 0
+        let was = isGenerating
         isGenerating = true
+        if let id { redo = Redo(id, in: messages) }
         lastError = nil
+        sendsInFlight += 1
+        defer { sendsInFlight -= 1 }
         sideAsks()
         let limits = await sideTurn()
-        try? await socket.generate(.init(threadId: threadId, model: ownModel ?? app.selectedModel, text: nil, retryOfMessageId: assistantMessageId, side: limits))
+        do {
+            guard let socket = self.socket else { throw RelayError.notConnected }
+            try await socket.generate(.init(threadId: threadId, model: ownModel ?? app.selectedModel, text: nil, retryOfMessageId: id, regenerate: id == nil, side: limits))
+        } catch {
+            Log.chat.error("retry \(self.threadId) failed: \(error.localizedDescription)")
+            redo = nil
+            if !was { isGenerating = false }
+            failedRetry = id
+            lastError = error.localizedDescription
+        }
         await sideAsked()
     }
     /// A new chat from this one up to `messageId`, opened over this one so
@@ -1611,6 +1670,10 @@ final class ThreadModel {
             return
         }
         if draftId != nil, thread == nil { _ = await ensureCreated(); return }
+        if let id = failedRetry, isListed(id) {
+            await retry(assistantMessageId: id)
+            return
+        }
         let settled = messages.filter { !$0.isOptimistic && ($0.role == .user || $0.role == .assistant) }
         // A turn that failed before writing its reply leaves the thread on
         // the user's message. Retrying "the last assistant" then retried the
@@ -1627,14 +1690,7 @@ final class ThreadModel {
 
     /// A new reply to the user message the thread ends on.
     func regenerateFromEnd() async {
-        guard let socket = self.socket else { return }
-        stoppedUnprocessedSteerCount = 0
-        isGenerating = true
-        lastError = nil
-        sideAsks()
-        let limits = await sideTurn()
-        try? await socket.generate(.init(threadId: threadId, model: ownModel ?? app.selectedModel, text: nil, regenerate: true, side: limits))
-        await sideAsked()
+        await replyAgain(to: nil)
     }
 
     func dismissStoppedSteerNotice() {
@@ -2003,6 +2059,7 @@ final class ThreadModel {
             }
             isGenerating = on
             if on {
+                replacing(e.data["replacesMessageId"]?.string)
                 stoppedUnprocessedSteerCount = 0
                 if retryStatus?.staysWhenStarting(e.data["model"]?.string) != true { retryStatus = nil }
                 noteStreamActivity()

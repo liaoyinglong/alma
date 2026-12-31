@@ -39,6 +39,7 @@ import { isStreamTerminationError } from './stream-termination';
 import { ANNOUNCED_NUDGE, announcedNextStep, MAX_ANNOUNCED_CONTINUES } from './announced-next-step';
 import { CompletionRecovery } from './completionRecovery';
 import {
+    deliverEndResource,
     mergeEndResources,
     parseThreadFileDelivery,
     prepareThreadFileResource,
@@ -8280,7 +8281,7 @@ export class APIServer {
                         throw new ThreadFileDeliveryError(409, 'File delivery message is unavailable');
                     }
                     const updated = databaseService.updateMessageMetadata(messageId, {
-                        endResources: mergeEndResources(current.metadata?.endResources, [resource]),
+                        endResources: deliverEndResource(current.metadata?.endResources, resource),
                     });
                     if (!updated) throw new ThreadFileDeliveryError(409, 'File delivery message is unavailable');
                     this.broadcastThreadSync('message_updated', this.enrichMessageForBroadcast(updated));
@@ -28753,7 +28754,10 @@ ${memoryList}`;
         // (the next send would then silently use it). Ephemeral switches (image gen) excepted.
         const once = opts?.ephemeralModel || opts?.standInModel;
         databaseService.updateThread(threadId, { isGenerating: true, ...(once ? {} : { model }) });
-        this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: true, model, ...(once ? { ephemeralModel: true } : {}) });
+        // A retry names the reply it replaces: the row stays in the thread until the
+        // new one is written, and every client takes it off the screen from here on.
+        const replaces = opts?.retryOfMessageId ? { replacesMessageId: opts.retryOfMessageId } : {};
+        this.broadcastThreadSync('thread_generating', { id: threadId, isGenerating: true, model, ...(once ? { ephemeralModel: true } : {}), ...replaces });
 
         // Get the thread's workspace for tool execution context
         const thread = databaseService.getThreadById(threadId);
@@ -30633,6 +30637,7 @@ ${memoryList}`;
                 isGenerating: true,
                 model,
                 ...(once ? { ephemeralModel: true } : {}),
+                ...(opts?.retryOfMessageId ? { replacesMessageId: opts.retryOfMessageId } : {}),
             });
         };
         if (!presendInGo) markGenerating();

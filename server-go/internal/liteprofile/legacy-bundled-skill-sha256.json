@@ -10,6 +10,7 @@
     "b3693060f916d8e468e086aba7405a697fe0d3fdc6864c7e481c44a523cd037f"
   ],
   "bots": [
+    "33bdb06b06ee684efaf35dcc01caa2e288be36144ca2110af24d813fe5e7228c",
     "aa14daa77377454c54a99bbc37dcacd112bac04cbfa1821e1cfae003b8976f6c"
   ],
   "browser": [
@@ -31,6 +32,7 @@
     "2e6a30e1464a54c43d09b754ef72cbd23baa845ad6de8f75b2466cbde21f9a01"
   ],
   "herdr": [
+    "8fa91437fff3f9ee09b09f9d98e29ed95d5ee2f91dbde6b4877c3767be5fcf39",
     "dcdda72da9ea12db09e9c88fbd757acf4f53e1978a09ad702332dd3313b127a5"
   ],
   "image-gen": [
@@ -85,6 +87,7 @@
     "314ae76baf9a948d948ad6434d6bfc795f4e6af256d46e927828635e95da93ec"
   ],
   "send-file": [
+    "5e422e589861f6538444f442794ca3ef533d8c9d69437f8c8e8b66d23a7726b2",
     "79a4608ba0eca00e890499ad543ee629a36723eb4062786a925ed838b81b456c"
   ],
   "skill-hub": [
@@ -100,6 +103,7 @@
     "844558f2f9124d07ae0227fa9b8f20abb9da4d57984198cdf26c75abbe1f2d74"
   ],
   "theme-creator": [
+    "26d156974bd3bb7e5deb53aa67ad0407f02ab3d3d630045133427bcabb3a2260",
     "40b04cb0a6f26fa58ed884f85abcd43520d3d48dd6bac1939105d926be508f4f"
   ],
   "thread-management": [

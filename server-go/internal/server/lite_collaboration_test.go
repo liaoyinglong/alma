@@ -208,6 +208,18 @@ func TestLiteCollaborationHerdrHTTP(t *testing.T) {
 			t.Errorf("%s: %d", path, w.Code)
 		}
 	}
+	// The new Full-only account failover routes must not invoke any agent,
+	// inspect login hints, or dispatch a coding task when in Lite.
+	for _, tc := range []struct{ method, path string }{
+		{"GET", "/api/herdr/failover-candidates?pane=fixture"},
+		{"POST", "/api/herdr/handoff"},
+	} {
+		w := httptest.NewRecorder()
+		s.ServeHTTP(w, httptest.NewRequest(tc.method, "http://127.0.0.1"+tc.path, nil))
+		if w.Code != 404 {
+			t.Errorf("%s %s: %d", tc.method, tc.path, w.Code)
+		}
+	}
 	w := httptest.NewRecorder()
 	s.ServeHTTP(w, httptest.NewRequest("GET", "http://127.0.0.1/api/herdr/info", nil))
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"online":false`) {

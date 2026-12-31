@@ -84,7 +84,7 @@ describe('Lite runtime profile', () => {
             const info = await fetch(url + '/api/herdr/info');
             expect(info.status).toBe(200);
             expect((await info.json()).online).toBe(false);
-            for (const path of ['/api/herdr/launch','/api/herdr/agents','/api/herdr/setup/install','/api/herdr/rpc','/ws/herdr']) {
+            for (const path of ['/api/herdr/launch','/api/herdr/agents','/api/herdr/setup/install','/api/herdr/rpc','/api/herdr/handoff','/api/herdr/failover-candidates','/ws/herdr']) {
                 expect(liteHerdrPath(path)).toBe(true);
                 expect((await fetch(url + path)).status).toBe(404);
             }
