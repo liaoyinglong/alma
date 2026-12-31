@@ -10,7 +10,7 @@ it('Lite keeps optional schemas discoverable without advertising them on every s
     const catalog = new Set(names);
     expect(buildInitialActiveTools([],catalog,false)).toEqual(['ToolSearch','AskUserQuestion']);
     expect(liteBuiltinMatches('图表',names,1)).toEqual(['pieChart']);
-    expect(liteBuiltinMatches('slides', names,3)).toEqual(['PresentationCreate']);
+    expect(liteBuiltinMatches('slides', names,3)).toEqual([]);
     expect(liteBuiltinMatches('BrowserOpen',names,10)).toEqual([]);
     const prior=earlierLoadedTools([{loadedTools:['pieChart','BrowserOpen']}],catalog);
     expect(prior).toEqual(['pieChart']);

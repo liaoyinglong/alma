@@ -1,7 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import { shouldEnablePresentationSkill } from './presentation-routing';
 
 describe('shouldEnablePresentationSkill', () => {
+    beforeEach(() => vi.stubEnv('ALMA_LITE','0'));
+    afterEach(() => vi.unstubAllEnvs());
+    it('does not route standalone slide tasks or attachments in Lite', () => {
+        vi.stubEnv('ALMA_LITE','1');
+        expect(shouldEnablePresentationSkill('Create a presentation')).toBe(false);
+        expect(shouldEnablePresentationSkill('', [{type:'file',filename:'deck.pptx'}])).toBe(false);
+    });
     it.each([
         '帮我生成一份 PPT',
         'Create a presentation for the board',

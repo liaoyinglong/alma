@@ -35,6 +35,19 @@ function makeExtractor(hfId: string) {
     return fn;
 }
 
+describe('Lite physically omitted local embedding', () => {
+    it('never tries to load a runtime or download a model when disabled', async () => {
+        const svc = new LocalEmbeddingService({inProcess:true,disabled:()=>true});
+        pipelineMock.mockClear();
+        svc.initialize();
+        expect(svc.getAvailableModels()).toEqual([]);
+        expect(svc.deleteModel('bge-small-en-v1.5')).toBe(false);
+        await expect(svc.generateEmbedding('text')).rejects.toThrow('Local embeddings unavailable in Lite');
+        expect(() => svc.startDownload('bge-small-en-v1.5',()=>{})).toThrow('Local embeddings unavailable in Lite');
+        expect(pipelineMock).not.toHaveBeenCalled();
+    });
+});
+
 describe('LocalEmbeddingService model cache', () => {
     beforeEach(() => {
         pipelineMock.mockReset();

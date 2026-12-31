@@ -186,6 +186,24 @@ func ComputerUsePath(path string) bool {
 	return false
 }
 
+// PackagingFeaturePath disables optional physical runtimes before routing/waking Node.
+func PackagingFeaturePath(path string) bool {
+	if !Enabled() {
+		return false
+	}
+	p := strings.ToLower(path)
+	for _, base := range []string{"/api/local-embeddings", "/api/presentations", "/__alma_go/local-embeddings"} {
+		if p == base || strings.HasPrefix(p, base+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func DisabledBuiltin(name string) bool {
+	return BrowserBuiltin(name) || (Enabled() && strings.HasPrefix(name, "Presentation"))
+}
+
 // BrowserBuiltin applies only to the built-in registry, not external tools.
 func BrowserBuiltin(name string) bool {
 	return Enabled() && (strings.HasPrefix(name, "Browser") || strings.HasPrefix(name, "ChromeRelay"))

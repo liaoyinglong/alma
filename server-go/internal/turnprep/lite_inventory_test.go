@@ -103,11 +103,19 @@ func TestLiteCoreToolSet(t *testing.T) {
 				t.Fatalf("missing chosen ordinary tool %s", name)
 			}
 		}
+		// Ten standalone PPT tools are Full-only, in addition to the
+		// existing 24 browser tools. The explicitly chosen normal tools and
+		// existing chart/widget delta must not change.
+		for _, name := range []string{"PresentationCreate", "PresentationUpsertSlide", "PresentationValidate", "PresentationRender", "PresentationReview", "PresentationInspectTemplate", "PresentationExtractMaterial", "PresentationListDesigns", "PresentationListIcons", "PresentationListLayouts"} {
+			if slices.Contains(catalog, name) != (mode == "0") {
+				t.Fatalf("profile %s: incorrect PPT catalog membership: %s", mode, name)
+			}
+		}
 		if mode == "0" {
 			beforeCatalog = catalog
 			beforeGated = gated
 			beforeActive = active
-		} else if len(beforeCatalog)-len(catalog) != 24 || len(beforeGated)-len(gated) != 4 || len(beforeActive)-len(active) != 4 {
+		} else if len(beforeCatalog)-len(catalog) != 34 || len(beforeGated)-len(gated) != 4 || len(beforeActive)-len(active) != 4 {
 			t.Fatal("ordinary selected tool set differs")
 		}
 	}

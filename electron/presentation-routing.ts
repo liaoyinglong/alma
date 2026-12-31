@@ -1,3 +1,4 @@
+import { liteEnabled } from './lite-profile';
 const PRESENTATION_WORD = /(?:\bpptx?\b|\bpower\s*point\b|\bpresentation\b|\bslide\s*deck\b|\bslides\b|演示文稿|幻灯片|课件)/iu;
 const PRESENTATION_FILE = /\.pptx?(?:\b|$)/iu;
 const CREATE_OR_EDIT = /(?:生成|制作|创建|新建|改写|修改|编辑|优化|美化|做(?:一份|个)?|create|generate|make|build|edit|revise|redesign)/iu;
@@ -18,6 +19,7 @@ function containsPresentationAttachment(value: unknown, depth = 0): boolean {
 }
 
 export function shouldEnablePresentationSkill(userText: string, messageParts?: unknown): boolean {
+    if (liteEnabled()) return false;
     const text = userText.trim();
     if (PRESENTATION_WORD.test(text) || PRESENTATION_FILE.test(text)) return true;
     if (CREATE_OR_EDIT.test(text) && REPORT_KIND.test(text)) return true;

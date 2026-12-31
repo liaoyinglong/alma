@@ -17,6 +17,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"io"
 	"io/fs"
 	"os"
@@ -86,6 +87,9 @@ func (t *turn) execNative(def nodebridge.TurnTool, input any, opts ai.ToolExecut
 	if kind == "" {
 		t.noteNodeWhy(opts.ToolCallID, "native kind mismatch")
 		return nil, false, nil
+	}
+	if liteprofile.Enabled() && strings.HasPrefix(kind, "Presentation") {
+		return nil, true, errors.New("Presentation tools unavailable in Lite")
 	}
 	webKind := kind == "WebFetch" || kind == "WebSearch"
 	// A remote workspace's Skill is Node's (skill.ts): its project skills

@@ -44,3 +44,22 @@ func TestCollaborationPath(t *testing.T) {
 		}
 	}
 }
+
+func TestLitePackagingFeature(t *testing.T) {
+	for _, mode := range []string{"0", "1"} {
+		t.Setenv("ALMA_LITE", mode)
+		for _, path := range []string{"/api/local-embeddings/models", "/api/presentations/preview", "/__alma_go/local-embeddings"} {
+			if PackagingFeaturePath(path) != Enabled() {
+				t.Fatalf("%s wrong gate on %s", mode, path)
+			}
+		}
+		for _, path := range []string{"/api/threads", "/api/attachments", "/api/files", "/api/presentations-other", "/ws/screen"} {
+			if PackagingFeaturePath(path) {
+				t.Fatalf("shared route %s", path)
+			}
+		}
+		if DisabledBuiltin("PresentationRender") != Enabled() || DisabledBuiltin("Read") {
+			t.Fatal("wrong builtin gate")
+		}
+	}
+}

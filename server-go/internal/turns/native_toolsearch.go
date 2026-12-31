@@ -385,6 +385,9 @@ func liteBuiltinMatches(query string, allowed []string, limit int) []string {
 	}
 	has := map[string]bool{}
 	for _, n := range allowed {
+		if liteprofile.DisabledBuiltin(n) {
+			continue
+		}
 		if strings.ToLower(n) == q {
 			return []string{n}
 		}

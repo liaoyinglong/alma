@@ -112,7 +112,7 @@ function copy(from: string, to: string) {
 
 const serverBundle = requireFile('bin/server.mjs', 'pnpm build:server');
 const tuiBundle = profile === 'full' ? requireFile('bin/tui.mjs', 'pnpm build:tui') : null;
-const workers = SERVER_WORKERS.filter(worker => profile !== 'lite' || worker.outfile !== 'bin/whisper.worker.js')
+const workers = SERVER_WORKERS.filter(worker => profile !== 'lite' || worker.lite)
     .map(worker => requireFile(worker.outfile, 'pnpm build:server'));
 const webDist = profile === 'full' ? requireFile('desktop-native/build/web/index.html', 'pnpm build:web') : null;
 const vendorTools = liteVendorTools(profile).map(tool => ({
@@ -134,7 +134,7 @@ const lib = path.join(stage, 'lib');
 copy(serverBundle, path.join(lib, 'server.mjs'));
 if (tuiBundle) copy(tuiBundle, path.join(lib, 'tui.mjs'));
 for (const worker of workers) copy(worker, path.join(lib, path.basename(worker)));
-const dependencies = Object.fromEntries(RUNTIME_PACKAGES.filter(pkg => profile !== 'lite' || pkg !== 'discord.js').map(pkg => [pkg, installedVersion(pkg)]));
+const dependencies = Object.fromEntries(RUNTIME_PACKAGES.filter(pkg => profile !== 'lite' || !['discord.js', '@huggingface/transformers'].includes(pkg)).map(pkg => [pkg, installedVersion(pkg)]));
 fs.writeFileSync(path.join(lib, 'package.json'), JSON.stringify({ name: 'alma-server-runtime', version, private: true, dependencies }, null, 2) + '\n');
 const npmCli = path.join(path.dirname(process.execPath), '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js');
 const npm = fs.existsSync(npmCli) ? [process.execPath, npmCli] : ['npm'];
@@ -185,7 +185,7 @@ execFileSync(
     ],
     { cwd: lib, stdio: 'inherit' }
 );
-execFileSync(path.join(stage, 'runtime', 'node'), ['-e', TRANSFORMERS_CHECK], { cwd: lib, stdio: 'inherit' });
+if (profile !== 'lite') execFileSync(path.join(stage, 'runtime', 'node'), ['-e', TRANSFORMERS_CHECK], { cwd: lib, stdio: 'inherit' });
 // The worker bundles beside server.mjs parse as ESM under that runtime.
 for (const worker of workers) {
     execFileSync(path.join(stage, 'runtime', 'node'), ['--check', path.join(lib, path.basename(worker))], { cwd: lib, stdio: 'inherit' });

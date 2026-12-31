@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"log"
 	"os"
 	"time"
@@ -48,6 +49,9 @@ type crystalReads struct {
 // CrystalEmbedLocal is op 'embed-local', told whether Go has a local
 // model loaded.
 func (c *crystalReads) CrystalEmbedLocal(ctx context.Context, texts []string) ([][]float64, bool, error) {
+	if liteprofile.Enabled() {
+		return nil, false, nil
+	}
 	return c.Client.CrystalEmbedLocalGo(ctx, texts, c.GoEmbedReady != nil && c.GoEmbedReady())
 }
 

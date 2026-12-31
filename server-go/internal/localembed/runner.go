@@ -44,6 +44,7 @@ var GoModels = map[string]bool{
 // after three minutes unused. ALMA_NODE_LOCAL_EMBED=1: every model is
 // Node's again.
 type Runner struct {
+	Disabled bool // Lite runtime: never load or download a model
 	CacheDir string
 	Idle     time.Duration                             // 0: 3 minutes
 	Now      func() time.Time                          // nil: time.Now
@@ -141,6 +142,9 @@ func (r *Runner) logf(format string, args ...any) {
 // vector. model is a catalog id or HF id; "" is the catalog's first. Once
 // ctx ends the run stops, with ctx's error.
 func (r *Runner) Embed(ctx context.Context, model, text string) ([]float32, error) {
+	if r != nil && r.Disabled {
+		return nil, errors.New("local embeddings unavailable in Lite")
+	}
 	hfID, ok := r.goHF(model)
 	if !ok {
 		return nil, nodeWhy("local model not run in Go")
@@ -183,7 +187,7 @@ func (r *Runner) Embed(ctx context.Context, model, text string) ([]float32, erro
 
 // goHF is the HF id of model when Go runs it.
 func (r *Runner) goHF(model string) (string, bool) {
-	if r == nil || os.Getenv("ALMA_NODE_LOCAL_EMBED") == "1" {
+	if r == nil || r.Disabled || os.Getenv("ALMA_NODE_LOCAL_EMBED") == "1" {
 		return "", false
 	}
 	hfID := model

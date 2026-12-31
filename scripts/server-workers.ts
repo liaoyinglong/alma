@@ -14,17 +14,18 @@ export interface ServerWorker {
     outfile: string;
     /** Left to Node to resolve from lib/node_modules (native addons, heavy optional deps). */
     external: string[];
+    lite?: true;
 }
 
 export const SERVER_WORKERS: ServerWorker[] = [
     // Whole-table message scans (server.ts scanMessagesOffThread); falls back to the main thread.
-    { outfile: 'bin/messageScan.worker.js', external: ['better-sqlite3'] },
+    { outfile: 'bin/messageScan.worker.js', lite: true, external: ['better-sqlite3'] },
     // Local embedding models (local-embedding-service.ts); falls back to the main thread.
     { outfile: 'bin/embedding.worker.js', external: ['@huggingface/transformers', 'onnxruntime-node', 'onnxruntime-common', 'sharp'] },
     // Local Whisper transcription of channel voice messages (whisper-service.ts).
     { outfile: 'bin/whisper.worker.js', external: ['@fugood/whisper.node'] },
     // JPEG frames for screen capture (screen-portal.ts, activityRecorderService.ts); falls back to a synchronous encode.
-    { outfile: 'bin/jpegEncoder.worker.js', external: [] },
+    { outfile: 'bin/jpegEncoder.worker.js', lite: true, external: [] },
     // Presentation tools and previews (presentations/*Client.ts); no fallback.
     { outfile: 'bin/presentationCompiler.worker.js', external: [] },
     { outfile: 'bin/presentationRenderer.worker.js', external: ['@napi-rs/canvas'] },
