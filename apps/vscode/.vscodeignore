@@ -1,0 +1,6 @@
+test/**
+package.cjs
+*.vsix
+
+ui/**
+.build-deps/**
