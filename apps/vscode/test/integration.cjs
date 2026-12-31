@@ -520,7 +520,8 @@ async function run() {
         await vscode.commands.executeCommand('alma.review.save', comment);
         assert.equal(comment.mode, vscode.CommentMode.Preview);
         assert.equal(reviews.items[0].comment, 'Use the existing shared type as proposed.');
-        await until(() => chat.testState?.reviewCount === 1, 'one native pending review');
+        await until(() => chat.testState?.reviewCount === 1 && chat.testState?.selectedReviews.length === 1,
+            'new native review starts selected in the draft');
         await chat.tell({kind:'testClick',target:'nativeComments'});
         await pause(450);
         await shot('vscode-native-comments');
@@ -531,6 +532,13 @@ async function run() {
         // The actual native QuickPick shown in the Xvfb screenshot is at the
         // center top of the 1440 × 960 window. Click its real checkbox and OK
         // button rather than trying to invoke private quick-input commands.
+        await exec('xdotool', ['mousemove', '438', '86', 'click', '1']);
+        await shot('vscode-native-review-picker-deselected');
+        await exec('xdotool', ['mousemove', '997', '55', 'click', '1']);
+        await until(() => chat.testState?.selectedReviews.length === 0 && chat.testState?.reviewCount === 1
+            && chat.testState?.draft === 'Existing unsent text', 'deselect review without deleting comment or draft');
+        await chat.tell({ kind: 'testClick', target: 'reviewPick' });
+        await pause(500);
         await exec('xdotool', ['mousemove', '438', '86', 'click', '1']);
         await shot('vscode-native-review-picker-selected');
         await exec('xdotool', ['mousemove', '997', '55', 'click', '1']);

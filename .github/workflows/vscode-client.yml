@@ -17,12 +17,13 @@ jobs:
       contents: read
     outputs:
       vscode: ${{ steps.plan.outputs.vscode }}
+      vscode_host: ${{ steps.plan.outputs.vscode_host }}
     steps:
       - uses: actions/checkout@v4
         with:
           # For a PR, checkout is the tested merge commit. Its first parent
           # is the PR base. If that commit is unexpectedly unavailable, all
-          # suites run rather than trusting a truncated path inventory.
+          # routine suites run rather than trusting a truncated path inventory.
           fetch-depth: 2
           # Only route scripts are needed; tree-level diff doesn't fetch blobs.
           sparse-checkout: .github/ci
@@ -38,32 +39,41 @@ jobs:
     if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.vscode != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    env:
+      # Keep normal package/contract checks fail-open even if scope fails;
+      # real host tests require a deliberate request, never a broad diff.
+      RUN_HOST: ${{ github.event_name == 'workflow_dispatch' || needs.scope.outputs.vscode_host == 'true' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - uses: pnpm/action-setup@v4
+      - name: Build and package VSIX (includes UI typecheck)
+        id: bundle
+        run: node apps/vscode/package.cjs
+      - name: Unit contracts
+        run: node --test apps/vscode/test/core.test.cjs
       - uses: actions/setup-go@v5
+        if: env.RUN_HOST == 'true'
         with:
           go-version-file: server-go/go.mod
           cache-dependency-path: server-go/go.sum
-      - name: VSIX and isolated extension test dependencies
-        id: bundle
+      - name: Isolated host test dependencies
+        if: env.RUN_HOST == 'true'
         run: |
-          node apps/vscode/package.cjs
           mkdir -p apps/vscode/test/.deps
           npm install --prefix apps/vscode/test/.deps ws@8
-      - name: Unit contracts
-        run: node --test apps/vscode/test/core.test.cjs
       - name: Download VS Code and virtual display
         id: code_download
+        if: env.RUN_HOST == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y xvfb xdotool imagemagick fonts-noto-cjk libgtk-3-0t64 libnss3 libasound2t64
           mkdir -p "$RUNNER_TEMP/alma-code"
           curl -fL --retry 2 https://update.code.visualstudio.com/latest/linux-x64/stable | tar xzf - -C "$RUNNER_TEMP/alma-code"
       - name: Actual VS Code Webview and native Comments
+        if: env.RUN_HOST == 'true'
         timeout-minutes: 5
         env:
           ALMA_VSCODE_SHOTS: ${{ runner.temp }}/alma-vscode-shots
@@ -81,13 +91,13 @@ jobs:
           xvfb-run -a -s '-screen 0 1440x960x24' timeout --signal=TERM --kill-after=15s 240s "$RUNNER_TEMP/alma-code/VSCode-linux-x64/code" --no-sandbox --use-gl=angle --use-angle=swiftshader --disable-workspace-trust --skip-welcome --skip-release-notes --user-data-dir "$RUNNER_TEMP/alma-code-data" --extensions-dir "$RUNNER_TEMP/alma-code-extensions" --extensionDevelopmentPath "$GITHUB_WORKSPACE/apps/vscode" --extensionTestsPath "$GITHUB_WORKSPACE/apps/vscode/test/integration.cjs" "$RUNNER_TEMP/alma-test-repo"
       - name: Build Alma's actual isolated Go/SQLite fixture
         id: actual_backend
-        if: always() && steps.bundle.outcome == 'success' && steps.code_download.outcome == 'success'
+        if: always() && env.RUN_HOST == 'true' && steps.bundle.outcome == 'success' && steps.code_download.outcome == 'success'
         working-directory: server-go
         run: |
           mkdir -p "$RUNNER_TEMP/alma-real-vscode"
           go test -c -o "$RUNNER_TEMP/alma-real-vscode/backend" ./internal/server
       - name: Actual VS Code host connected to the real Alma backend (offline)
-        if: always() && steps.actual_backend.outcome == 'success'
+        if: always() && env.RUN_HOST == 'true' && steps.actual_backend.outcome == 'success'
         timeout-minutes: 5
         run: |
           sudo unshare --net -- bash -euc '
@@ -97,7 +107,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: alma-vscode-ui
+          name: ${{ env.RUN_HOST == 'true' && 'alma-vscode-ui' || 'alma-vscode-vsix' }}
           path: |
             ${{ runner.temp }}/alma-vscode-shots
             apps/vscode/alma-lite.vsix

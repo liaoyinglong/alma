@@ -1,4 +1,4 @@
-"""Conservative PR routing. Full/manual runs and any unknown input run all suites.
+"""Conservative PR routing. Unknown inputs enable all routine suites, not opt-in host tests.
 
 Use the actual checked-out PR merge result, not GitHub's path filter (which can
 truncate after 300 files). Disable rename detection: both old and new paths count.
@@ -169,9 +169,12 @@ def main() -> None:
     paths: list[str] = []
     jobs = set(JOBS)
     reason = "full run (push or manual)"
-    if os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
+    event = os.environ.get("GITHUB_EVENT_NAME")
+    vscode_host = event == "workflow_dispatch"
+    if event == "pull_request":
         try:
             if full_requested(os.environ["GITHUB_EVENT_PATH"]):
+                vscode_host = True
                 reason = "explicit ci:full request"
             else:
                 paths = checkout_diff(os.environ.get("PR_BASE_SHA", ""))
@@ -182,9 +185,12 @@ def main() -> None:
     # Keep the gate values explicit. Missing outputs or failed planner are
     # additionally treated as "run" by workflows (never silently skip).
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+        # Independent opt-in: a broad path or unavailable diff must not start a GUI.
+        out.write(f"vscode_host={str(vscode_host).lower()}\n")
         for job in sorted(JOBS):
             out.write(f"{job}={str(job in jobs).lower()}\n")
     explanation = f"CI scope: {reason}\nRun: {', '.join(sorted(jobs)) or 'routing only'}\n"
+    explanation += f"VS Code host integration: {'enabled' if vscode_host else 'not requested'}\n"
     print(explanation)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as out:

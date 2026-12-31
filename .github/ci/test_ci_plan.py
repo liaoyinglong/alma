@@ -115,8 +115,9 @@ class PlanTests(unittest.TestCase):
                 event_file.write_text(json.dumps({"pull_request":{"labels":[{"name": name} for name in labels]}}))
                 with patch.dict(os.environ, {"GITHUB_OUTPUT": str(out), "GITHUB_EVENT_NAME": event, "PR_BASE_SHA": base, "GITHUB_STEP_SUMMARY": "", "GITHUB_EVENT_PATH": str(event_file)}):
                     ci.main()
-                self.assertEqual(len(out.read_text().splitlines()),len(ci.JOBS))
-                self.assertTrue(all(line.endswith("=true") for line in out.read_text().splitlines()))
+                outputs = dict(line.split("=", 1) for line in out.read_text().splitlines())
+                self.assertEqual(outputs.pop("vscode_host"), "true" if event == "workflow_dispatch" or labels == ["ci:full"] else "false")
+                self.assertEqual(outputs, {job: "true" for job in ci.JOBS})
             for names in (["ci:full"], ["CI:FULL"], ["ci:full-extra"], ["review-needed"], []):
                 event_file.write_text(json.dumps({"pull_request":{"labels":[{"name": name} for name in names]}}))
                 self.assertEqual(ci.full_requested(str(event_file)), names == ["ci:full"])

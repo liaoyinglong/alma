@@ -42,7 +42,7 @@ The layout/interaction reference is the owner's [VSCode Chat](https://github.com
 
 ## Verification
 
-After building the VSIX or installing the UI dependencies, `node --test apps/vscode/test/core.test.cjs` covers protocol, project isolation, Markdown/link security and streaming dedupe. `pnpm build:vscode` runs Solid 2 typecheck and bundle generation. PR-only CI also runs:
+After building the VSIX or installing the UI dependencies, `node --test apps/vscode/test/core.test.cjs` covers protocol, project isolation, Markdown/link security and streaming dedupe. `pnpm build:vscode` runs Solid 2 typecheck and bundle generation. Routine scoped PR checks build the VSIX and run the Node contracts; they do not download VS Code or start Xvfb. On an explicit full run (`ci:full` on the PR before the next push, or manual dispatch when available; see [CI scope](https://github.com/liaoyinglong/alma/blob/lite/docs/ci-scope.md)), CI also runs:
 
 1. Actual VS Code/Xvfb + an isolated synthetic Alma protocol fixture, real Editor/Comments/QuickPick interactions, grouped model changes, permission API, current-project history and New chat, streamed deltas, attachments, narrow/wide layouts and screenshots.
 2. Actual VS Code/Xvfb + Alma's own temporary Go/SQLite fixture in a loopback-only CI network namespace: real persisted history/model catalog, workspace mapping and newly written thread. The backend deliberately has an unavailable Node and no provider/agent prompt; these are real Go/SQLite/HTTP/WS operations, not live model/account testing.
