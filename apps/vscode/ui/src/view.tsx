@@ -222,7 +222,7 @@ function ChatHeader(props: { state: ViewState; actions: Actions }) {
 function JsonBlock(props: { data: unknown }) {
     return <pre>{typeof props.data === 'string' ? props.data.slice(0, 100000) : JSON.stringify(props.data, null, 2)?.slice(0, 100000)}</pre>;
 }
-function AttachmentPart(props: { part: Part; actions: Actions }) {
+function AttachmentPart(props: { part: Part; actions: Actions; onPreview?: (img: { title: string; url: string }) => void }) {
     const [src, setSrc] = createSignal<string | null>(null);
     createEffect(
         () => [props.part.url, props.part.mediaType] as const,
@@ -241,21 +241,39 @@ function AttachmentPart(props: { part: Part; actions: Actions }) {
             };
         }
     );
+    const tok = () => imageToken(props.part.imageNumber);
+    const label = () => {
+        const name = props.part.filename || 'Attachment';
+        return tok() ? `${tok()} · ${name}` : name;
+    };
+    const open = () => {
+        const s = src();
+        if (s && props.onPreview) props.onPreview({ title: label(), url: s });
+    };
     return (
         <span class="attachment">
             <Show when={src()}>
-                <img src={src() || ''} alt={props.part.filename || 'Image'} />
+                <button type="button" class="attachment-img-btn" aria-label={'Preview ' + label()} title={'Preview ' + label()} onClick={open}>
+                    <img src={src() || ''} alt={label()} />
+                </button>
             </Show>
-            <span>{props.part.filename || 'Attachment'}</span>
+            <span class="attachment-label">
+                <Show when={tok()}>
+                    <button type="button" class="image-ref-chip" title={'Preview ' + label()} onClick={open} disabled={!src()}>
+                        {tok()}
+                    </button>
+                </Show>
+                <span>{props.part.filename || 'Attachment'}</span>
+            </span>
         </span>
     );
 }
-function MessagePart(props: { part: Part; actions: Actions }) {
+function MessagePart(props: { part: Part; actions: Actions; imageRefs?: Record<string, () => void>; onPreview?: (img: { title: string; url: string }) => void }) {
     const open = (file: string) => props.actions.file(file);
     return (
         <Switch>
             <Match when={props.part.type === 'text'}>
-                <Markdown text={props.part.text || ''} open={open} copy={props.actions.copy} />
+                <Markdown text={props.part.text || ''} open={open} copy={props.actions.copy} imageRefs={props.imageRefs} />
             </Match>
             <Match when={props.part.type === 'reasoning'}>
                 <details class="thinking">
@@ -264,7 +282,7 @@ function MessagePart(props: { part: Part; actions: Actions }) {
                 </details>
             </Match>
             <Match when={props.part.type === 'file'}>
-                <AttachmentPart part={props.part} actions={props.actions} />
+                <AttachmentPart part={props.part} actions={props.actions} onPreview={props.onPreview} />
             </Match>
             <Match when={props.part.type === 'dynamic-tool' || props.part.type.startsWith('tool-')}>
                 <ToolPart part={props.part} actions={props.actions} />
@@ -281,19 +299,98 @@ function MessagePart(props: { part: Part; actions: Actions }) {
         </Switch>
     );
 }
-function ChatRow(props: { entry: Entry; last: boolean; generating: boolean; actions: Actions }) {
+function isToolPart(p?: Part) {
+    return !!p && (p.type === 'dynamic-tool' || p.type.startsWith('tool-'));
+}
+function ToolGroup(props: { start: number; row: () => Row; open: boolean; onToggle: (open: boolean) => void; actions: Actions }) {
+    const itemsKey = createMemo(() => {
+        const parts = props.row().message.parts;
+        const out: number[] = [];
+        for (let j = props.start; j < parts.length && isToolPart(parts[j]); j++) out.push(j);
+        return out.join(',');
+    });
+    const items = createMemo(() => {
+        const k = itemsKey();
+        return k ? k.split(',').map(Number) : [];
+    });
+    return (
+        <details
+            class="tools-group"
+            open={props.open}
+            onToggle={e => {
+                if (e.target !== e.currentTarget) return;
+                props.onToggle(e.currentTarget.open);
+            }}
+        >
+            <ToolGroupLabel parts={items().map(j => props.row().message.parts[j])} />
+            <For each={items()}>{j => <MessagePart part={props.row().message.parts[j]} actions={props.actions} />}</For>
+        </details>
+    );
+}
+function ChatRow(props: { entry: Entry; last: boolean; generating: boolean; actions: Actions; onPreview?: (img: { title: string; url: string }) => void }) {
     const row = props.entry.row;
-    const isTool=(i:number)=>{const p=row().message.parts[i];return !!p&&(p.type==='dynamic-tool'||p.type.startsWith('tool-'));};
-    const groups=createMemo(()=>row().message.parts.map((_,i)=>i).filter(i=>!isTool(i)||i===0||!isTool(i-1)));
-    const groupItems=(start:number)=>{const indexes=[start];for(let i=start+1;i<row().message.parts.length&&isTool(i);i++)indexes.push(i);return indexes;};
+    const [groupOpen, setGroupOpen] = createSignal<Record<number, boolean>>({});
+    const groupsKey = createMemo(() => {
+        const parts = row().message.parts;
+        const out: number[] = [];
+        for (let i = 0; i < parts.length; i++) {
+            if (!isToolPart(parts[i]) || i === 0 || !isToolPart(parts[i - 1])) out.push(i);
+        }
+        return out.join(',');
+    });
+    const groups = createMemo(() => {
+        const k = groupsKey();
+        return k ? k.split(',').map(Number) : [];
+    });
+    const imageRefKey = createMemo(() =>
+        row()
+            .message.parts.filter(p => p.type === 'file' && p.url && p.mediaType?.startsWith('image/') && p.imageNumber)
+            .map(p => `${p.imageNumber}\t${p.url}\t${p.filename || ''}`)
+            .join('\n')
+    );
+    const imageRefs = createMemo(() => {
+        const k = imageRefKey();
+        const map: Record<string, () => void> = {};
+        const preview = props.onPreview;
+        if (!preview || !k) return map;
+        for (const line of k.split('\n')) {
+            const [numStr, url, filename] = line.split('\t');
+            const tok = imageToken(Number(numStr));
+            if (!tok || !url || map[tok]) continue;
+            const title = `${tok} · ${filename || 'Image'}`;
+            map[tok] = () => {
+                props.actions
+                    .imageURL(url)
+                    .then(src => {
+                        if (src) preview({ title, url: src });
+                    })
+                    .catch(() => {});
+            };
+        }
+        return map;
+    });
+    const isGroupOpen = (start: number) => {
+        const saved = groupOpen();
+        if (Object.prototype.hasOwnProperty.call(saved, start)) return saved[start];
+        return false;
+    };
+    const setOneGroupOpen = (start: number, open: boolean) => {
+        setGroupOpen(prev => (prev[start] === open ? prev : { ...prev, [start]: open }));
+    };
     return (
         <article class={'message ' + (row().message.role === 'user' ? 'user' : 'assistant')}>
             <div class="label">{row().message.role === 'user' ? 'You' : 'Alma'}</div>
             <div class="content">
-                <For each={groups()}>{i=><Show when={isTool(i)} fallback={<MessagePart part={row().message.parts[i]} actions={props.actions}/>}><details class="tools-group" open={props.generating&&props.last}>
-                    <ToolGroupLabel parts={groupItems(i).map(j=>row().message.parts[j])}/>
-                    <For each={groupItems(i)}>{j=><MessagePart part={row().message.parts[j]} actions={props.actions}/>}</For>
-                </details></Show>}</For>
+                <For each={groups()}>
+                    {i => (
+                        <Show
+                            when={isToolPart(row().message.parts[i])}
+                            fallback={<MessagePart part={row().message.parts[i]} actions={props.actions} imageRefs={imageRefs()} onPreview={props.onPreview} />}
+                        >
+                            <ToolGroup start={i} row={row} open={isGroupOpen(i)} onToggle={open => setOneGroupOpen(i, open)} actions={props.actions} />
+                        </Show>
+                    )}
+                </For>
             </div>
             <Show when={props.last && !props.generating && row().message.role === 'assistant'}>
                 <button class="message-action" onClick={() => props.actions.retry(row().id)}>
@@ -305,7 +402,14 @@ function ChatRow(props: { entry: Entry; last: boolean; generating: boolean; acti
 }
 function ChatTimeline(props: { state: ViewState; rows: Entry[]; actions: Actions }) {
     const [away, setAway] = createSignal(false);
+    const [msgPreview, setMsgPreview] = createSignal<{ title: string; url: string } | null>(null);
+    let previewClose!: HTMLButtonElement;
     let scroll!: HTMLElement;
+    const openPreview = (img: { title: string; url: string }) => {
+        setMsgPreview(img);
+        requestAnimationFrame(() => previewClose?.focus());
+    };
+    const closePreview = () => setMsgPreview(null);
     const measure = () => setAway(scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight > 70);
     createEffect(
         () => [props.rows.length, props.state.generating, props.state.changesOpen, props.state.approvals.length, props.state.questions.length],
@@ -333,7 +437,7 @@ function ChatTimeline(props: { state: ViewState; rows: Entry[]; actions: Actions
                         </div>}
                     >
                         <For each={props.rows}>
-                            {entry => <ChatRow entry={entry} last={props.rows.at(-1) === entry} generating={props.state.generating} actions={props.actions} />}
+                            {entry => <ChatRow entry={entry} last={props.rows.at(-1) === entry} generating={props.state.generating} actions={props.actions} onPreview={openPreview} />}
                         </For>
                     </Show>
                 </div>
@@ -366,6 +470,48 @@ function ChatTimeline(props: { state: ViewState; rows: Entry[]; actions: Actions
             >
                 ↓ Latest
             </button>
+            <Show when={msgPreview()}>
+                {img => (
+                    <div
+                        id="messageImagePreview"
+                        class="image-preview-backdrop"
+                        role="presentation"
+                        onClick={e => {
+                            if (e.target === e.currentTarget) closePreview();
+                        }}
+                    >
+                        <div
+                            class="image-preview"
+                            role="dialog"
+                            aria-modal="true"
+                            aria-label={'Preview ' + img().title}
+                            onKeyDown={e => {
+                                if (e.key === 'Escape') {
+                                    e.stopPropagation();
+                                    closePreview();
+                                } else if (e.key === 'Tab') {
+                                    e.preventDefault();
+                                    previewClose?.focus();
+                                }
+                            }}
+                        >
+                            <div class="image-preview-title">
+                                <span title={img().title}>{img().title}</span>
+                                <button
+                                    ref={previewClose}
+                                    class="icon-btn"
+                                    title="Close preview"
+                                    aria-label="Close preview"
+                                    onClick={closePreview}
+                                >
+                                    ×
+                                </button>
+                            </div>
+                            <img src={img().url} alt={img().title} />
+                        </div>
+                    </div>
+                )}
+            </Show>
         </div>
     );
 }
@@ -454,7 +600,7 @@ function ReviewChip(props: { state: ViewState; actions: Actions }) {
                     <span>
                         {props.state.selectedReviews.length
                             ? props.state.selectedReviews.length + ' review' + (props.state.selectedReviews.length === 1 ? '' : 's')
-                            : props.state.reviewCount + ' review' + (props.state.reviewCount === 1 ? '' : 's')}
+                            : props.state.reviewCount + ' pending'}
                     </span>
                 </button>
                 <Show when={props.state.selectedReviews.length > 0}>

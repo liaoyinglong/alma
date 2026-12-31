@@ -1059,3 +1059,267 @@ details[open]>.activity-group-head>.disclosure,details[open]>summary>.disclosure
 .activity-detail button {border:0;background:transparent;color:var(--vscode-textLink-foreground);font:inherit;font-size:11px;padding:2px;cursor:pointer;}
 .activity-detail button:hover {text-decoration:underline}
 .activity-field pre {margin:2px 0 0;max-height:12em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--vscode-textCodeBlock-background);padding:5px 7px;border-radius:4px;font:11px/1.5 var(--vscode-editor-font-family,monospace);}
+
+/* Accessibility & color-vision-deficiency friendly contrast overrides.
+   Avoid hue-dependent pastel/yellow theme tokens (--vscode-textPreformat-*,
+   faint --vscode-descriptionForeground) that wash out on light/warm themes
+   such as Solarized Light. Derive luminance contrast from foreground/bg. */
+:root {
+    --alma-muted: color-mix(in srgb, var(--vscode-foreground) 68%, var(--alma-bg));
+    --alma-line: color-mix(in srgb, var(--vscode-foreground) 18%, transparent);
+    --alma-link: color-mix(in srgb, var(--vscode-textLink-foreground) 72%, var(--vscode-foreground));
+    --alma-code-bg: color-mix(in srgb, var(--vscode-foreground) 6.5%, transparent);
+}
+button:focus-visible,
+select:focus-visible,
+input:focus-visible {
+    outline: 2px solid var(--alma-focus);
+    outline-offset: 2px;
+}
+.composer textarea,
+.composer textarea:focus,
+.composer textarea:focus-visible {
+    outline: none;
+    border: 0;
+    box-shadow: none;
+}
+pre {
+    border: 1px solid var(--alma-line);
+    color: var(--vscode-foreground);
+}
+code {
+    color: var(--vscode-foreground);
+    background: transparent;
+}
+:not(pre) > code {
+    background: var(--alma-code-bg);
+    border: 0;
+    border-radius: 3px;
+    padding: 0.05em 0.28em;
+    color: var(--vscode-foreground);
+}
+pre code {
+    background: transparent;
+    border: 0;
+    padding: 0;
+}
+.filelink {
+    color: var(--alma-link);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+    text-decoration-thickness: 1px;
+}
+.filelink:hover {
+    color: var(--vscode-foreground);
+    background: color-mix(in srgb, var(--vscode-foreground) 8%, transparent) !important;
+}
+.content ul > li::marker,
+.content ol > li::marker {
+    color: var(--alma-muted);
+}
+.activity-count,
+.activity-kind,
+.disclosure,
+.activity-row summary code,
+.activity-row summary small,
+.activity-field-label span,
+.thinking,
+.message-action {
+    color: var(--alma-muted);
+}
+.message-action {
+    font-weight: 500;
+}
+.activity-row small[data-state="Failed"],
+.activity-row small[data-state="Denied"] {
+    color: color-mix(in srgb, var(--vscode-errorForeground) 78%, var(--vscode-foreground));
+    font-weight: 600;
+    text-decoration: underline dotted;
+}
+.activity-row small[data-state="Running"],
+.activity-row small[data-state="Preparing"] {
+    color: var(--alma-link);
+    font-weight: 600;
+}
+.activity-detail button,
+.slash-label {
+    color: var(--alma-link);
+}
+.skill-chip {
+    color: var(--alma-link);
+    border-color: color-mix(in srgb, var(--alma-link) 32%, transparent);
+    background: color-mix(in srgb, var(--alma-link) 10%, transparent);
+}
+.slash-glyph.slash-skill {
+    color: color-mix(in srgb, #7b5cc4 72%, var(--vscode-foreground));
+}
+.slash-glyph.slash-command {
+    color: color-mix(in srgb, var(--vscode-testing-iconPassed, #2e7d54) 72%, var(--vscode-foreground));
+}
+.slash-glyph.slash-prompt {
+    color: color-mix(in srgb, #9a6b16 72%, var(--vscode-foreground));
+}
+.attachment-ref {
+    color: var(--vscode-foreground);
+    background: color-mix(in srgb, var(--alma-bg) 92%, transparent);
+    border: 1px solid var(--alma-line);
+}
+.image-ref-chip {
+    display: inline-flex;
+    align-items: center;
+    font: 500 0.88em/1.2 var(--vscode-editor-font-family, monospace);
+    color: var(--alma-link);
+    background: color-mix(in srgb, var(--alma-link) 10%, transparent);
+    border: 0;
+    border-radius: 4px;
+    padding: 0.08em 0.32em;
+    margin: 0 0.06em;
+    vertical-align: baseline;
+    cursor: pointer;
+    text-decoration: none;
+}
+.image-ref-chip:hover:not(:disabled) {
+    color: var(--vscode-foreground);
+    background: color-mix(in srgb, var(--alma-link) 14%, var(--alma-code-bg));
+    border-color: var(--alma-link);
+}
+.attachment-img-btn {
+    display: inline-flex;
+    padding: 0;
+    border: 1px solid var(--alma-line);
+    border-radius: 5px;
+    overflow: hidden;
+    cursor: zoom-in;
+    background: transparent;
+}
+.attachment-img-btn:hover {
+    border-color: var(--alma-link);
+}
+.attachment-img-btn img {
+    display: block;
+    max-width: 100%;
+    max-height: 140px;
+    object-fit: contain;
+}
+/* Typography scale: lift body copy from VS Code's 13px/14px default to 15px
+   and bring tool/chrome text up to match so the whole panel feels balanced. */
+body {
+    font-size: 15px;
+    line-height: 1.6;
+}
+.user .content {
+    font-size: 15px;
+    line-height: 1.6;
+}
+.user .content ol,
+.user .content ul {
+    margin: 6px 0 2px;
+    padding-left: 18px;
+}
+.user .content li {
+    margin-bottom: 8px;
+}
+.user .content li:last-child {
+    margin-bottom: 0;
+}
+.user .content .code-block {
+    margin: 4px 0;
+}
+.user .content .code-block .code-copy {
+    position: absolute;
+    top: 3px;
+    right: 4px;
+    padding: 1px 5px;
+    font-size: 11px;
+    opacity: 0;
+    background: color-mix(in srgb, var(--alma-bg) 85%, transparent);
+    border-radius: 3px;
+}
+.user .content .code-block:hover .code-copy,
+.user .content .code-block:focus-within .code-copy {
+    opacity: 1;
+}
+.user .content pre {
+    padding: 4px 8px;
+    margin: 2px 0;
+    font-size: 13px;
+    line-height: 1.45;
+    background: color-mix(in srgb, var(--vscode-foreground) 4.5%, transparent);
+    border: 0;
+    border-left: 2px solid var(--alma-line);
+    border-radius: 0 4px 4px 0;
+}
+.assistant .content {
+    font-size: 15px;
+    line-height: 1.68;
+}
+.composer textarea {
+    font-size: 15px;
+    line-height: 1.55;
+}
+.thinking,
+.activity-group-head,
+.activity-row > summary,
+.attachment-label,
+.model-trigger,
+.popup-item {
+    font-size: 14px;
+}
+.activity-count,
+.activity-row summary code,
+.activity-row summary small,
+.activity-field-label span,
+.message-action,
+.message .label,
+.thread-title {
+    font-size: 13px;
+}
+.activity-field pre {
+    font-size: 13px;
+}
+/* Quiet borderless tool disclosures: no stacked box grid. */
+.tools-group {
+    border: 0;
+    border-radius: 0;
+    margin: 4px 0;
+    padding: 0;
+}
+.activity-group-head {
+    padding: 3px 4px;
+    border-radius: 5px;
+}
+.activity-row {
+    border: 0;
+    border-left: 2px solid var(--alma-line);
+    margin: 0 0 0 8px;
+    padding: 0 0 0 6px;
+}
+.activity-row > summary {
+    padding: 3px 6px;
+    border-radius: 4px;
+}
+.thinking {
+    padding: 3px 4px;
+    margin: 2px 0;
+}
+.workspace-tag,
+.context-usage,
+.permission-badge {
+    font-size: 11px;
+}
+.attachment-ref {
+    font-size: 10px;
+}
+@media (max-width: 340px) {
+    .assistant .content,
+    .user .content {
+        font-size: 14px;
+    }
+}
+
+.attachment-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--alma-muted);
+}

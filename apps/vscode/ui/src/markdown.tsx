@@ -31,7 +31,7 @@ function link(label: string, target: string, open: (path: string) => void) {
     b.onclick = () => open(target);
     return b;
 }
-function inline(parent: HTMLElement, tokens: Token[] | undefined, fallback: string, open: (path: string) => void) {
+function inline(parent: HTMLElement, tokens: Token[] | undefined, fallback: string, open: (path: string) => void, imageRefs?: Record<string, () => void>) {
     if (!tokens) {
         parent.append(document.createTextNode(fallback));
         return;
@@ -49,17 +49,31 @@ function inline(parent: HTMLElement, tokens: Token[] | undefined, fallback: stri
         } else if (t.type === 'br') parent.append(node('br'));
         else if (['strong', 'em', 'del'].includes(t.type)) {
             const c = node(t.type);
-            inline(c, t.tokens, t.text || '', open);
+            inline(c, t.tokens, t.text || '', open, imageRefs);
             parent.append(c);
-        } else if (t.tokens) inline(parent, t.tokens, t.text || '', open);
+        } else if (t.tokens) inline(parent, t.tokens, t.text || '', open, imageRefs);
         else {
             const text = String(t.text ?? t.raw ?? '');
             // Delimited Markdown destinations / code spans above can contain spaces.
             // Don't consume adjacent words or link just a suffix of an absolute path.
-            const refs = /(?:file:\/\/\/|[A-Za-z]:[\\/]|\.{0,2}\/)?(?:[\p{L}\p{N}_.@%+-]+[\\/])+[\p{L}\p{N}_.@%+-]+\.[\w+-]+(?:#L?\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?|:\d+(?:[:-]\d+)?)?|\b[A-Z][A-Z0-9_]+-[1-9]\d*\b/gu;
+            const refs = /\[#image[1-9]\d*\]|(?:file:\/\/\/|[A-Za-z]:[\\/]|\.{0,2}\/)?(?:[\p{L}\p{N}_.@%+-]+[\\/])+[\p{L}\p{N}_.@%+-]+\.[\w+-]+(?:#L?\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?|:\d+(?:[:-]\d+)?)?|\b[A-Z][A-Z0-9_]+-[1-9]\d*\b/gu;
             let offset=0;
             for (const match of text.matchAll(refs)) {
                 const i=match.index!, raw=match[0];
+                if (raw.startsWith('[#image')) {
+                    const handler = imageRefs?.[raw];
+                    if (!handler) continue;
+                    parent.append(document.createTextNode(text.slice(offset,i)));
+                    const b = node('button', raw) as HTMLButtonElement;
+                    b.type = 'button';
+                    b.className = 'image-ref-chip';
+                    b.title = 'Preview ' + raw;
+                    b.setAttribute('aria-label', 'Preview ' + raw);
+                    b.onclick = handler;
+                    parent.append(b);
+                    offset=i+raw.length;
+                    continue;
+                }
                 if (i && /[\w:/\\]/.test(text[i-1])) continue;
                 parent.append(document.createTextNode(text.slice(offset,i)));
                 parent.append(ticket(raw) ? link(raw,'jira:'+raw,open) : localFile(raw) ? link(raw,raw,open) : document.createTextNode(raw));
@@ -69,7 +83,7 @@ function inline(parent: HTMLElement, tokens: Token[] | undefined, fallback: stri
         }
     }
 }
-function blocks(parent: HTMLElement, tokens: Token[], open: (path: string) => void, copy: (text:string)=>void = ()=>{}) {
+function blocks(parent: HTMLElement, tokens: Token[], open: (path: string) => void, copy: (text:string)=>void = ()=>{}, imageRefs?: Record<string, () => void>) {
     for (const t of tokens) {
         let n: HTMLElement;
         switch (t.type) {
@@ -77,12 +91,12 @@ function blocks(parent: HTMLElement, tokens: Token[], open: (path: string) => vo
                 continue;
             case 'heading':
                 n = node('h' + Math.max(1, Math.min(6, t.depth || 1)));
-                inline(n, t.tokens, t.text || '', open);
+                inline(n, t.tokens, t.text || '', open, imageRefs);
                 break;
             case 'paragraph':
             case 'text':
                 n = node('p');
-                inline(n, t.tokens, t.text || '', open);
+                inline(n, t.tokens, t.text || '', open, imageRefs);
                 break;
             case 'code':
                 n = node('div'); n.className='code-block';
@@ -91,7 +105,7 @@ function blocks(parent: HTMLElement, tokens: Token[], open: (path: string) => vo
                 break;
             case 'blockquote':
                 n = node('blockquote');
-                blocks(n, t.tokens || [], open, copy);
+                blocks(n, t.tokens || [], open, copy, imageRefs);
                 break;
             case 'list':
                 n = node(t.ordered ? 'ol' : 'ul');
@@ -99,7 +113,7 @@ function blocks(parent: HTMLElement, tokens: Token[], open: (path: string) => vo
                 for (const item of t.items || []) {
                     const li = node('li');
                     if (item.task) li.append(document.createTextNode(item.checked ? '☑ ' : '☐ '));
-                    blocks(li, item.tokens || [], open, copy);
+                    blocks(li, item.tokens || [], open, copy, imageRefs);
                     n.append(li);
                 }
                 break;
@@ -109,7 +123,7 @@ function blocks(parent: HTMLElement, tokens: Token[], open: (path: string) => vo
                     const tr = node('tr');
                     for (const cell of row) {
                         const td = node(i ? 'td' : 'th');
-                        inline(td, cell.tokens, cell.text || '', open);
+                        inline(td, cell.tokens, cell.text || '', open, imageRefs);
                         tr.append(td);
                     }
                     n.append(tr);
@@ -126,14 +140,14 @@ function blocks(parent: HTMLElement, tokens: Token[], open: (path: string) => vo
 }
 // No innerHTML: marked provides the token AST, not executable HTML. Keep local
 // file links as explicit host actions. HTTP(S) links open via the extension host; unsupported schemes stay plain text.
-export function Markdown(props: { text: string; open: (path: string) => void; copy?: (text:string)=>void }) {
+export function Markdown(props: { text: string; open: (path: string) => void; copy?: (text:string)=>void; imageRefs?: Record<string, () => void> }) {
     let root!: HTMLDivElement;
     createEffect(
-        () => props.text,
-        text => {
+        () => [props.text, props.imageRefs] as const,
+        ([text, imageRefs]) => {
             root.replaceChildren();
             try {
-                blocks(root, marked.lexer(text, { gfm: true }) as Token[], props.open, props.copy);
+                blocks(root, marked.lexer(text, { gfm: true }) as Token[], props.open, props.copy, imageRefs);
             } catch {
                 root.append(node('p', text));
             }
