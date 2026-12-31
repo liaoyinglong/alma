@@ -320,7 +320,11 @@ async function main() {
   if (!opts.noBuild) {
     if (needServer) {
       console.log('Building Node server bundle (pnpm build:server)...');
-      runSync('pnpm', ['build:server'], { cwd: repoRoot, env: baseEnv });
+      if (process.env.D_ALMA_MISE_BUILD === '1') {
+        runSync('mise', ['run', 'lite:server'], { cwd: repoRoot, env: baseEnv });
+      } else {
+        runSync('pnpm', ['build:server'], { cwd: repoRoot, env: baseEnv });
+      }
       console.log(`Building Go server (${serverExe})...`);
       runSync(
         'go',
