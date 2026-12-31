@@ -1,5 +1,7 @@
 import java.net.URI
 import java.security.MessageDigest
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 import java.util.Properties
 import java.util.zip.GZIPInputStream
 import java.util.zip.ZipEntry
@@ -75,7 +77,7 @@ android {
 
         val buildCommit = resolveGitCommit().replace("\"", "").replace("\\", "")
         val buildTime = System.getenv("ALMA_BUILD_TIME")?.trim().takeUnless { it.isNullOrEmpty() }
-            ?: java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString()
+            ?: Instant.now().truncatedTo(ChronoUnit.SECONDS).toString()
         buildConfigField("String", "GIT_COMMIT", "\"$buildCommit\"")
         buildConfigField("String", "BUILD_TIME", "\"$buildTime\"")
 
