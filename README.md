@@ -42,6 +42,25 @@ The desktop client doesn't replace the original's exclusive updater, plugin/brow
 
 ### Build from source
 
+For the **D-Alma Lite fork only**, use mise from the repository root:
+
+```sh
+mise trust                        # once, after reviewing this checkout's mise.toml
+mise install                      # repo-pinned tool versions
+mise exec -- pnpm install --frozen-lockfile
+mise run dev --desktop-only       # attach UI to an already-running matching server
+mise run dev                      # start the Lite dev server + desktop together
+mise run build --no-install       # make a local package, do not install it
+```
+
+Choose **one** dev command. The combined command has the same port ownership behavior as `pnpm dev:lite`: it can stop the process on the configured port; use `--desktop-only` if a server you want to keep is running. For an isolated dev server, set `ALMA_DATA_DIR` to a fresh directory and pass `--port 23011`. The effective syntax for wrapper help is `mise run dev -- --help` / `mise run build -- --help`.
+
+`mise run build` without `--no-install` keeps the existing platform behavior: install on macOS/Windows outside CI. For a macOS disk image, run `mise run build --dmg --no-install`. Output: `desktop-native/build/package-lite/`. The upstream `pnpm dev` / `pnpm build`, and fork `pnpm dev:lite` / `pnpm build:lite`, still work without mise and keep their own behavior.
+
+For the other fork clients, `mise run build:android` builds the release APK (or add `--debug`); `mise run package:vscode` writes `apps/vscode/alma-lite.vsix`. These call the existing packagers and do not install the APK or extension. Android still requires the Android SDK and uses Gradle's own cache.
+
+**What's reused:** `mise run lite:server` builds only the JS server bundle and all its workers, with [local content-based freshness](https://mise.jdx.dev/tasks/caching.html) (tested with mise 2026.12.23). No remote cache or extra CI. Changed app code, shared types, Lite profile JSON, tool/lockfile or the postinstall-patched AI SDK invalidate this step; deleting an output also rebuilds it. Dependencies are expected to match the lockfile. If you have edited other installed packages by hand, use `mise run --force lite:server`. Go retains its normal Go build cache. Final staging, native/runtime dependencies, signing, installation and dev processes are **not** cached as a whole.
+
 Requirements: Go (version in `desktop-native/go.mod`), Node.js 22+, pnpm 10. Use the version stamped in `package.json`; native desktop and server must match. This is a local build, not a release.
 
 ```sh

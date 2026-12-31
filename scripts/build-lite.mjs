@@ -174,7 +174,11 @@ function main() {
 
   if (!opts.skipServer) {
     console.log('[build:lite] Building server and TUI bundles...');
-    runSync('pnpm', ['build:server'], { cwd: repoRoot });
+    if (process.env.D_ALMA_MISE_BUILD === '1') {
+      runSync('mise', ['run', 'lite:server'], { cwd: repoRoot });
+    } else {
+      runSync('pnpm', ['build:server'], { cwd: repoRoot });
+    }
     runSync('pnpm', ['build:tui'], { cwd: repoRoot });
   }
 
