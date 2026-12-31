@@ -46,7 +46,7 @@ function inline(parent: HTMLElement, tokens: Token[] | undefined, fallback: stri
     for (const t of tokens) {
         if (t.type === 'link') {
             const href = t.href || '';
-            parent.append(localFile(href) ? link(t.text || href, href, open) : node('span', (t.text || href) + (t.text === href ? '' : ' (' + href + ')')));
+            parent.append(localFile(href) || /^https?:\/\//i.test(href) ? link(t.text || href, href, open) : node('span', (t.text || href) + (t.text === href ? '' : ' (' + href + ')')));
         } else if (t.type === 'image') parent.append(node('span', '[Image: ' + (t.text || '') + ']'));
         else if (t.type === 'codespan') {
             const c = node('code', t.text);
@@ -64,7 +64,7 @@ function inline(parent: HTMLElement, tokens: Token[] | undefined, fallback: stri
         }
     }
 }
-function blocks(parent: HTMLElement, tokens: Token[], open: (path: string) => void) {
+function blocks(parent: HTMLElement, tokens: Token[], open: (path: string) => void, copy: (text:string)=>void = ()=>{}) {
     for (const t of tokens) {
         let n: HTMLElement;
         switch (t.type) {
@@ -80,12 +80,13 @@ function blocks(parent: HTMLElement, tokens: Token[], open: (path: string) => vo
                 inline(n, t.tokens, t.text || '', open);
                 break;
             case 'code':
-                n = node('pre');
-                n.append(node('code', t.text));
+                n = node('div'); n.className='code-block';
+                const b=node('button','Copy'); b.className='code-copy'; b.onclick=()=>copy(t.text||'');
+                const pre=node('pre');pre.append(node('code',t.text));n.append(b,pre);
                 break;
             case 'blockquote':
                 n = node('blockquote');
-                blocks(n, t.tokens || [], open);
+                blocks(n, t.tokens || [], open, copy);
                 break;
             case 'list':
                 n = node(t.ordered ? 'ol' : 'ul');
@@ -93,7 +94,7 @@ function blocks(parent: HTMLElement, tokens: Token[], open: (path: string) => vo
                 for (const item of t.items || []) {
                     const li = node('li');
                     if (item.task) li.append(document.createTextNode(item.checked ? '☑ ' : '☐ '));
-                    blocks(li, item.tokens || [], open);
+                    blocks(li, item.tokens || [], open, copy);
                     n.append(li);
                 }
                 break;
@@ -119,15 +120,15 @@ function blocks(parent: HTMLElement, tokens: Token[], open: (path: string) => vo
     }
 }
 // No innerHTML: marked provides the token AST, not executable HTML. Keep local
-// file links as explicit host actions. Non-file URLs are shown as plain text.
-export function Markdown(props: { text: string; open: (path: string) => void }) {
+// file links as explicit host actions. HTTP(S) links open via the extension host; unsupported schemes stay plain text.
+export function Markdown(props: { text: string; open: (path: string) => void; copy?: (text:string)=>void }) {
     let root!: HTMLDivElement;
     createEffect(
         () => props.text,
         text => {
             root.replaceChildren();
             try {
-                blocks(root, marked.lexer(text, { gfm: true }) as Token[], props.open);
+                blocks(root, marked.lexer(text, { gfm: true }) as Token[], props.open, props.copy);
             } catch {
                 root.append(node('p', text));
             }

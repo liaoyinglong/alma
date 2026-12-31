@@ -29,7 +29,11 @@ async function run() {
         isGenerating: false,
     };
     const blankThread = { ...thread, id: 'fixture-blank', title: 'New conversation' };
-    let sentEcho;
+    const foreign = { ...thread, id: 'foreign-thread', title: 'Foreign project secret', workspaceId: 'other-project' };
+    const global = { ...thread, id: 'global-thread', title: 'Global history secret', workspaceId: '' };
+    const createdThreads=[];
+    let favorites=['magpie:gemini-helium','magpie:gemini-4-neon'],permission='ask',compactModelCatalog=false;
+    let sentEcho, queueEcho;
     const message = (id, role, content, depth) => ({
         id,
         threadId: thread.id,
@@ -40,7 +44,9 @@ async function run() {
         message('m1', 'user', 'Review this change in src/App.tsx.', 0),
         message('m2', 'assistant', 'The implementation is in [src/App.tsx:2](src/App.tsx:2).\n\nUse the existing shared type.', 1),
     ];
-    const workspaces = [{ id: 'fixture-project', name: 'Alma demo checkout', path: root, showInList: true }];
+    await fs.mkdir(path.join(root,'other-worktree'));
+    const workspaces = [{ id: 'fixture-project', name: 'Alma demo checkout', path: root, showInList: true },
+      {id:'other-project',name:'Other worktree',path:path.join(root,'other-worktree'),parentWorkspaceId:'fixture-project'}];
     const requests = [],
         approvals = [],
         questions = [];
@@ -51,8 +57,15 @@ async function run() {
         res.setHeader('Content-Type', 'application/json');
         const u = new URL(req.url, 'http://localhost');
         if (u.pathname === '/api/workspaces') res.end(JSON.stringify(workspaces));
-        else if (u.pathname === '/api/threads') res.end(JSON.stringify([thread, blankThread]));
+        else if (u.pathname === '/api/threads' && req.method==='POST') {
+            let body='';req.on('data',c=>body+=c);req.on('end',()=>{const v=JSON.parse(body);assert.equal(v.workspaceId,thread.workspaceId);const t={...thread,...v,id:'new-fixture-'+createdThreads.length};createdThreads.push(t);res.statusCode=201;res.end(JSON.stringify(t));});
+        }
+        else if (u.pathname === '/api/threads') res.end(JSON.stringify([thread, blankThread, foreign, global,...createdThreads]));
+        else if (createdThreads.some(t=>u.pathname==='/api/threads/'+t.id)) res.end(JSON.stringify({...createdThreads.find(t=>u.pathname==='/api/threads/'+t.id),messages:[]}));
+        else if (u.pathname.includes('foreign-thread')||u.pathname.includes('global-thread')) {res.statusCode=418;res.end(JSON.stringify({error:'foreign thread must never be requested'}));}
+
         else if (u.pathname === '/api/threads/' + blankThread.id) res.end(JSON.stringify({ ...blankThread, messages: [] }));
+        else if (u.pathname.endsWith('/context-usage')) res.end(JSON.stringify({usagePercent:7,totalTokens:7000,contextWindow:100000}));
         else if (u.pathname === '/api/threads/' + thread.id + '/file-writes')
             res.end(
                 JSON.stringify({ fileWrites: [{ type: 'edit', filePath: 'src/App.tsx', oldString: 'const count = 0;\n', newString: 'const count = 1;\n' }] })
@@ -75,19 +88,39 @@ async function run() {
                             providerId: 'fixture',
                             providerName: 'Fixture',
                             providerType: 'openai',
-                            capabilities: { reasoning: true, vision: true, reasoningLevels: ['low', 'high'] },
+                            capabilities: { reasoning: true, vision: true, functionCalling:true, contextWindow:200000, reasoningLevels: ['low', 'high'] },
                         },
                         {
                             id: 'model2',
                             name: 'Second Model',
                             providerId: 'fixture',
                             providerName: 'Fixture',
-                            capabilities: { reasoning: true, reasoningLevels: ['low', 'high'] },
+                            capabilities: { reasoning: true, functionCalling:true, contextWindow:400000, reasoningLevels: ['low', 'high'] },
                         },
-                    ],
+                        ...[
+                            ['gemini-helium','Gemini Helium'],
+                            ['gemini-4-neon','Gemini Neon'],
+                            ['workbuddy-ai/deepseek-v4.1-flash','DeepSeek V4.1 Flash · WorkBuddy AI'],
+                            ['google-vertex/gemini-3.1-flash-lite','Gemini 3.1 Flash Lite · Google Vertex AI'],
+                            ['google/gemini-3.1-pro','Gemini 3.1 Pro · Google Vertex AI'],
+                            ['openai/gpt-5.6-luna','GPT-5.6 Luna · zd'],
+                            ['anthropic/claude-opus-5','Claude Opus 5 · Enterprise'],
+                            ['google/gemini-long-context-enterprise-preview-2026-12-31','Gemini long context enterprise preview with an exceptionally long model display name'],
+                        ].map(([id,name])=>({id,name,providerId:'magpie',providerName:'Magpie',providerType:'custom',providerIcon:'magpie',capabilities:{vision:true,functionCalling:true,reasoning:true,contextWindow:1000000,reasoningLevels:['low','medium','high']}})),
+                        {id:'codex',name:'Codex · ACP',providerId:'codex',providerName:'Codex',providerType:'acp',capabilities:{reasoning:true,acpEffortLevels:['medium','high','ultra'],acpFastMode:true,contextWindow:400000}},
+                        {id:'claude-sonnet',name:'Claude Sonnet',providerId:'anthropic-account',providerName:'Anthropic',providerType:'anthropic',capabilities:{vision:true,functionCalling:true,reasoning:true,contextWindow:200000,reasoningLevels:['medium','high']}},
+                    ].filter(m=>!compactModelCatalog||['fixture','magpie'].includes(m.providerId)),
                 })
             );
-        else if (u.pathname === '/api/settings') res.end('{}');
+        else if (u.pathname === '/api/settings' && req.method==='PUT') {
+            let body='';req.on('data',c=>body+=c);req.on('end',()=>{favorites=JSON.parse(body).favoriteModels;res.end('{}')});
+        }
+        else if (u.pathname === '/api/settings') res.end(JSON.stringify({favoriteModels:favorites,chat:{defaultModel:'fixture:model'}}));
+        else if (u.pathname === '/api/mcp-servers') res.end(JSON.stringify([{id:'fixture-mcp',name:'Fixture MCP',enabled:true},{id:'off',name:'Disabled',enabled:false}]));
+        else if (u.pathname === '/api/handoff/tool-approvals/grants' && req.method==='PUT') {
+            let body='';req.on('data',c=>body+=c);req.on('end',()=>{const v=JSON.parse(body);assert.equal(v.threadId,thread.id);permission=v.mode;res.end('{}')});
+        }
+        else if (u.pathname === '/api/handoff/tool-approvals/grants') res.end(JSON.stringify({modes:{[thread.id]:permission},defaultMode:'ask',asks:true}));
         else if (u.pathname === '/api/workspaces/' + workspaces[0].id) res.end(JSON.stringify(workspaces[0]));
         else if (u.pathname === '/api/attachments/image' && req.method === 'POST') {
             const chunks = [];
@@ -152,9 +185,15 @@ async function run() {
                 const frame = JSON.parse(raw);
                 if (frame.type === 'generate_response') {
                     const d = frame.data;
+                    if(d.userMessage?.parts?.some(p=>p.type==='text'&&p.text==='Queued after current response')){
+                        assert.equal(d.threadId,thread.id);
+                        queueEcho={id:'queued-fixture',threadId:thread.id,metadata:{optimisticId:d.userMessageMetadata.optimisticId},message:{...d.userMessage,id:'queued'}};
+                        return;
+                    }
                     assert.equal(d.threadId, thread.id);
                     assert.equal(d.model, 'fixture:model2');
                     assert.equal(d.reasoningEffort, 'high');
+                    assert.deepEqual(d.enabledMCPServerIds,['fixture-mcp']);
                     assert.equal(d.userMessage.parts.filter(p => p.type === 'file').length, 2);
                     const m = {
                         id: 'sent-fixture',
@@ -290,7 +329,7 @@ async function run() {
         assert(chat.testState.viewport.width >= 340 && chat.testState.viewport.width <= 460, 'sidebar width ' + chat.testState.viewport.width);
         assert(chat.testState.viewport.header <= 40, 'slim toolbar actual height ' + chat.testState.viewport.header);
         await chat.open(blankThread.id);
-        await until(() => chat.testState?.active === blankThread.id && chat.testState?.text.includes('No messages yet.'), 'empty conversation');
+        await until(() => chat.testState?.active === blankThread.id && chat.testState?.text.includes('What can I help with?'), 'empty conversation');
         assertLayout('400 empty dark');
         await shot('vscode-empty-chat');
         await resizeSidebar(300);
@@ -311,6 +350,11 @@ async function run() {
         await resizeSidebar(400);
         await chat.tell({ kind: 'testClick', target: 'history' });
         await until(() => chat.testState?.historyOpen, 'native-size history popup');
+        assert.deepEqual(chat.threads.map(t=>t.id).sort(),[blankThread.id,thread.id].sort());
+        assert(!chat.testState.projectSelectorPresent);
+        assert(chat.testState.historyTitles.some(t=>t.includes('Review checkout')));
+        assert(!chat.testState.historyTitles.some(t=>t.includes('Foreign')||t.includes('Global')));
+        await assert.rejects(chat.open(foreign.id),/current VS Code workspace/);
         await shot('vscode-history');
         await chat.tell({ kind: 'testClick', target: 'history' });
         console.log('Alma phase: open thread');
@@ -353,7 +397,8 @@ async function run() {
         assert.equal(comment.mode, vscode.CommentMode.Preview);
         assert.equal(reviews.items[0].comment, 'Use the existing shared type as proposed.');
         await until(() => chat.testState?.reviewCount === 1, 'one native pending review');
-        await vscode.commands.executeCommand('workbench.action.focusCommentsPanel');
+        await chat.tell({kind:'testClick',target:'nativeComments'});
+        await pause(450);
         await shot('vscode-native-comments');
         await vscode.commands.executeCommand('alma.chat.focus');
         await chat.tell({ kind: 'testClick', target: 'reviewPick' });
@@ -497,22 +542,116 @@ async function run() {
 
         await chat.tell({ kind: 'testClick', target: 'pasteFile' });
         await until(() => chat.testState?.draft.includes('review notes.txt'), 'pasted nonimage becomes persisted path');
-        await chat.tell({ kind: 'testClick', target: 'modelOpen' });
-        await until(() => chat.testState?.modelOpen, 'single model/reasoning popup');
-        const geometry = chat.testState.viewport;
-        assert(
-            geometry.composerRight <= geometry.width &&
-                geometry.sendRight <= geometry.width &&
-                geometry.modelPopupRight <= geometry.width &&
-                geometry.reviewRight <= geometry.width,
-            'all composer/model/review controls fit in actual sidebar ' + JSON.stringify(geometry)
-        );
+        async function pickerOpen(){
+            await chat.tell({kind:'testClick',target:'modelOpen'});
+            await until(()=>chat.testState?.modelOpen&&chat.testState?.modelSearchFocused,'actual focused Alma model combobox');
+            assert(!chat.testState.modelDonePresent,'no redundant Done button');
+        }
+        async function pickerClose(){
+            await chat.tell({kind:'testClick',target:'modelKey',value:'Escape'});
+            await until(()=>!chat.testState?.modelOpen,'Escape closes actual popup');
+        }
+        function assertPicker(label){
+            const state=chat.testState,b=state.modelPickerBounds,w=state.viewport.width;
+            assert(b&&b.x>=0&&b.right<=w+1&&b.width<=311&&b.height<=336,label+' compact bounded popover '+JSON.stringify(b));
+            assert(state.viewport.sendRight<=w,label+' send remains visible');
+            assert(!state.reasoningOpen,label+' reasoning is a different control');
+        }
+        await pickerOpen();
+        await until(()=>chat.testState?.modelGroups.some(t=>t.includes('Fixture'))&&chat.testState.modelRows.some(r=>r.id==='magpie:gemini-helium'),'real provider groups and ordered favorites');
+        assert(chat.testState.modelRows[0].id==='magpie:gemini-helium'&&chat.testState.modelRows[0].text.includes('1M'));
+        assert(chat.testState.modelStarCount>=2);
+        assertPicker('400 dark many providers');
         await shot('vscode-model-picker');
-        await chat.tell({ kind: 'testClick', target: 'model', value: 'fixture:model2' });
-        await until(() => thread.model === 'fixture:model2' && chat.testState?.model === 'fixture:model2', 'model update persisted');
+        await chat.tell({kind:'testClick',target:'modelGroup',value:'magpie'});
+        await until(()=>chat.testState?.modelGroupPage.includes('Magpie')&&chat.testState.modelGroups.some(t=>t.includes('Google'))&&chat.testState.modelRows.length===8,'router vendor groups actually opened');
+        assert(chat.testState.modelRows.some(r=>r.id.includes('enterprise-preview')&&r.nameScroll>r.nameWidth),'long display name ellipsizes in real DOM');
+        await shot('vscode-model-router-dark');
+        await chat.tell({kind:'testClick',target:'modelKey',value:'ArrowLeft'});
+        await until(()=>!chat.testState?.modelGroupPage&&chat.testState.modelGroups.some(t=>t.includes('Magpie')),'keyboard returns to provider list');
+        await chat.tell({kind:'testClick',target:'modelSearch',value:'Second'});
+        await until(()=>chat.testState?.modelRows.length===1&&chat.testState.modelRows[0].id==='fixture:model2','search yields model in real DOM');
+        await shot('vscode-alma-model-search');
+        await chat.tell({kind:'testClick',target:'favorite',value:'Second Model'});
+        await until(()=>favorites.includes('fixture:model2')&&chat.testState.modelOpen&&chat.testState.modelStarCount>=1,'favorite persisted without selecting or closing');
+        assert.equal(thread.model,'fixture:model');
+        await chat.tell({kind:'testClick',target:'modelKey',value:'ArrowDown'});
+        await until(()=>chat.testState?.modelHighlighted,'keyboard focus highlight');
+        await chat.tell({kind:'testClick',target:'modelKey',value:'Enter'});
+        await until(()=>thread.model==='fixture:model2'&&chat.testState?.model==='fixture:model2'&&!chat.testState.modelOpen,'Enter selects model, closes, persists');
+        await pickerOpen();
+        await chat.tell({kind:'testClick',target:'modelSearch',value:'Second'});
+        await until(()=>chat.testState?.modelRows.some(r=>r.id==='fixture:model2'&&r.selected),'true selected check state');
+        await shot('vscode-model-selected');
+        await chat.tell({kind:'testClick',target:'modelOutside'});
+        await until(()=>!chat.testState?.modelOpen,'outside click closes');
+        await chat.tell({kind:'testClick',target:'effortOpen'});
+        await until(()=>chat.testState?.reasoningOpen&&!chat.testState.modelOpen,'separate reasoning menu');
+        await shot('vscode-reasoning-picker');
         await chat.tell({ kind: 'testClick', target: 'effort', value: 'high' });
-        await until(() => thread.reasoningEffort === 'high', 'reasoning level persisted');
-        await chat.tell({ kind: 'testClick', target: 'modelDone' });
+        await until(()=>thread.reasoningEffort==='high'&&!chat.testState.reasoningOpen,'reasoning level persisted and separate menu closed');
+        // Real VS Code light/dark, narrow/mid/wide sidebar geometry.
+        for(const theme of ['Dark Modern','Light Modern']){
+            await vscode.workspace.getConfiguration('workbench').update('colorTheme',theme,vscode.ConfigurationTarget.Global);
+            await pause(500);await chat.tell({kind:'testProbe'});
+            await until(()=>chat.testState.layout.theme.includes(theme.startsWith('Dark')?'vscode-dark':'vscode-light'),'actual model theme');
+            for(const width of [300,440,520]){
+                await resizeSidebar(width);await pickerOpen();
+                await until(()=>chat.testState.modelGroups.some(t=>t.includes('Magpie')),'provider groups visible');
+                assertPicker(width+' '+theme);
+                await shot('vscode-model-'+width+'-'+theme.split(' ')[0].toLowerCase());
+                if(width===300&&theme==='Light Modern'){
+                    await chat.tell({kind:'testClick',target:'modelSearch',value:'enterprise preview'});
+                    await until(()=>chat.testState?.modelRows.some(r=>r.id.includes('enterprise-preview')),'multi-word model search');
+                    assert(chat.testState.modelRows.some(r=>r.nameScroll>r.nameWidth));
+                    await shot('vscode-model-long-name-300-light');
+                }
+                await pickerClose();
+            }
+        }
+        // A small/medium catalog expands provider/vendor headers exactly as
+        // the native list; the large-catalog drill page is sidebar-specific.
+        await pickerOpen();await chat.tell({kind:'testClick',target:'modelSearch',value:'Second'});
+        await until(()=>chat.testState.modelRows.some(r=>r.id==='fixture:model2'&&r.selected),'favorite model remains selected');
+        await chat.tell({kind:'testClick',target:'favorite',value:'Second Model'});
+        await until(()=>!favorites.includes('fixture:model2')&&chat.testState.modelOpen,'favorite removal persisted');
+        await chat.tell({kind:'testClick',target:'modelSearch',value:'GPT-5.6 Luna'});
+        await until(()=>chat.testState.modelRows.some(r=>r.id==='magpie:openai/gpt-5.6-luna'),'real style model search');
+        await chat.tell({kind:'testClick',target:'model',value:'magpie:openai/gpt-5.6-luna'});
+        await until(()=>thread.model==='magpie:openai/gpt-5.6-luna'&&!chat.testState.modelOpen,'select router model');
+        compactModelCatalog=true;
+        await resizeSidebar(440);await pickerOpen();
+        await until(()=>chat.testState.modelRows.some(r=>r.id==='magpie:google-vertex/gemini-3.1-flash-lite')&&chat.testState.modelGroups.some(t=>t.includes('Google'))&&!chat.testState.modelGroups.some(t=>t.includes('Codex')),'native expanded provider/vendor layout');
+        assertPicker('440 light inline providers');
+        await shot('vscode-model-native-expanded-light');
+        await pickerClose();compactModelCatalog=false;
+        await vscode.workspace.getConfiguration('workbench').update('colorTheme','Dark Modern',vscode.ConfigurationTarget.Global);await pause(500);await resizeSidebar(400);
+        // ACP advertised model effort, including Fast, still uses real route.
+        await pickerOpen();await chat.tell({kind:'testClick',target:'modelSearch',value:'Codex'});
+        await until(()=>chat.testState.modelRows.some(r=>r.id==='codex:codex'),'ACP model searchable');
+        await chat.tell({kind:'testClick',target:'model',value:'codex:codex'});
+        await until(()=>thread.model==='codex:codex'&&!chat.testState.modelOpen,'ACP model click persists and closes');
+        await chat.tell({kind:'testClick',target:'effortOpen'});
+        await until(()=>chat.testState.reasoningOpen,'ACP reasoning popup');
+        await chat.tell({kind:'testClick',target:'fast'});
+        await until(()=>thread.fastMode===true&&chat.testState.modelFast,'ACP advertised fast switch persists');
+        await chat.tell({kind:'testClick',target:'fast'});
+        await until(()=>thread.fastMode===false&&!chat.testState.modelFast,'ACP fast switch can turn off');
+        await chat.tell({kind:'testClick',target:'effort',value:'ultra'});
+        await until(()=>thread.reasoningEffort==='ultra'&&!chat.testState.reasoningOpen,'ACP advertised effort persists');
+        await pickerOpen();await chat.tell({kind:'testClick',target:'modelSearch',value:'Second'});
+        await until(()=>chat.testState.modelRows.some(r=>r.id==='fixture:model2'),'return to previous model');
+        await chat.tell({kind:'testClick',target:'model',value:'fixture:model2'});
+        await until(()=>thread.model==='fixture:model2'&&!chat.testState.modelOpen,'restore selected model');
+        await chat.tell({kind:'testClick',target:'effortOpen'});
+        await until(()=>chat.testState.reasoningOpen,'restore reasoning');
+        await chat.tell({kind:'testClick',target:'effort',value:'high'});
+        await until(()=>thread.reasoningEffort==='high'&&!chat.testState.reasoningOpen,'restore high effort');
+        await chat.tell({kind:'testClick',target:'toolsMenu'});
+        await pause(120);
+        await shot('vscode-alma-composer-tools');
+        await chat.tell({kind:'testClick',target:'permission',value:'Auto: dangerous commands ask'});
+        await until(()=>permission==='auto'&&chat.testState.permission==='auto','actual scoped permission API');
         await chat.tell({ kind: 'testClick', target: 'changes' }); // close recorded history after verifying its native Diff
         await shot('vscode-attachment');
         console.log('Alma phase: synthetic streaming message');
@@ -655,6 +794,31 @@ async function run() {
         );
         assert(reviews.items.every(i => i.sent && !i.selected));
         await shot('vscode-sent-fixture');
+        const priorSends=requests.filter(r=>r[0]==='WS'&&r[1].includes('generate_response')).length;
+        thread.isGenerating=true;
+        publish('thread_generating',{id:thread.id,isGenerating:true});
+        await until(()=>chat.testState?.viewport.stopRight,'running state for queue');
+        await setDraft('Queued after current response');
+        await chat.tell({kind:'testClick',target:'send'});
+        await until(()=>chat.testState?.queue.includes('Queued after current response'),'real queue row');
+        assert.equal(requests.filter(r=>r[0]==='WS'&&r[1].includes('generate_response')).length,priorSends);
+        await shot('vscode-alma-queued');
+        thread.isGenerating=false;
+        publish('generation_completed',{threadId:thread.id});
+        await until(()=>!!queueEcho,'queued message sent only after authoritative idle');
+        messages.push(queueEcho);
+        publish('message_added',queueEcho);
+        await until(()=>chat.testState?.queue.length===0&&chat.testState?.text.includes('Queued after current response'),'queued message acknowledged');
+
+        await chat.tell({kind:'testClick',target:'newChat'});
+        await until(()=>createdThreads.length===1&&chat.testState?.active===createdThreads[0].id,'actual new chat bound to current VS Code workspace');
+        await shot('vscode-current-project-new');
+        await chat.tell({kind:'testClick',target:'history'});
+        await until(()=>chat.testState?.historyOpen,'new local history');
+        await chat.tell({kind:'testClick',target:'historyThread',value:thread.id});
+        await until(()=>chat.testState?.active===thread.id&&chat.testState?.text.includes('Queued after current response'),'return to previous current-workspace chat using actual picker');
+        await shot('vscode-current-project-restored');
+        assert(!requests.some(r=>typeof r[1]==='string'&&(r[1].includes('/foreign-thread')||r[1].includes('/global-thread'))));
     } finally {
         for (const ws of wss.clients) ws.terminate();
         wss.close();

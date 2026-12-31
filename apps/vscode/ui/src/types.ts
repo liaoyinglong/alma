@@ -27,6 +27,14 @@ export interface Row {
 export interface Option {
     id: string;
     title: string;
+    provider?: string;
+    providerId?: string;
+    providerType?: string;
+    providerIcon?: string;
+    modelId?: string;
+    capabilities?: {vision?: boolean; functionCalling?: boolean; functionCallingViaXml?: boolean; reasoning?: boolean; contextWindow?: number};
+    description?: string;
+    updatedAt?: string;
 }
 export interface Attachment {
     id: string;
@@ -47,7 +55,11 @@ export interface Approval {
     threadId: string;
     title?: string;
     message?: string;
+    confirmLabel?: string;
+    cancelLabel?: string;
+    type?: string;
 }
+
 export interface QuestionOption {
     label: string;
     description?: string;
@@ -83,11 +95,23 @@ export interface ViewState {
     sendDisabled: boolean;
     threadReady: boolean;
     project: string;
-    projects: Option[];
+    workspaceName: string;
+    workspaceReady: boolean;
     threads: Option[];
     remote: boolean;
     model: string;
     models: Option[];
+    favorites: string[];
+    permission: string;
+    mcp: Option[];
+    enabledMcp: string[];
+    toolMode: string;
+    contextUsage: {usagePercent:number;totalTokens:number;contextWindow:number}|null;
+    supportsFast: boolean;
+    fast: boolean;
+    queue: {id:string; text:string; fileCount:number}[];
+    mentions: {name:string;path:string}[];
+    slashes: {id:string;label:string;description:string;value:string;kind:string}[];
     effort: string;
     efforts: Option[];
     effortDisabled: boolean;
@@ -114,11 +138,23 @@ export const initialView: ViewState = {
     sendDisabled: true,
     threadReady: false,
     project: '',
-    projects: [],
+    workspaceName: "",
+    workspaceReady: false,
     threads: [],
     remote: false,
     model: '',
     models: [],
+    favorites: [],
+    permission: "",
+    mcp: [],
+    enabledMcp: [],
+    toolMode: "auto",
+    contextUsage: null,
+    supportsFast: false,
+    fast: false,
+    queue: [],
+    mentions: [],
+    slashes: [],
     effort: '',
     efforts: [],
     effortDisabled: true,
@@ -134,15 +170,25 @@ export const initialView: ViewState = {
 export interface Actions {
     refresh(): void;
     copySession(): void;
+    copy(text:string):void;
     reviewPick(): void;
     reviewClear(): void;
     openComments(): void;
-    project(id: string): void;
     open(id: string): void;
     newThread(): void;
-    addProject(): void;
+    rename(id:string):void;
+    deleteThread(id:string):void;
     edit(text: string): void;
-    send(): void;
+    send(steer?: boolean): void;
+    queueAction(id:string, action:"steer"|"restore"|"remove"): void;
+    favorite(id:string): void;
+    refreshModels():void;
+    permission(mode:string): void;
+    toolMode(mode:string): void;
+    toggleMcp(id:string): void;
+    fast():void;
+    mention(query:string):void;
+    slash(query:string):void;
     stop(): void;
     retry(id: string): void;
     recover(): void;
@@ -156,6 +202,6 @@ export interface Actions {
     quote(): void;
     selection(text: string): void;
     imageURL(url: string): Promise<string | null>;
-    approve(id: string, action: string): void;
+    approve(id: string, action: string, reason?:string): void;
     answer(id: string, action: string, answers?: Answer[]): void;
 }

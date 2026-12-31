@@ -12,4 +12,14 @@ for(const [pkg,file] of [['marked','MARKED-LICENSE.md'],['solid-js','SOLID-LICEN
  fs.copyFileSync(path.join(base,source),path.join(generated,file));
 }
 fs.copyFileSync(path.resolve(here,'../../LICENSE'),path.join(here,'LICENSE'));
+// Some supported VS Code versions run a pre-Node-22 extension host. The
+// locally pinned ws runtime (including license) is packaged, no network in
+// the Webview and no dependency resolution when the extension starts.
+fs.rmSync(path.join(generated,'ws'),{recursive:true,force:true});
+fs.cpSync(path.join(ui,'node_modules','ws'),path.join(generated,'ws'),{recursive:true});
+
+// Same authoritative Lite skill policy as the desktop and backend, in the VSIX.
+const profile=path.resolve(here,'../../server-go/internal/liteprofile');
+fs.writeFileSync(path.join(generated,'lite-skill-policy.json'),JSON.stringify({excluded:JSON.parse(fs.readFileSync(path.join(profile,'excluded-skills.json'))),optional:JSON.parse(fs.readFileSync(path.join(profile,'optional-skills.json')))}));
+
 run('pnpm',['dlx','@vscode/vsce','package','--no-dependencies','--allow-missing-repository','--out',path.join(here,'alma-lite.vsix')]);
