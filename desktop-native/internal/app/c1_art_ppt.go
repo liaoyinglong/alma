@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -65,6 +66,9 @@ func (a *App) c1ArtPpt() *c1ArtPptState { return &a.c1Art().ppt }
 // c1ArtPptSync runs at the top of apPptView: a new preview fetches its
 // model; a checkpoint or a watcher reload refreshes the deck in place.
 func (a *App) c1ArtPptSync(pv *apPrev) {
+	if os.Getenv("ALMA_LITE") != "0" {
+		return
+	}
 	st := a.c1ArtPpt()
 	a.e1PptSeen() // e1_ppt.go: the preview is mounted
 	s := a.artS()

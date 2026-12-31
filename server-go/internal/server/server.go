@@ -1364,7 +1364,7 @@ func New(cfg Config) *Server {
 		}
 		return s.Threads.Fence(ctx)
 	})
-	s.localEmbed = &localembed.Runner{CacheDir: filepath.Join(s.cfg.DataDir, "embedding-models"), Logf: log.Printf, // G263
+	s.localEmbed = &localembed.Runner{Disabled: liteprofile.Enabled(), CacheDir: filepath.Join(s.cfg.DataDir, "embedding-models"), Logf: log.Printf, // G263
 		// G461: Go fetches a model it runs while Node holds nothing.
 		Fetch:    &providers.Streamer{DB: s.DB, ResolveSystemProxy: s.systemProxy},
 		NodeIdle: func() bool { return s.SmallWS.Owned() && s.idleFor("EMBED_DOWNLOAD") },
@@ -3322,7 +3322,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	// Do not wake the Node fallback, start a socket, or serve a cached
 	// full-profile response for an unavailable local product.
-	if liteprofile.CollaborationPath(r.URL.Path) || liteprofile.VoicePath(r.URL.Path) || liteprofile.ChannelPath(r.URL.Path) || liteprofile.PersonalPath(r.URL.Path) || liteprofile.HerdrPath(r.URL.Path) || liteprofile.MemoryActivityPath(r.URL.Path) || liteprofile.ComputerUsePath(r.URL.Path) || liteprofile.BrowserPath(r.URL.Path) || (liteprofile.Enabled() && (r.URL.Path == pluginchannels.Path || r.URL.Path == personal.NodeBridgePath)) {
+	if liteprofile.CollaborationPath(r.URL.Path) || liteprofile.VoicePath(r.URL.Path) || liteprofile.ChannelPath(r.URL.Path) || liteprofile.PersonalPath(r.URL.Path) || liteprofile.HerdrPath(r.URL.Path) || liteprofile.MemoryActivityPath(r.URL.Path) || liteprofile.ComputerUsePath(r.URL.Path) || liteprofile.BrowserPath(r.URL.Path) || liteprofile.PackagingFeaturePath(r.URL.Path) || (liteprofile.Enabled() && (r.URL.Path == pluginchannels.Path || r.URL.Path == personal.NodeBridgePath)) {
 		http.NotFound(w, r)
 		return
 	}

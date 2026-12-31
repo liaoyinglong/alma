@@ -12,15 +12,26 @@ func TestLitePackagedRuntime(t *testing.T) {
 	for _, mode := range []string{"full", "lite"} {
 		p := &packer{repo: repo, profile: mode}
 		workers, deps := p.serverWorkers(), p.runtimePackages()
+		if mode == "lite" && !slices.Equal(workers, liteServerWorkers) {
+			t.Fatalf("Lite worker inventory %v != fallback %v", workers, liteServerWorkers)
+		}
+		for _, name := range []string{"embedding.worker.js", "presentationCompiler.worker.js", "presentationRenderer.worker.js", "presentationMaterialExtractor.worker.js"} {
+			if slices.Contains(workers, name) != (mode == "full") {
+				t.Fatalf("%s worker %s", mode, name)
+			}
+		}
+		if slices.Contains(deps, "@huggingface/transformers") != (mode == "full") {
+			t.Fatalf("%s transformer dependency %v", mode, deps)
+		}
 		if slices.Contains(workers, "whisper.worker.js") != (mode == "full") || slices.Contains(deps, "discord.js") != (mode == "full") {
 			t.Fatalf("%s workers=%v dependencies=%v", mode, workers, deps)
 		}
-		for _, want := range []string{"messageScan.worker.js", "embedding.worker.js", "jpegEncoder.worker.js", "presentationCompiler.worker.js", "presentationRenderer.worker.js"} {
+		for _, want := range []string{"messageScan.worker.js", "jpegEncoder.worker.js"} {
 			if !slices.Contains(workers, want) {
 				t.Fatalf("%s missing shared worker %s", mode, want)
 			}
 		}
-		for _, want := range []string{"ws", "node-pty", "@napi-rs/canvas", "@huggingface/transformers", "sqlite-vec", "@mozilla/readability"} {
+		for _, want := range []string{"ws", "node-pty", "@napi-rs/canvas", "sqlite-vec", "@mozilla/readability"} {
 			if !slices.Contains(deps, want) {
 				t.Fatalf("%s missing shared dependency %s", mode, want)
 			}
@@ -55,7 +66,7 @@ func TestLitePackagedRuntime(t *testing.T) {
 		}
 		for _, name := range defaultServerWorkers {
 			b, err := os.ReadFile(filepath.Join(lib, name))
-			if mode == "lite" && name == "whisper.worker.js" {
+			if mode == "lite" && !slices.Contains(liteServerWorkers, name) {
 				if !os.IsNotExist(err) {
 					t.Fatalf("stale worker shipped: %v", err)
 				}

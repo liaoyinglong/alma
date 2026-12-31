@@ -11,11 +11,11 @@ import { fileURLToPath } from 'node:url';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const read = name => fs.readFileSync(path.join(root, name), 'utf8');
 const fullOutputs = [...read('scripts/server-workers.ts').matchAll(/outfile:\s*'(bin\/[\w.]+)'/g)].map(m => m[1]);
-const outputs = fullOutputs.filter(name => name !== 'bin/whisper.worker.js');
+const outputs = [...read('scripts/server-workers.ts').matchAll(/outfile:\s*'(bin\/[\w.]+)',\s*lite:\s*true/g)].map(m => m[1]);
 
 test('all server/worker files are declared outputs (not a wildcard)', () => {
   assert.equal(fullOutputs.length, 7);
-  assert.equal(outputs.length, 6);
+  assert.equal(outputs.length, 2);
   const config = read('mise.toml').split('[tasks."lite:server"]')[1];
   const files = config.match(/outputs\s*=\s*\[([^\]]+)\]/)[1];
   assert.deepEqual([...files.matchAll(/"([^"]+)"/g)].map(m => m[1]).sort(), ['bin/server.mjs', ...outputs].sort());

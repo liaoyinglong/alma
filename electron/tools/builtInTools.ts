@@ -1,4 +1,4 @@
-import { liteBrowserBuiltin } from '../lite-profile';
+import { liteBrowserBuiltin, liteEnabled } from '../lite-profile';
 import { taskTool } from './task';
 import { taskOutputTool } from './taskOutput';
 import { bashTool } from './bash';
@@ -125,16 +125,18 @@ const rawBuiltInTools = {
     SlashCommand: slashCommandTool,
     AskUserQuestion: askUserQuestionTool,
     // Durable, editable PowerPoint generation
-    PresentationCreate: presentationCreateTool,
-    PresentationUpsertSlide: presentationUpsertSlideTool,
-    PresentationValidate: presentationValidateTool,
-    PresentationRender: presentationRenderTool,
-    PresentationReview: presentationReviewTool,
-    PresentationInspectTemplate: presentationInspectTemplateTool,
-    PresentationExtractMaterial: presentationExtractMaterialTool,
-    PresentationListDesigns: presentationListDesignsTool,
-    PresentationListIcons: presentationListIconsTool,
-    PresentationListLayouts: presentationListLayoutsTool,
+    ...(!liteEnabled() ? {
+        PresentationCreate: presentationCreateTool,
+        PresentationUpsertSlide: presentationUpsertSlideTool,
+        PresentationValidate: presentationValidateTool,
+        PresentationRender: presentationRenderTool,
+        PresentationReview: presentationReviewTool,
+        PresentationInspectTemplate: presentationInspectTemplateTool,
+        PresentationExtractMaterial: presentationExtractMaterialTool,
+        PresentationListDesigns: presentationListDesignsTool,
+        PresentationListIcons: presentationListIconsTool,
+        PresentationListLayouts: presentationListLayoutsTool,
+    } : {}),
 };
 
 // Keep converters for legacy screenshot messages; historical formatting is

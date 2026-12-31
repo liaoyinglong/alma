@@ -44,7 +44,5 @@ sources = [
 ]
 # Keep explicit: losing one worker invalidates the task, even if the others remain.
 outputs = [
-  "bin/server.mjs", "bin/messageScan.worker.js", "bin/embedding.worker.js",
-  "bin/jpegEncoder.worker.js", "bin/presentationCompiler.worker.js",
-  "bin/presentationRenderer.worker.js", "bin/presentationMaterialExtractor.worker.js",
+  "bin/server.mjs", "bin/messageScan.worker.js", "bin/jpegEncoder.worker.js",
 ]

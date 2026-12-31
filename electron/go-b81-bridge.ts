@@ -1,3 +1,4 @@
+import { liteEnabled } from './lite-profile';
 // go-bridge(b81): /api/local-embeddings (server-go/PLAN.md "B81"). The Go
 // server owns the catalog, the on-disk download state and deleting a model's
 // cache; the models run here, in the embedding worker. Two ops:
@@ -16,6 +17,7 @@ export function registerB81GoBridge(
 ): void {
     app.post('/__alma_go/local-embeddings', (req, res) => {
         if (!authorized(req)) return res.status(403).end();
+        if (liteEnabled()) return res.status(404).end();
         const { op, id } = (req.body ?? {}) as Record<string, unknown>;
         if (typeof id !== 'string' || !id) return res.status(400).end();
         if (op === 'unload') embeddings.releaseForDelete(id);

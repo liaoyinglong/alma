@@ -101,7 +101,7 @@ func TestLiteToolWire(t *testing.T) {
 			if lite && tc.name != "chosen-optional" && (slices.Contains(names, "barChart") || slices.Contains(names, "PresentationCreate")) {
 				t.Fatal("unrequested optional schema", names)
 			}
-			if tc.name == "chosen-optional" && (!slices.Contains(names, "pieChart") || !slices.Contains(names, "PresentationCreate") || !slices.Contains(names, mock)) {
+			if tc.name == "chosen-optional" && (!slices.Contains(names, "pieChart") || slices.Contains(names, "PresentationCreate") == lite || !slices.Contains(names, mock)) {
 				t.Fatal(names)
 			}
 			if tc.name == "auto-mcp" && !slices.Contains(names, mock) {
@@ -114,13 +114,15 @@ func TestLiteToolWire(t *testing.T) {
 func TestLiteToolDiscoveryOffline(t *testing.T) {
 	t.Setenv("ALMA_LITE", "1")
 	env := &toolSearchEnv{ts: &nodebridge.TurnNativeToolSearch{Builtin: []string{"Read", "pieChart", "PresentationCreate"}}, model: func() (any, error) { t.Fatal("local match attempted a secondary model"); return nil, nil }}
-	for query, want := range map[string]string{"图表": "pieChart", "PresentationCreate": "PresentationCreate", "files": "Read"} {
+	for query, want := range map[string]string{"图表": "pieChart", "files": "Read"} {
 		o, err := toolSearchRun(context.Background(), env, jsjson.Obj("query", query, "type", "builtin", "limit", float64(1)))
 		if err != nil || !strings.Contains(jsjson.MarshalString(o), `"id":"`+want+`"`) {
 			t.Fatal(query, o, err)
 		}
 	}
-	if got := liteBuiltinMatches("BrowserOpen", env.ts.Builtin, 20); len(got) > 0 {
-		t.Fatal(got)
+	for _, query := range []string{"BrowserOpen", "PresentationCreate", "slides"} {
+		if got := liteBuiltinMatches(query, env.ts.Builtin, 20); len(got) > 0 {
+			t.Fatal(query, got)
+		}
 	}
 }

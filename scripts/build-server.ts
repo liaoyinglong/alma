@@ -25,7 +25,7 @@ const root = path.resolve(__dirname, '..');
 const { version } = JSON.parse(await fs.readFile(path.join(root, 'package.json'), 'utf8')) as { version: string };
 
 const profile = packageProfile();
-const workers = SERVER_WORKERS.filter(worker => profile !== 'lite' || worker.outfile !== 'bin/whisper.worker.js');
+const workers = SERVER_WORKERS.filter(worker => profile !== 'lite' || worker.lite);
 
 const result = await esbuild.build({
     entryPoints: [path.join(root, 'electron/headless/server-entry.ts')],

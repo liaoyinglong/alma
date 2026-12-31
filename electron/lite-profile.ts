@@ -52,7 +52,7 @@ export const liteProductGate: RequestHandler = (req, res, next) => {
         res.json({online:false,host:hostname(),offline_reason:'Herdr is unavailable in Lite'});
         return;
     }
-    if (liteCollaborationPath(req.path) || liteVoicePath(req.path) || liteChannelPath(req.path) || litePersonalPath(req.path) || liteHerdrPath(req.path) || liteMemoryActivityPath(req.path) || liteComputerUsePath(req.path) || liteBrowserPath(req.path)) {
+    if (liteCollaborationPath(req.path) || liteVoicePath(req.path) || liteChannelPath(req.path) || litePersonalPath(req.path) || liteHerdrPath(req.path) || liteMemoryActivityPath(req.path) || liteComputerUsePath(req.path) || liteBrowserPath(req.path) || litePackagingFeaturePath(req.path)) {
         res.sendStatus(404);
         return;
     }
@@ -128,6 +128,16 @@ export function liteBrowserBuiltin(name: string): boolean {
  * Manual navigation, file rendering and the phone's screen transport are shared. */
 export function liteBrowserPath(path: string): boolean {
     return liteEnabled() && /^\/(?:api\/(?:chrome-relay|browser-relay|iab\/(?:click|type|eval|locator|cdp|cua|dom-click|dom-type|get-visible-dom|read-dom|clipboard|upload))|ws\/(?:browser-relay|chrome)|__alma_go\/chrome-relay-node)(?:\/|$)/i.test(path);
+}
+
+/** Removed Lite runtimes; generic attachments/files and text memory remain available. */
+export function litePackagingFeaturePath(path: string): boolean {
+    return liteEnabled() && /^\/(?:api\/(?:local-embeddings|presentations)|__alma_go\/local-embeddings)(?:\/|$)/i.test(path);
+}
+
+/** Run only against our built-in registry, and not user-provided MCP/ACP tools. */
+export function liteDisabledBuiltin(name: string): boolean {
+    return liteBrowserBuiltin(name) || (liteEnabled() && name.startsWith('Presentation'));
 }
 
 const optionalBundledSkills = new Set(optionalSkills);

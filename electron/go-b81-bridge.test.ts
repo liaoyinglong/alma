@@ -1,10 +1,12 @@
 import type { AddressInfo } from 'node:net';
 import express from 'express';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 
 import { registerB81GoBridge } from './go-b81-bridge';
 
 describe('local embeddings in go mode (B81)', () => {
+    beforeEach(() => vi.stubEnv('ALMA_LITE','0'));
+    afterEach(() => vi.unstubAllEnvs());
     let base = '';
     let server: import('node:http').Server;
     const calls: string[] = [];

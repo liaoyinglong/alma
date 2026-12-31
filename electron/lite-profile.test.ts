@@ -2,11 +2,20 @@ import excludedSkills from '../server-go/internal/liteprofile/excluded-skills.js
 import express from 'express';
 import { once } from 'node:events';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { liteEnabled, liteBrowserPath, liteManagedComputerUse, liteComputerUsePath, liteBundledSkillAllowed, liteCollaborationPath, liteProductGate, liteVoicePath, liteChannelPath, litePersonalPath, litePersonalJob, liteHerdrPath, liteMemoryActivityPath } from './lite-profile';
+import { liteEnabled, liteBrowserPath, liteManagedComputerUse, liteComputerUsePath, liteBundledSkillAllowed, liteCollaborationPath, liteProductGate, liteVoicePath, liteChannelPath, litePersonalPath, litePersonalJob, liteHerdrPath, liteMemoryActivityPath, litePackagingFeaturePath, liteDisabledBuiltin } from './lite-profile';
 
 afterEach(() => vi.unstubAllEnvs());
 
 describe('Lite runtime profile', () => {
+    it('gates removed physical runtimes without affecting generic files or Relay', () => {
+        for (const mode of ['0','1']) {
+            vi.stubEnv('ALMA_LITE',mode);
+            for (const p of ['/api/local-embeddings/models','/api/presentations/preview','/__alma_go/local-embeddings']) expect(litePackagingFeaturePath(p)).toBe(mode==='1');
+            for (const p of ['/api/threads','/api/attachments','/api/files','/api/presentations-other','/ws/screen']) expect(litePackagingFeaturePath(p)).toBe(false);
+            expect(liteDisabledBuiltin('PresentationRender')).toBe(mode==='1');
+            expect(liteDisabledBuiltin('Read')).toBe(false);
+        }
+    });
     it('defaults to Lite and keeps core, user and project skills available', () => {
         vi.stubEnv('ALMA_LITE', undefined);
         expect(liteEnabled()).toBe(true);

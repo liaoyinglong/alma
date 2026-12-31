@@ -1,4 +1,4 @@
-import { liteBrowserBuiltin, liteEnabled } from './lite-profile';
+import { liteDisabledBuiltin, liteEnabled } from './lite-profile';
 import { generateText } from 'ai';
 import { getEffectiveToolModel } from './tool-model';
 import { parseModelString } from './model-utils';
@@ -84,7 +84,7 @@ const TOOL_DESCRIPTIONS = {
 
 export type AnalyzableToolKey = keyof typeof TOOL_DESCRIPTIONS;
 
-export const ALL_ANALYZABLE_TOOL_KEYS = Object.keys(TOOL_DESCRIPTIONS).filter(n => !liteBrowserBuiltin(n)) as AnalyzableToolKey[];
+export const ALL_ANALYZABLE_TOOL_KEYS = Object.keys(TOOL_DESCRIPTIONS).filter(n => !liteDisabledBuiltin(n)) as AnalyzableToolKey[];
 
 export interface ToolAnalysisUsage {
     promptTokens: number;
@@ -230,7 +230,7 @@ function buildToolAnalysisPrompt(mcpTools?: MCPToolInfo[]): string {
     const chromeRelayConnected = chromeRelayManager.isConnected();
 
     const toolDescriptions = Object.entries(TOOL_DESCRIPTIONS)
-        .filter(([name]) => !liteBrowserBuiltin(name))
+        .filter(([name]) => !liteDisabledBuiltin(name))
         .map(([name, desc]) => `- ${name}: ${desc}`)
         .join('\n');
 

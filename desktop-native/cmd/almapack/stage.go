@@ -163,7 +163,7 @@ func (p *packer) ensureServer() error {
 func (p *packer) runtimePackages() []string {
 	pkgs := p.fullRuntimePackages()
 	if p.profile == "lite" {
-		return slices.DeleteFunc(slices.Clone(pkgs), func(v string) bool { return v == "discord.js" })
+		return slices.DeleteFunc(slices.Clone(pkgs), func(v string) bool { return v == "discord.js" || v == "@huggingface/transformers" })
 	}
 	return pkgs
 }
@@ -211,12 +211,27 @@ var defaultServerWorkers = []string{
 	"presentationMaterialExtractor.worker.js",
 }
 
+// Keep fallback in sync with the lite: true flags in scripts/server-workers.ts.
+var liteServerWorkers = []string{"messageScan.worker.js", "jpegEncoder.worker.js"}
+
+var liteServerWorkerOutfile = regexp.MustCompile(`'bin/([A-Za-z0-9_.-]+\.worker\.js)',\s*lite:\s*true`)
+
 var serverWorkerOutfile = regexp.MustCompile(`'bin/([A-Za-z0-9_.-]+\.worker\.js)'`)
 
 func (p *packer) serverWorkers() []string {
 	names := p.fullServerWorkers()
 	if p.profile == "lite" {
-		return slices.DeleteFunc(slices.Clone(names), func(v string) bool { return v == "whisper.worker.js" })
+		if b, err := os.ReadFile(filepath.Join(p.repo, "scripts", "server-workers.ts")); err == nil {
+			matches := liteServerWorkerOutfile.FindAllStringSubmatch(string(b), -1)
+			if len(matches) > 0 {
+				result := make([]string, 0, len(matches))
+				for _, m := range matches {
+					result = append(result, m[1])
+				}
+				return result
+			}
+		}
+		return slices.DeleteFunc(slices.Clone(names), func(v string) bool { return !slices.Contains(liteServerWorkers, v) })
 	}
 	return names
 }
@@ -557,8 +572,10 @@ func (p *packer) stage() error {
 		if err := command(lib, nil, node, "-e", loadCheck); err != nil {
 			return fmt.Errorf("native modules do not load after pruning: %w", err)
 		}
-		if err := command(lib, nil, node, "-e", transformersCheck); err != nil {
-			return fmt.Errorf("@huggingface/transformers does not load under the bundled Node: %w", err)
+		if p.profile != "lite" {
+			if err := command(lib, nil, node, "-e", transformersCheck); err != nil {
+				return fmt.Errorf("@huggingface/transformers does not load under the bundled Node: %w", err)
+			}
 		}
 	}
 

@@ -1,8 +1,10 @@
+import { liteDisabledBuiltin } from '../lite-profile';
 /** Local hints for the common idle case, before attempting secondary model
  * inference. Search only the *current turn's* allowed built-in names. */
 export function liteBuiltinMatches(query: string, allowed: readonly string[], limit: number): string[] {
     const q = query.trim().toLowerCase();
     if (!q || limit < 1) return [];
+    allowed = allowed.filter(n => !liteDisabledBuiltin(n));
     const exact = allowed.find(n => n.toLowerCase() === q);
     if (exact) return [exact];
     const aliases: Record<string, readonly string[]> = {

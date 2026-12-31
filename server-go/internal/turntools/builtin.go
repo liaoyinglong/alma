@@ -129,7 +129,7 @@ func load(b []byte) (*catalog, error) {
 // Builtin returns the catalog definition for a key (a builtInTools name or
 // HashlineEditKey).
 func Builtin(key string) (*Def, bool) {
-	if liteprofile.BrowserBuiltin(key) {
+	if liteprofile.DisabledBuiltin(key) {
 		return nil, false
 	}
 	d, ok := builtins.defs[key]
@@ -140,7 +140,7 @@ func Builtin(key string) (*Def, bool) {
 func BuiltinNames() []string {
 	out := make([]string, 0, len(builtins.order))
 	for _, n := range builtins.order {
-		if !liteprofile.BrowserBuiltin(n) {
+		if !liteprofile.DisabledBuiltin(n) {
 			out = append(out, n)
 		}
 	}
@@ -166,7 +166,7 @@ func BuiltinChildEnv(env []string) []string {
 func (c *catalog) envValue() string {
 	parts := make([]string, 0, len(c.keys))
 	for _, k := range c.keys {
-		if liteprofile.BrowserBuiltin(k) {
+		if liteprofile.DisabledBuiltin(k) {
 			continue
 		}
 		parts = append(parts, k+":"+c.digests[k])

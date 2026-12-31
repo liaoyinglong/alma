@@ -1,3 +1,4 @@
+import { liteEnabled } from './lite-profile';
 import { app } from './headless/electron-shim';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -275,11 +276,12 @@ export class LocalEmbeddingService {
     private loadingPromises = new Map<string, Promise<void>>();
 
     /** `inProcess` skips the worker (tests, or callers already off the main thread). */
-    constructor(options: { inProcess?: boolean } = {}) {
+    constructor(private readonly options: { inProcess?: boolean; disabled?: () => boolean } = {}) {
         this.backend = options.inProcess ? new InProcessBackend() : new WorkerBackend();
     }
 
     initialize(): void {
+        if (this.options.disabled?.()) return;
         this.cacheDir = path.join(app.getPath('userData'), 'embedding-models');
         fs.mkdirSync(this.cacheDir, { recursive: true });
         console.log(`[LocalEmbedding] Cache directory: ${this.cacheDir}`);
@@ -358,6 +360,7 @@ export class LocalEmbeddingService {
      * Load a model into memory. Downloads if not cached.
      */
     async loadModel(modelIdOrHfId: string): Promise<void> {
+        if (this.options.disabled?.()) throw new Error("Local embeddings unavailable in Lite");
         const info = this.resolveModel(modelIdOrHfId);
         const hfId = info?.huggingfaceId ?? modelIdOrHfId;
 
@@ -501,6 +504,7 @@ export class LocalEmbeddingService {
      * it. Returns false for an unknown id.
      */
     deleteModel(modelIdOrHfId: string): boolean {
+        if (this.options.disabled?.()) return false;
         const info = this.resolveModel(modelIdOrHfId);
         if (!info || !this.cacheDir) return false;
         const hfId = info.huggingfaceId;
@@ -536,6 +540,7 @@ export class LocalEmbeddingService {
      * broadcast until it is ready or fails (POST /api/local-embeddings/download).
      */
     startDownload(modelId: string, broadcast: (progress: DownloadProgress) => void): void {
+        if (this.options.disabled?.()) throw new Error("Local embeddings unavailable in Lite");
         this.loadModel(modelId).catch(err => {
             console.error(`[LocalEmbedding] Background download failed for ${modelId}:`, err);
         });
@@ -551,6 +556,7 @@ export class LocalEmbeddingService {
      * Return the curated model list with download status.
      */
     getAvailableModels(): (LocalModelInfo & { downloaded: boolean })[] {
+        if (this.options.disabled?.()) return [];
         return AVAILABLE_LOCAL_MODELS.map(m => ({
             ...m,
             downloaded: this.isModelDownloaded(m.id),
@@ -566,4 +572,4 @@ export class LocalEmbeddingService {
     }
 }
 
-export const localEmbeddingService = new LocalEmbeddingService();
+export const localEmbeddingService = new LocalEmbeddingService({ disabled: liteEnabled });

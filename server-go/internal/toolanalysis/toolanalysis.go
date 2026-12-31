@@ -36,7 +36,7 @@ const timeoutMessage = "The operation was aborted due to timeout"
 var Keys = func() []string {
 	out := make([]string, 0, len(descriptions))
 	for _, d := range descriptions {
-		if !liteprofile.BrowserBuiltin(d.Name) {
+		if !liteprofile.DisabledBuiltin(d.Name) {
 			out = append(out, d.Name)
 		}
 	}
@@ -147,7 +147,7 @@ func BuildPrompt(mcp []MCPTool, relayConnected, darwin bool) string {
 		b.WriteString(promptHead)
 	}
 	for i, d := range descriptions {
-		if liteprofile.BrowserBuiltin(d.Name) {
+		if liteprofile.DisabledBuiltin(d.Name) {
 			continue
 		}
 		if i > 0 {
@@ -442,7 +442,7 @@ func Analyze(ctx context.Context, gen Generate, in Input, passthrough func(error
 	}
 	tools := []string{}
 	for _, t := range all {
-		if k, ok := byLower[jsLower(t)]; ok && !liteprofile.BrowserBuiltin(k) && !contains(tools, k) {
+		if k, ok := byLower[jsLower(t)]; ok && !liteprofile.DisabledBuiltin(k) && !contains(tools, k) {
 			tools = append(tools, k)
 		}
 	}

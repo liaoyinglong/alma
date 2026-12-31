@@ -61,13 +61,13 @@ def main():
         full = profile == 'full'
         if not a.resources_only:
             server=resources.parent
-            required=[server/'lib/server.mjs',server/'lib/jpegEncoder.worker.js',server/'lib/presentationRenderer.worker.js',server/'go/alma-server']
+            required=[server/'lib/server.mjs',server/'lib/jpegEncoder.worker.js',server/'lib/messageScan.worker.js',server/'go/alma-server']
             if full:
-                required += [resources/'web/index.html', server/'lib/tui.mjs']
+                required += [resources/'web/index.html', server/'lib/tui.mjs', server/'lib/presentationRenderer.worker.js', server/'lib/presentationCompiler.worker.js', server/'lib/presentationMaterialExtractor.worker.js', server/'lib/embedding.worker.js']
             elif (resources/'web').exists() or (server/'lib/tui.mjs').exists():
                 raise SystemExit('Unexpected standalone Web/TUI in Lite package')
             required += [root/'bin/alma-server' if a.product=='server' else root/('alma' if full else 'd-alma')]
-            for p in ['lib/whisper.worker.js', 'lib/node_modules/discord.js/package.json']:
+            for p in ['lib/whisper.worker.js', 'lib/embedding.worker.js', 'lib/presentationCompiler.worker.js', 'lib/presentationRenderer.worker.js', 'lib/presentationMaterialExtractor.worker.js', 'lib/node_modules/@huggingface/transformers/package.json', 'lib/node_modules/onnxruntime-node/package.json', 'lib/node_modules/onnxruntime-common/package.json', 'lib/node_modules/sharp/package.json', 'lib/node_modules/discord.js/package.json']:
                 if (server/p).is_file()!=full: raise SystemExit('Wrong server package dependency: '+p)
             if not full:
                 for tool in ['bun', 'rtk']:
