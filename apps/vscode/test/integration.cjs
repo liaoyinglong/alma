@@ -47,6 +47,7 @@ async function run() {
         message('m1', 'user', 'Review this change in src/App.tsx.', 0),
         message('m2', 'assistant', 'The implementation is in [src/App.tsx:2](src/App.tsx:2).\n\nUse the existing shared type.\n\nSee [selected lines](' + vscode.Uri.file(replyPath).toString() + '#L1C3-L2C5) for DAC-3903.', 1),
     ];
+    messages[1].message.parts.push({type:'tool-shell',toolName:'acli jira workitem view DAC-3948',toolCallId:'issue-read',state:'output-available',input:{command:'view DAC-3948'},output:'Read from fixture'});
     await fs.mkdir(path.join(root,'other-worktree'));
     const workspaces = [{ id: 'fixture-project', name: 'Alma demo checkout', path: root, showInList: true },
       {id:'other-project',name:'Other worktree',path:path.join(root,'other-worktree'),parentWorkspaceId:'fixture-project'}];
@@ -396,6 +397,9 @@ async function run() {
             await chat.tell({kind:'testClick',target:'replyReference',value:'DAC-3903'});
             await until(()=>destinations.length>0,'Jira click from DOM');
             assert.deepEqual(destinations,['https://jira.example.invalid/team/browse/DAC-3903']);
+            await chat.tell({kind:'testClick',target:'replyReference',value:'DAC-3948'});
+            await until(()=>destinations.length===2,'click issue in tool summary without executing tool');
+            assert.equal(destinations[1],'https://jira.example.invalid/team/browse/DAC-3948');
             await shot('vscode-file-range-jira');
         } finally { chat.openExternal=originalOpen; }
         await chat.tell({ kind:'testClick',target:'link' });
