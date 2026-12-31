@@ -1017,8 +1017,15 @@ async function run() {
             }
             await setDraft('Long draft in a short pane\n'.repeat(12));
             await popupOpen('attachmentPopup','attachmentMore');
-            assert(pop('attachmentPopup').rows.some(r=>r.label==='Preview dropped.png'&&r.hit),'attachment entry in short viewport accepts hit testing');
+            // The real upload response can canonicalize the original file
+            // name; assert against the returned attachment, not the drop name.
+            const attachmentLabel='Preview '+chat.testState.attachments[0].name;
+            assert(pop('attachmentPopup').rows.some(r=>r.label===attachmentLabel&&r.within&&r.hit),'attachment entry in short viewport accepts hit testing '+JSON.stringify(pop('attachmentPopup')));
             await shortShot('vscode-short-attachment-overflow');
+            await chat.tell({kind:'testClick',target:'popupClick',popup:'attachmentPopup',value:attachmentLabel});
+            await until(async()=>{await chat.tell({kind:'testProbe'});return chat.testState.layout.previewOpen&&chat.testState.layout.previewLoaded;},'actual short viewport attachment opens its real image');
+            await chat.tell({kind:'testClick',target:'previewEscape'});
+            await until(()=>!chat.testState.layout.previewOpen&&!!pop('attachmentPopup'),'short viewport Escape returns to attachment popup');
             await chat.tell({kind:'testClick',target:'popupEscape',value:'attachmentPopup'});
             await until(()=>!pop('attachmentPopup'),'short attachment popup dismissed');
             thread.isGenerating=true;publish('thread_generating',{id:thread.id,isGenerating:true});
