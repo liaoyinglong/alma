@@ -134,7 +134,7 @@ class Dictation {
         const val SETTLE_TIMEOUT_MS = 3_000L
 
         fun authorized(): Boolean =
-            ContextCompat.checkSelfPermission(Platform.context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            me.yetone.alma.LiteProfile.voiceAvailable && ContextCompat.checkSelfPermission(Platform.context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
         /** Get the chosen engine ready before the first hold, so it opens
          *  at once: a local model loaded. Only for a reader who has already
@@ -142,7 +142,7 @@ class Dictation {
          *  phone's recognizer has nothing to warm, and Alma's SenseVoice is
          *  loaded per dictation and let go after it. */
         fun prewarm() {
-            if (!authorized()) return
+            if (!me.yetone.alma.LiteProfile.voiceAvailable || !authorized()) return
             val engine = DictationEngine.current
             if (engine !in setOf(DictationEngine.SenseVoice, DictationEngine.FireRed, DictationEngine.Streaming)) return
             if (engine.models.isEmpty() || !engine.models.all { it.isInstalled }) return
@@ -850,6 +850,9 @@ fun DictateButton(start: () -> Unit, chrome: Modifier, symbolColor: Color) {
  *  (`Task { await dictation.start() }` on iOS, where `start` asks itself). */
 @Composable
 fun rememberDictationStarter(dictation: Dictation): () -> Unit {
+    // The Lite source has no speech engine. Do not even register a
+    // microphone permission launcher for a hidden/stale voice entry.
+    if (!me.yetone.alma.LiteProfile.voiceAvailable) return remember { {} }
     val launcher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
     ) { _ -> dictation.start() }
