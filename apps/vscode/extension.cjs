@@ -386,17 +386,28 @@ class Chat {
                     if (this.stages.length > 40) this.stages.shift();
                 }
                 break;
-            case 'ready':
-                this.ready = true;
+            case 'ready': {
+                // Restore a prior selection only once per Webview lifecycle.
+                // Index first, while not yet eligible for automatic opening.
+                // Otherwise refresh and ready can independently open different
+                // chats during initial render or view restoration.
+                const previous = this.active, view = this.view;
+                this.ready = false;
                 try {
                     await this.refresh();
-                    if (this.active) { const id=this.active; this.active=''; await this.open(id); }
+                    if (this.view !== view) break;
+                    this.ready = true;
+                    const id = this.owns(previous) ? previous : this.threads[0]?.id;
+                    this.active = '';
+                    if (id && view?.visible) await this.open(id);
                     else await this.capabilities();
                     await this.reviews?.sync();
                 } catch {
+                    if (this.view === view) this.ready = true;
                     this.tell({ kind: 'offline' });
                 }
                 break;
+            }
             case 'testState':
                 if (this.context.extensionMode === vscode.ExtensionMode.Test) this.testState = m.state;
                 break;
