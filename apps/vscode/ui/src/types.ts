@@ -7,6 +7,7 @@ export interface Part {
     state?: string;
     toolName?: string;
     toolCallId?: string;
+    durationMs?: number;
     input?: Record<string, unknown>;
     output?: unknown;
     errorText?: string;

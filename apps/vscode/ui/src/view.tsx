@@ -1,3 +1,4 @@
+import { ToolPart, ToolGroupLabel } from './tool-activity';
 import { createSignal, createMemo, createEffect, For, Show, Switch, Match, type Accessor } from 'solid-js';
 import { render } from '@solidjs/web';
 import { Markdown, localFile } from './markdown';
@@ -248,41 +249,6 @@ function AttachmentPart(props: { part: Part; actions: Actions }) {
         </span>
     );
 }
-function ToolPart(props: { part: Part; actions: Actions }) {
-    const file = () => props.part.input?.file_path || props.part.input?.filePath;
-    return (
-        <details class="tool-row">
-            <summary>
-                <span class="tool-icon">◇</span>
-                {props.part.toolName || props.part.type.slice(5)}
-                <small>{props.part.state || 'tool'}</small>
-            </summary>
-            <Show when={props.part.input !== undefined}>
-                <JsonBlock data={props.part.input} />
-            </Show>
-            <Show when={props.part.output !== undefined}>
-                <JsonBlock data={props.part.output} />
-            </Show>
-            <Show when={props.part.errorText}>
-                <p>{props.part.errorText}</p>
-            </Show>
-            <button class="message-action" onClick={()=>props.actions.copy(JSON.stringify(props.part,null,2))}>Copy details</button>
-            <Show when={props.part.stream}>
-                <pre>
-                    {props.part.stream?.stdout || ''}
-                    {'\n'}
-                    {props.part.stream?.stderr || ''}
-                </pre>
-            </Show>
-            <Show when={localFile(file())}>
-                <div class="bar">
-                    <button onClick={() => props.actions.file(String(file()))}>Open file</button>
-                    <button onClick={() => props.actions.file(String(file()), 'diff')}>Git HEAD diff</button>
-                </div>
-            </Show>
-        </details>
-    );
-}
 function MessagePart(props: { part: Part; actions: Actions }) {
     const open = (file: string) => props.actions.file(file);
     return (
@@ -324,7 +290,7 @@ function ChatRow(props: { entry: Entry; last: boolean; generating: boolean; acti
             <div class="label">{row().message.role === 'user' ? 'You' : 'Alma'}</div>
             <div class="content">
                 <For each={groups()}>{i=><Show when={isTool(i)} fallback={<MessagePart part={row().message.parts[i]} actions={props.actions}/>}><details class="tools-group" open={props.generating&&props.last}>
-                    <summary>Used {groupItems(i).length} {groupItems(i).length===1?'tool':'tools'} <span class="tool-count">{props.generating&&props.last?'Working…':''}</span></summary>
+                    <ToolGroupLabel parts={groupItems(i).map(j=>row().message.parts[j])}/>
                     <For each={groupItems(i)}>{j=><MessagePart part={row().message.parts[j]} actions={props.actions}/>}</For>
                 </details></Show>}</For>
             </div>

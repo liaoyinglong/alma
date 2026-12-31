@@ -40,10 +40,14 @@ async function run() {
         metadata: { depth },
         message: { id, role, parts: [{ type: 'text', text: content }] },
     });
+    const replyPath=path.join(root,'src','app','[locale]','(standalone)','questions.ts');
+    await fs.mkdir(path.dirname(replyPath),{recursive:true});
+    await fs.writeFile(replyPath,'export const first = 1;\nexport const second = 2;\n');
     const messages = [
         message('m1', 'user', 'Review this change in src/App.tsx.', 0),
-        message('m2', 'assistant', 'The implementation is in [src/App.tsx:2](src/App.tsx:2).\n\nUse the existing shared type.', 1),
+        message('m2', 'assistant', 'The implementation is in [src/App.tsx:2](src/App.tsx:2).\n\nUse the existing shared type.\n\nSee [selected lines](' + vscode.Uri.file(replyPath).toString() + '#L1C3-L2C5) for DAC-3903.', 1),
     ];
+    messages[1].message.parts.push({type:'tool-shell',toolName:'shell',toolCallId:'issue-read',state:'output-available',input:{command:'acli jira workitem view DAC-3948'},output:'Read from fixture'});
     await fs.mkdir(path.join(root,'other-worktree'));
     const workspaces = [{ id: 'fixture-project', name: 'Alma demo checkout', path: root, showInList: true },
       {id:'other-project',name:'Other worktree',path:path.join(root,'other-worktree'),parentWorkspaceId:'fixture-project'}];
@@ -231,6 +235,7 @@ async function run() {
         server.listen(0, '127.0.0.1', resolve);
     });
     try {
+        await vscode.workspace.getConfiguration('alma').update('jiraBaseUrl','https://jira.example.invalid/team',vscode.ConfigurationTarget.Global);
         await vscode.workspace.getConfiguration('alma').update('port', server.address().port, vscode.ConfigurationTarget.Global);
         const ext = vscode.extensions.getExtension('alma-local.alma-lite');
         const { chat, reviews } = await ext.activate();
@@ -481,6 +486,26 @@ async function run() {
         assert.equal(vscode.window.activeTextEditor.document.uri.fsPath, path.join(root, 'src/App.tsx'));
         assert.equal(vscode.window.activeTextEditor.selection.start.line, 1);
         await shot('vscode-chat');
+        await chat.tell({kind:'testClick',target:'replyReference',value:'selected lines'});
+        await until(()=>vscode.window.activeTextEditor?.selection.start.character===2 && vscode.window.activeTextEditor?.selection.end.character===4,'real file URI and selection');
+        const selected = vscode.window.activeTextEditor;
+        assert.equal(selected.document.uri.fsPath,replyPath); assert.equal(selected.selection.start.line,0); assert.equal(selected.selection.end.line,1);
+        const destinations=[]; const originalOpen=chat.openExternal;
+        try {
+            chat.openExternal=uri=>{destinations.push(uri.toString());return Promise.resolve(true)};
+            await chat.tell({kind:'testClick',target:'replyReference',value:'DAC-3903'});
+            await until(()=>destinations.length>0,'Jira click from DOM');
+            assert.deepEqual(destinations,['https://jira.example.invalid/team/browse/DAC-3903']);
+            await chat.tell({kind:'testClick',target:'replyReferenceGroup'});
+            await until(()=>chat.testState?.text.includes('acli jira workitem view DAC-3948'),'expand tool group and see command');
+            await chat.tell({kind:'testClick',target:'replyReference',value:'DAC-3948'});
+            await until(()=>destinations.length===2,'click issue in tool summary without executing tool');
+            assert.equal(destinations[1],'https://jira.example.invalid/team/browse/DAC-3948');
+            await shot('vscode-file-range-jira');
+        } finally { chat.openExternal=originalOpen; }
+        await chat.tell({ kind:'testClick',target:'link' });
+        await until(()=>vscode.window.activeTextEditor?.selection.start.line===1,'restore original selection');
+
         await chat.tell({ kind: 'testClick', target: 'copySession' });
         await until(async () => (await vscode.env.clipboard.readText()) === thread.id, 'copy session ID through VS Code clipboard');
         console.log('Alma phase: actual native Comments review');
@@ -826,6 +851,38 @@ async function run() {
         await chat.tell({ kind: 'testProbe' });
         await until(() => chat.testState.layout.theme.includes('vscode-dark'), 'actual dark theme');
         await resizeSidebar(300);
+        // A real Webview receives recorded-shape tool parts; no shell command or provider runs.
+        const activity=message('tool-activity-fixture','assistant','Inspect repository activity',3);
+        const command='git diff --stat -- src/App.tsx';
+        const longOutput='src/App.tsx | 4 ++--\n'.repeat(180)+'END OF REPORT';
+        activity.message.parts.push(
+            {type:'tool-Bash',toolCallId:'fixture-shell',state:'output-available',input:{command},output:longOutput,durationMs:1520},
+            {type:'tool-Read',state:'output-available',input:{file_path:'src/App.tsx'},output:'export const demo = true;'},
+            {type:'tool-Edit',state:'input-available',input:{file_path:'src/App.tsx'}},
+            {type:'dynamic-tool',toolName:'mcp__tracker__lookup',state:'output-error',input:{key:'DEMO-7'},errorText:'Fixture ticket not found'}
+        );
+        messages.push(activity);publish('message_added',activity);
+        const tapTool=async(value,index=0)=>{await chat.tell({kind:'testClick',target:'toolFixture',value,index});await pause(140);await chat.tell({kind:'testProbe'});};
+        await until(()=>chat.testState?.text.includes('Inspect repository activity'),'activity fixture arrived');
+        await tapTool('open');
+        await until(()=>chat.testState?.text.includes('mcp__tracker__lookup'),'group disclosure opens');
+        assert(chat.testState.text.includes('1 running') && chat.testState.text.includes('1 failed'));
+        await shot('vscode-tools-dark-list-300');
+        await tapTool('row');await until(()=>chat.testState?.text.includes('Copy raw call'),'command details open');
+        assert(!chat.testState.text.includes('END OF REPORT'),'long output starts with bounded preview');
+        await tapTool('Copy Command');await until(async()=>await vscode.env.clipboard.readText()===command,'copies exact original command');
+        await tapTool('Show full result');await until(()=>chat.testState?.text.includes('END OF REPORT'),'full result accessible');
+        await shot('vscode-tools-dark-command-300');
+        await tapTool('row');await tapTool('row',3);
+        await until(()=>chat.testState?.text.includes('Fixture ticket not found'),'failure details open');
+        await resizeSidebar(400);
+        await vscode.workspace.getConfiguration('workbench').update('colorTheme','Light Modern',vscode.ConfigurationTarget.Global);
+        await pause(600);await chat.tell({kind:'testProbe'});await until(()=>chat.testState.layout.theme.includes('vscode-light'),'tool screenshot light theme');
+        await shot('vscode-tools-light-failure-400');
+        await tapTool('close');await until(()=>!chat.testState?.text.includes('Fixture ticket not found'),'group closes');
+        await shot('vscode-tools-light-collapsed-400');
+        messages.splice(messages.indexOf(activity),1);publish('message_deleted',{threadId:thread.id,messageId:activity.id});
+        await vscode.workspace.getConfiguration('workbench').update('colorTheme','Dark Modern',vscode.ConfigurationTarget.Global);await resizeSidebar(300);
         // Long Markdown code/table cells must wrap inside the sole message viewport.
         const stress = message(
             'layout-code',

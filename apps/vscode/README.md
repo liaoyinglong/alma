@@ -48,3 +48,8 @@ After building the VSIX or installing the UI dependencies, `node --test apps/vsc
 2. Actual VS Code/Xvfb + Alma's own temporary Go/SQLite fixture in a loopback-only CI network namespace: real persisted history/model catalog, workspace mapping and newly written thread. The backend deliberately has an unavailable Node and no provider/agent prompt; these are real Go/SQLite/HTTP/WS operations, not live model/account testing.
 
 Composer popovers use viewport-clamped placement with scrolling for long menus, including in short split panes. Actual CI artifacts distinguish synthetic model responses from the shared-server smoke. No publish/release step.
+
+### File and Jira links in replies
+Click a project file in a reply to open it in the current VS Code window. Markdown links and inline code accept relative paths, local file URLs, percent-encoded spaces and locations such as `src/app.ts:12:4` and `src/app.ts#L12C4-L15C8`. Ranges select text in the editor. The extension still checks the active worktree and the resolved file; it does not open arbitrary files outside that worktree.
+
+A linked Jira issue opens its supplied HTTP(S) URL. To link **bare** issue keys such as `DAC-3903`, set `alma.jiraBaseUrl` in your VS Code user settings to your Jira site (including any context path), then reload the window. Without that setting the key stays plain text. No Jira lookup, credentials or write action is involved.
