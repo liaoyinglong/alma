@@ -52,6 +52,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/store"
 	"github.com/yetone/alma/server-go/internal/toolgen"
+	"github.com/yetone/alma/server-go/internal/worktreeinventory"
 	"github.com/yetone/alma/server-go/internal/wshub"
 )
 
@@ -601,6 +602,16 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 	if err != nil {
 		return err
 	}
+	var inventory map[string]worktreeinventory.Checkout
+	if qtrue(q, "includeGitHierarchy") {
+		var paths []string
+		for _, ws := range list {
+			if ws.RemoteHostID() == "" && !ws.IsTemporary() && ws.ID() != def.ID() {
+				paths = append(paths, ws.Path())
+			}
+		}
+		inventory = worktreeinventory.Scan(ctx, paths)
+	}
 	out := make([]any, 0, len(list))
 	for _, ws := range list {
 		n, err := shownProjectThreadCount(ctx, db, ws.ID())
@@ -610,6 +621,10 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 		o := ws.withExtra()
 		o.Set("threadCount", n)
 		o.Set("isDefault", ws.ID() == def.ID())
+		if wt, ok := inventory[ws.Path()]; ok && ws.RemoteHostID() == "" {
+			o.Set("gitRoot", wt.Root)
+			o.Set("gitBranch", wt.Branch)
+		}
 		out = append(out, o)
 	}
 	httpx.JSON(w, r, 200, out)

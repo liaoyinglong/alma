@@ -15,6 +15,7 @@ export interface Part {
     filename?: string;
     mediaType?: string;
     url?: string;
+    imageNumber?: number;
     title?: string;
     sourceId?: string;
     data?: unknown;
@@ -44,6 +45,7 @@ export interface Attachment {
     name: string;
     url?: string;
     mediaType?: string;
+    imageNumber?: number;
     preview?: string;
     uploading?: boolean;
 }
@@ -207,7 +209,7 @@ export interface Actions {
     older(): void;
     changes(): void;
     file(target: string, kind?: 'file' | 'diff' | 'toolDiff'): void;
-    upload(file: File): void;
+    upload(file: File, options?: { inline?: boolean; selection?: [number, number] }): void;
     removeAttachment(file: Attachment): void;
     quote(): void;
     selection(text: string): void;

@@ -302,3 +302,112 @@ func TestImageReferenceSliceEditUsesMetadata(t *testing.T) {
 		}
 	}
 }
+
+func TestComposerImageTokenDeleteSyncsAttachment(t *testing.T) {
+	a, _ := liveApp()
+	a.cmpInit()
+	key := "t1"
+	a.cmpAppend(key, &cmpAtt{name: "one.png", mediaType: "image/png", dataURL: "http://127.0.0.1:1/one"})
+	a.cmpAppend(key, &cmpAtt{name: "two.png", mediaType: "image/png", dataURL: "http://127.0.0.1:1/two"})
+	one := a.cmp.atts[key][0]
+	two := a.cmp.atts[key][1]
+	a.draft[key] = "look [#image1] and [#image2] "
+
+	// Atomic Backspace after "[#image1] " deletes the token and trailing space.
+	next, caret, att, ok := a.cmpImageTokenDelete(key, a.draft[key], len([]rune("look [#image1] ")), true)
+	if !ok || att != one || next != "look and [#image2] " || caret != 5 {
+		t.Fatalf("backspace after token+space: ok=%v att=%v next=%q caret=%d", ok, att, next, caret)
+	}
+	prev := a.draft[key]
+	a.draft[key] = next
+	a.ux27RemoveAttBefore(key, att, prev)
+	if len(a.cmp.atts[key]) != 1 || a.cmp.atts[key][0] != two {
+		t.Fatalf("expected only image2 after backspace delete, got %+v", a.cmp.atts[key])
+	}
+	// Undo restores both the token and the attachment.
+	if !a.ux27Restore(key, a.draft[key]) || a.draft[key] != prev || len(a.cmp.atts[key]) != 2 || a.cmp.atts[key][0] != one {
+		t.Fatalf("undo after atomic delete failed: draft=%q atts=%+v", a.draft[key], a.cmp.atts[key])
+	}
+
+	// Atomic Delete right before "[#image2]" removes the token.
+	next, caret, att, ok = a.cmpImageTokenDelete(key, a.draft[key], len([]rune("look [#image1] and ")), false)
+	if !ok || att != two || next != "look [#image1] and  " || caret != len([]rune("look [#image1] and ")) {
+		t.Fatalf("forward delete before token: ok=%v att=%v next=%q caret=%d", ok, att, next, caret)
+	}
+
+	// Duplicate token: deleting one copy leaves the attachment alive.
+	dup := "[#image1] [#image1] text"
+	next, _, att, ok = a.cmpImageTokenDelete(key, dup, len([]rune("[#image1] ")), true)
+	if !ok || att != one || next != "[#image1] text" || !strings.Contains(next, "[#image1]") {
+		t.Fatalf("duplicate token delete: ok=%v att=%v next=%q", ok, att, next)
+	}
+
+	// Partial edit (e.g. removing the closing ']') removes the attachment.
+	a.draft[key] = "see [#image1] and [#image2]"
+	a.cmpSyncRemovedImageTokens(key, "see [#image1] and [#image2]", "see [#image1 and [#image2]")
+	if len(a.cmp.atts[key]) != 1 || a.cmp.atts[key][0] != two {
+		t.Fatalf("expected image1 removed after partial edit, got %+v", a.cmp.atts[key])
+	}
+
+	// A picked/dropped image that never had an inline token stays intact.
+	a.cmpAppend(key, &cmpAtt{name: "dropped.png", mediaType: "image/png", dataURL: "http://127.0.0.1:1/dropped"})
+	dropped := a.cmp.atts[key][1]
+	a.draft[key] = "typing words"
+	a.cmpSyncRemovedImageTokens(key, "see [#image2]", "typing words")
+	if len(a.cmp.atts[key]) != 1 || a.cmp.atts[key][0] != dropped {
+		t.Fatalf("dropped image without inline token should stay attached, got %+v", a.cmp.atts[key])
+	}
+}
+
+func TestComposerImageTokenBackspaceAndChipRemoveUI(t *testing.T) {
+	t.Setenv("ALMA_LITE", "1")
+	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "prefs.json"))
+	r := newHoldRig(t)
+	r.serve(t)
+	a, key := r.a, "t1"
+	a.cmpInit()
+	a.defaultModel = "p:m"
+	a.cmpAppend(key, &cmpAtt{name: "one.png", mediaType: "image/png", dataURL: "http://127.0.0.1:1/one"})
+	a.draft[key] = "[#image1] hello"
+
+	tt := ui.NewTester(a.View, 1100, 760)
+	frame := func() { r.drain(); tt.Frame(); tt.Advance(20 * time.Millisecond) }
+	for range 3 {
+		frame()
+	}
+	if !tt.HasText("[#image1]") {
+		t.Fatalf("expected image chip [#image1] to render, texts=%v", tt.Texts())
+	}
+
+	// Place caret after "[#image1] " and press Backspace: both text and chip go.
+	a.cmp.caret, a.cmp.caretKey = len([]rune("[#image1] ")), key
+	frame()
+	tt.Key(0, ui.KeyBackspace)
+	for range 3 {
+		frame()
+	}
+	if a.draft[key] != "hello" || len(a.cmp.atts[key]) != 0 {
+		t.Fatalf("after Backspace: draft=%q atts=%d", a.draft[key], len(a.cmp.atts[key]))
+	}
+	if tt.HasText("[#image1]") {
+		t.Fatalf("expected image chip removed after Backspace")
+	}
+
+	// Undo brings back both [#image1] and the attachment.
+	tt.Key(ui.Cmd, ui.KeyZ)
+	for range 3 {
+		frame()
+	}
+	if a.draft[key] != "[#image1] hello" || len(a.cmp.atts[key]) != 1 {
+		t.Fatalf("after Cmd+Z: draft=%q atts=%d", a.draft[key], len(a.cmp.atts[key]))
+	}
+
+	// Deleting the chip removes [#image1] from the composer text too.
+	a.ux27RemoveAtt(key, a.cmp.atts[key][0])
+	for range 3 {
+		frame()
+	}
+	if a.draft[key] != "hello" || len(a.cmp.atts[key]) != 0 {
+		t.Fatalf("after chip remove: draft=%q atts=%d", a.draft[key], len(a.cmp.atts[key]))
+	}
+}

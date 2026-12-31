@@ -285,6 +285,7 @@ fun ChatView(
     var follow by remember { mutableStateOf(true) }
     val memo = remember { ScrollMemo() }
     var showModelPicker by remember { mutableStateOf(false) }
+    var showProjectPicker by remember { mutableStateOf(false) }
     var titleMenu by remember { mutableStateOf(false) }
     var rename by remember { mutableStateOf(RenameDraft()) }
     var showWorkspace by remember { mutableStateOf(false) }
@@ -327,16 +328,12 @@ fun ChatView(
         // An empty chat's project, as the Mac's composer picks it; locked
         // once the chat has messages (Discord: xiaoyumuxi).
         if (model.messages.isEmpty()) {
-            val projects = me.yetone.alma.threads.ThreadGrouping.ordered(app.projectWorkspaces, app.projectOrder, { it.id }, { it.displayName })
-            val current = model.workspaceId?.takeIf { id -> projects.any { it.id == id } }
-            val pick: (String?) -> Unit = { id -> scope.launch { app.setThreadProject(model.threadId, id) } }
+            val current = app.workspaces.firstOrNull { it.id == model.workspaceId && !it.isSession && !it.isTemporary }
             add(MenuItem(
                 "Project", "folder",
                 enabled = app.status.isOnline,
-                subtitle = projects.firstOrNull { it.id == current }?.displayName ?: L10n.tr("No project"),
-                children = projects.map { w -> MenuItem(w.displayName, checked = w.id == current) { pick(w.id) } } +
-                    MenuItem("No project", "tray", checked = current == null) { pick(null) },
-            ))
+                subtitle = current?.displayName ?: L10n.tr("No project"),
+            ) { showProjectPicker = true })
         }
         ToolModes.of(app, model)?.let { mode ->
             add(MenuItem("Permission mode", mode.symbol, enabled = app.status.isOnline, subtitle = mode.label, children = ToolModes.rows(app, model, mode)))
@@ -1638,6 +1635,14 @@ fun ChatView(
             ChristmasSnow(model)
         }
 
+        if (showProjectPicker) {
+            me.yetone.alma.threads.ProjectTreeSheet(
+                app.workspaces, app.projectOrder, model.workspaceId, onDismiss = { showProjectPicker = false },
+            ) { id ->
+                showProjectPicker = false
+                scope.launch { app.setThreadProject(model.threadId, id) }
+            }
+        }
         if (showModelPicker) {
             ModelPickerView(model.thread?.id, model.thread?.model, model.thread?.reasoningEffort, model.thread?.speed) { showModelPicker = false }
         }

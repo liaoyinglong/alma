@@ -535,6 +535,66 @@ func (a *App) cmpRemoveImageToken(key string, at *cmpAtt) {
 	}
 }
 
+// cmpImageTokenDelete is the atomic delete for [#imageN] tokens:
+// Backspace right after a token (or after it and one space), or Delete
+// right before one, removes the token whole. When no other copy of the
+// token remains in the returned text, callers should remove the returned
+// attachment too.
+func (a *App) cmpImageTokenDelete(key, text string, caret int, back bool) (string, int, *cmpAtt, bool) {
+	list := a.cmp.atts[key]
+	if len(list) == 0 || !strings.Contains(text, "[#image") {
+		return "", 0, nil, false
+	}
+	b := cmpRuneByte(text, caret)
+	for _, at := range list {
+		token := cmpAttImageLabel(at)
+		if token == "" {
+			continue
+		}
+		for offset := 0; offset < len(text); {
+			i := strings.Index(text[offset:], token)
+			if i < 0 {
+				break
+			}
+			start := offset + i
+			end := start + len(token)
+			from, to := -1, -1
+			switch {
+			case back && end == b:
+				from, to = start, end
+			case back && end+1 == b && text[end] == ' ':
+				from, to = start, end+1
+			case !back && start == b:
+				from, to = start, end
+			}
+			if from >= 0 {
+				return text[:from] + text[to:], utf8.RuneCountInString(text[:from]), at, true
+			}
+			offset = end
+		}
+	}
+	return "", 0, nil, false
+}
+
+// cmpSyncRemovedImageTokens removes attachments whose inline [#imageN]
+// token was present in prev and is no longer present in text. Images
+// attached via picker/drop without an inline token in prev stay intact.
+func (a *App) cmpSyncRemovedImageTokens(key, prev, text string) {
+	if !strings.Contains(prev, "[#image") {
+		return
+	}
+	list := append([]*cmpAtt(nil), a.cmp.atts[key]...)
+	for _, at := range list {
+		token := cmpAttImageLabel(at)
+		if token == "" {
+			continue
+		}
+		if strings.Contains(prev, token) && !strings.Contains(text, token) {
+			a.ux27RemoveAttBefore(key, at, prev)
+		}
+	}
+}
+
 func (a *App) cmpImageTokenDecorations(key, text string, p *theme.Palette) ([]ui.TextRange, []ui.TextBox) {
 	if !strings.Contains(text, "[#image") {
 		return nil, nil

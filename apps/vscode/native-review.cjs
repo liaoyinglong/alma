@@ -100,7 +100,7 @@ class Reviews {
             side: old?.side || 'current',
             comment: body,
             revision: 1,
-            selected: false,
+            selected: true,
             sent: false,
             ...(old ? { snapshot: { uri: uri.toString(), text: old.text, side: old.side, excerpt: !!old.excerpt } } : {}),
         };
@@ -320,12 +320,28 @@ class Reviews {
     }
     async sent(threadId, references) {
         if (!Array.isArray(references) || references.length > 1000) return;
-        // Only acknowledge revisions actually included in the server-acknowledged message.
+        // Remove and dispose acknowledged comments (matching vscode-chat's consumeComments)
+        // so sent reviews clear from both the Comments panel and editor gutter.
+        const sentIds = new Set();
+        const affectedThreads = new Set();
         for (const ref of references) {
-            const i = this.items.find(i => i.threadId === threadId && i.id === ref.id && i.revision === ref.revision);
-            if (i) {
-                i.sent = true;
-                i.selected = false;
+            const i = this.items.find(x => x.threadId === threadId && x.id === ref.id && x.revision === ref.revision);
+            if (!i) continue;
+            sentIds.add(i.id);
+            const e = this.native.get(i.id);
+            if (e) {
+                affectedThreads.add(e.thread);
+                this.native.delete(i.id);
+            }
+        }
+        if (!sentIds.size) return;
+        this.items = this.items.filter(i => !sentIds.has(i.id));
+        for (const thread of affectedThreads) {
+            const remaining = thread.comments.filter(c => !sentIds.has(c.id));
+            if (remaining.length) thread.comments = remaining;
+            else {
+                this.drafts.delete(thread);
+                thread.dispose();
             }
         }
         await this.save();
