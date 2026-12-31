@@ -165,3 +165,22 @@ test('reply destinations preserve positions and do not guess Jira tenants',()=>{
  for (const base of ['', 'javascript:alert(1)','https://u:p@jira.example.invalid/']) assert.equal(jiraUrl(base,'DAC-3903'),null);
  assert.equal(jiraUrl('https://jira.example.invalid','../bad'),null);
 });
+
+test('VS Code inline image references allocate stably and sync deletions both ways',async()=>{
+ const {imageToken,nextImageNumber,insertImageTokens,removeImageTokenText,deleteImageTokenAtCaret,removedImageFiles}=await import('../ui/src/image-refs.js');
+ assert.equal(imageToken(1),'[#image1]');
+ assert.equal(imageToken(0),'');
+ assert.equal(nextImageNumber([{imageNumber:1},{imageNumber:3}],2,'draft [#image4]'),5);
+ assert.deepEqual(insertImageTokens('对比这里',2,2,'[#image1]'),{text:'对比 [#image1] 这里',caret:13});
+ assert.equal(removeImageTokenText('look [#image1] and [#image2]','[#image1]'),'look and [#image2]');
+ assert.equal(removeImageTokenText('[#image1] hello','[#image1]'),'hello');
+ const files=[{id:'a',imageNumber:1},{id:'b',imageNumber:2},{id:'c'}];
+ assert.deepEqual(deleteImageTokenAtCaret('look [#image1] and [#image2]',files,15,true),{text:'look and [#image2]',caret:5,file:files[0]});
+ assert.deepEqual(deleteImageTokenAtCaret('look [#image1] and [#image2]',files,19,false),{text:'look [#image1] and ',caret:19,file:files[1]});
+ assert.deepEqual(removedImageFiles(files,'look [#image1] and [#image2]','look [#image1 and [#image2]').map(f=>f.id),['a']);
+ assert.deepEqual(removedImageFiles(files,'look [#image2]','typing').map(f=>f.id),['b']);
+ // Duplicate token still present -> attachment stays.
+ assert.deepEqual(removedImageFiles(files,'[#image1] [#image1]','[#image1]'),[]);
+ // Image without an inline token in prev text stays attached.
+ assert.deepEqual(removedImageFiles([{id:'drop',imageNumber:3}],'hello','world'),[]);
+});

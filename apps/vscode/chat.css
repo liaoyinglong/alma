@@ -686,6 +686,22 @@ footer {
     font-size: 18px;
     color: var(--alma-muted);
 }
+.attachment-ref {
+    position: absolute;
+    left: 2px;
+    right: 2px;
+    bottom: 2px;
+    color: var(--vscode-foreground);
+    background: color-mix(in srgb, var(--alma-surface) 88%, transparent);
+    border-radius: 3px;
+    padding: 0 2px;
+    font-size: 9px;
+    line-height: 1.2;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
 .uploading-dot {
     position: absolute;
     left: 3px;

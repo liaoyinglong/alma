@@ -6,6 +6,7 @@ import { ModelPicker, ReasoningPicker, ModelGlyph, ProviderGlyph, effortTitle } 
 import { AnchoredPopup, composerWidth } from './anchored-popup';
 import { SlashPicker, SkillWand, slashDomId, type SlashRow } from './slash-picker';
 import { mergeSkills, pasteSkills, serializeSkills, slashRows } from './slash-draft';
+import { deleteImageTokenAtCaret, imageToken } from './image-refs';
 import {
     initialView,
     type Actions,
@@ -529,15 +530,22 @@ function AttachmentTray(props: { state: ViewState; actions: Actions }) {
             </Show>
         );
     }
+    const attachmentLabel = (file: Attachment) => {
+        const tok = imageToken(file.imageNumber);
+        return tok ? `${tok} · ${file.name}` : file.name;
+    };
     return (
         <>
             <div id="attachments" class="draft-chips" hidden={!files().length && !props.state.reviewCount}>
                 <ReviewChip state={props.state} actions={props.actions} />
                 <For each={visible()}>
                     {file => (
-                        <div class="attachment-tile" data-attachment-id={file.id} title={file.name}>
-                            <button class="attachment-open" aria-label={'Preview ' + file.name} onClick={() => showPreview(file)}>
+                        <div class="attachment-tile" data-attachment-id={file.id} title={attachmentLabel(file)}>
+                            <button class="attachment-open" aria-label={'Preview ' + attachmentLabel(file)} onClick={() => showPreview(file)}>
                                 {thumb(file)}
+                                <Show when={file.imageNumber}>
+                                    <span class="attachment-ref">{imageToken(file.imageNumber)}</span>
+                                </Show>
                                 <Show when={file.uploading}>
                                     <span class="uploading-dot" title="Uploading">
                                         …
@@ -546,8 +554,8 @@ function AttachmentTray(props: { state: ViewState; actions: Actions }) {
                             </button>
                             <button
                                 class="attachment-remove"
-                                aria-label={'Remove ' + file.name}
-                                title={'Remove ' + file.name}
+                                aria-label={'Remove ' + attachmentLabel(file)}
+                                title={'Remove ' + attachmentLabel(file)}
                                 onClick={() => props.actions.removeAttachment(file)}
                             >
                                 ×
@@ -595,20 +603,20 @@ function AttachmentTray(props: { state: ViewState; actions: Actions }) {
                                 <div class="attachment-list-row" data-overflow-id={file.id}>
                                     <button
                                         class="attachment-list-open"
-                                        title={file.name}
-                                        aria-label={'Preview ' + file.name}
+                                        title={attachmentLabel(file)}
+                                        aria-label={'Preview ' + attachmentLabel(file)}
                                         onClick={() => showPreview(file)}
                                     >
                                         {thumb(file)}
                                         <span>
-                                            {file.name}
+                                            {attachmentLabel(file)}
                                             {file.uploading ? ' · Uploading…' : ''}
                                         </span>
                                     </button>
                                     <button
                                         class="icon-btn attachment-list-remove"
-                                        title={'Remove ' + file.name}
-                                        aria-label={'Remove ' + file.name}
+                                        title={'Remove ' + attachmentLabel(file)}
+                                        aria-label={'Remove ' + attachmentLabel(file)}
                                         onClick={() => props.actions.removeAttachment(file)}
                                     >
                                         ×
@@ -785,6 +793,18 @@ function Composer(props: { state: ViewState; actions: Actions }) {
         if(ctrl&&(k==='z'&&e.shiftKey||k==='y')&&chipRedo?.thread===props.state.active&&sameDraft(chipRedo.before)){
             e.preventDefault();const action=chipRedo;chipUndo=action;chipRedo=null;applySkillEdit(action.after);return;
         }
+        if((e.key==='Backspace'||e.key==='Delete')&&!ctrl&&!e.altKey&&!e.shiftKey&&input.selectionStart===input.selectionEnd){
+            const hit=deleteImageTokenAtCaret(input.value,props.state.attachments,input.selectionStart,e.key==='Backspace');
+            if(hit){
+                e.preventDefault();
+                input.value=hit.text;
+                props.actions.edit(hit.text);
+                input.focus();
+                input.setSelectionRange(hit.caret,hit.caret);
+                growFallback();
+                return;
+            }
+        }
         if((e.key==='Backspace'||e.key==='Delete')&&props.state.draftSkills.length&&input.selectionStart===0){
             if(input.selectionEnd===input.value.length&&input.value.length){e.preventDefault();changeSkills('',[],0);return;}
             if(e.key==='Backspace'&&input.selectionEnd===0){e.preventDefault();removeSkill(props.state.draftSkills.at(-1)!.id);return;}
@@ -809,7 +829,8 @@ function Composer(props: { state: ViewState; actions: Actions }) {
         e.preventDefault();
         const plain = e.clipboardData?.getData('text/plain');
         if (plain) props.actions.edit(input.value + (input.value ? '\n\n' : '') + plain);
-        for (const f of files) props.actions.upload(f);
+        const sel: [number, number] = [input.selectionStart, input.selectionEnd];
+        files.forEach((f, i) => props.actions.upload(f, i === 0 ? { inline: true, selection: sel } : { inline: true }));
     }
     return (
         <footer>
