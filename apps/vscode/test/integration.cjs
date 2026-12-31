@@ -387,7 +387,14 @@ async function run() {
         await shot('vscode-empty-chat');
         await resizeSidebar(300);
         await setDraft('/');
-        await until(()=>chat.testState?.slashVisible.some(r=>r.label==='All skills')&&chat.testState.slashVisible.find(r=>r.selected)?.label==='/skills:animate','native grouped slash menu initial highlight and preview');
+        try {
+            await until(()=>chat.testState?.slashVisible.some(r=>r.label==='All skills')&&chat.testState.slashVisible.find(r=>r.selected)?.label==='/skills:animate','native grouped slash menu initial highlight and preview');
+        } catch (error) {
+            await chat.tell({kind:'testProbe'}); await pause(150);
+            console.error('Slash picker diagnostics',JSON.stringify({state:chat.testState,requests:requests.slice(-20),stages:chat.stages}));
+            await shot('vscode-slash-failure-300');
+            throw error;
+        }
         assert(!chat.testState.slashVisible.some(r=>r.label==='/skills:voice'),'excluded bundled skill not offered');
         await shot('vscode-slash-native-preview-300');
         await chat.tell({kind:'testClick',target:'draftKey',value:'ArrowDown'});

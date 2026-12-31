@@ -51,7 +51,7 @@ export function startChat(mountView) {
             awaiting: pending,
             activity: thread?.isGenerating ? 'Generating…' : pending ? 'Waiting for server…' : '',
             threadReady: !!thread,
-            queue: d.queue.map(q => ({id:q.id,text:serializeSkills(q.text,q.skills),fileCount:q.files.length})),
+            queue: d.queue.map(q => ({id:q.id,text:[...q.skills.map(s=>'◆ '+s.name),q.text].filter(Boolean).join(' '),fileCount:q.files.length})),
             sendDisabled:
                 !active ||
                 !connected ||
@@ -624,9 +624,9 @@ export function startChat(mountView) {
         } else if (m.kind === 'capabilities' && (!m.threadId || m.threadId === active)) {
             modelSettings = m; modelDraw(); snapshotState();
         } else if (m.kind === 'mentionResults' && m.requestId === mentionRequest) {
-            view.update({mentions:m.files || []});
+            view.update({mentions:m.files || []}); snapshotState();
         } else if (m.kind === 'slashResults' && m.requestId === slashRequest) {
-            skillCatalog = m.skills || []; agentNames=m.agentNames||[]; view.update({slashes:m.items||[],skillOptions:skillCatalog,slashPending:false});
+            skillCatalog = m.skills || []; agentNames=m.agentNames||[]; view.update({slashes:m.items||[],skillOptions:skillCatalog,slashPending:false}); snapshotState();
         } else if (m.kind === 'active') {
             catalog.active = m.id;
             catalog.project = m.project;
@@ -680,6 +680,8 @@ export function startChat(mountView) {
             else if (target === 'setDraft') {
                 const input = $('draft');
                 input.value = String(m.value || '');
+                input.focus();
+                input.setSelectionRange(input.value.length,input.value.length);
                 input.dispatchEvent(new InputEvent('input', { bubbles: true }));
             } else if (target === 'attachmentMore') $('attachmentMore')?.click();
             else if (target === 'previewHidden') document.querySelectorAll('.attachment-list-open')[2]?.click();
