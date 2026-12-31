@@ -109,7 +109,7 @@ func (a *App) settingsAbout(c *ui.Context, p *theme.Palette) {
 		// This Alma: its version, its update, and when updates come
 		// (upd_schedule.go).
 		sGroup(c.Key("about"), p, "", func() {
-			aboutVersionRow(c, p, aboutVersion(), func() { a.ux24CopyVersion(c, p, st) }) // ux24_version.go
+			aboutVersionRowDesc(c, p, aboutVersion(), aboutBuildMeta(), func() { a.ux24CopyVersion(c, p, st) }) // ux24_version.go
 			a.aboutUpdateRow(c, p, st, u, supported)
 			if supported {
 				a.aboutScheduleRows(c, p)
@@ -494,7 +494,11 @@ func aboutRestartConfirm(c *ui.Context, p *theme.Palette, key string, openp *boo
 
 // aboutVersionRow is the version, and what copies it.
 func aboutVersionRow(c *ui.Context, p *theme.Palette, version string, copy func()) {
-	sRow(c.Key("version"), p, i18n.T("settings.about.version", "Version"), "", func() {
+	aboutVersionRowDesc(c, p, version, "", copy)
+}
+
+func aboutVersionRowDesc(c *ui.Context, p *theme.Palette, version, desc string, copy func()) {
+	sRow(c.Key("version"), p, i18n.T("settings.about.version", "Version"), desc, func() {
 		sValue(c, p, version)
 		if copy != nil {
 			copy()

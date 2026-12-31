@@ -42,6 +42,9 @@ func buildWeb(wt, dir, version string) error {
 	}
 	out := filepath.Join(stage, "alma.wasm")
 	ldflags := "-s -w -X github.com/egoist/mygo.production=1 -X main.version=" + version
+	if extra := buildInfoLDFlags(resolveBuildInfo(filepath.Dir(wt))); extra != "" {
+		ldflags += " " + extra
+	}
 	logf("Compiling the Web UI (js/wasm)")
 	if err := command(wt, []string{"GOOS=js", "GOARCH=wasm"}, "go", "build", "-trimpath", "-tags", "mygo_noinspector", "-ldflags", ldflags, "-o", out, "."); err != nil {
 		return err

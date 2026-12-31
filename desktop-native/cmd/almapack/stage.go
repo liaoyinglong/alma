@@ -614,7 +614,14 @@ func (p *packer) stage() error {
 		}
 		optional(filepath.Join("vendor", tool, vendorOS+"-"+vendorArch), tool)
 	}
-	if err := os.WriteFile(filepath.Join(srv, "VERSION"), []byte(fmt.Sprintf("alma-server %s\nnode %s\nabi %s\nplatform %s/%s\n", p.version, nodeVersion, abi, p.goos, p.goarch)), 0o644); err != nil {
+	versionMeta := fmt.Sprintf("alma-server %s\nnode %s\nabi %s\nplatform %s/%s\n", p.version, nodeVersion, abi, p.goos, p.goarch)
+	if p.stamp.commit != "" {
+		versionMeta += fmt.Sprintf("commit %s\n", p.stamp.commit)
+	}
+	if p.stamp.builtAt != "" {
+		versionMeta += fmt.Sprintf("built %s\n", p.stamp.builtAt)
+	}
+	if err := os.WriteFile(filepath.Join(srv, "VERSION"), []byte(versionMeta), 0o644); err != nil {
 		return err
 	}
 

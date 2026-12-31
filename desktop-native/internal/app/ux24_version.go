@@ -19,7 +19,7 @@ func (a *App) ux24CopyVersion(c *ui.Context, p *theme.Palette, st *aboutPage) {
 		icon, label = luCheck, i18n.T("common.copied", "Copied")
 	}
 	if provIconBtn(c.Key("copy-version"), p, icon, 13, label, "", true, false, 24, 24).Clicked() {
-		c.WriteClipboard(aboutVersion())
+		c.WriteClipboard(aboutVersionCopy())
 		st.verCopied++
 		n := st.verCopied
 		time.AfterFunc(ux24CopiedFor, func() {

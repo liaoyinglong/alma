@@ -32,6 +32,7 @@ type packer struct {
 	goarch   string
 	node     string // Node runtime to bundle
 	version  string
+	stamp    buildInfo
 	channel  string
 	feedURL  string
 	out      string
@@ -133,6 +134,12 @@ func run() error {
 		if p.version, err = repoVersion(p.repo); err != nil {
 			return err
 		}
+	}
+	p.stamp = resolveBuildInfo(p.repo)
+	if p.stamp.commit != "" {
+		logf("Build stamp: version=%s commit=%s built=%s", p.version, p.stamp.commit, p.stamp.builtAt)
+	} else {
+		logf("Build stamp: version=%s built=%s", p.version, p.stamp.builtAt)
 	}
 	if webOnly != "" {
 		dir, err := filepath.Abs(expandHome(webOnly))
@@ -324,7 +331,8 @@ func (p *packer) build() (string, error) {
 	logf("mygo build %s/%s", p.goos, p.goarch)
 	env, gocmd := p.sr1Env() // sr1_runtime.go: fewer wakeups at rest
 	env = p.desktopProfileEnv(env)
-	if err := command(p.wt, append(env, p.gb1PostHogEnv()...), gocmd, args...); err != nil { // gb1_posthog.go: the PostHog key
+	ldflagsEnv := mergeMyGoLDFlags(p.gb1PostHogEnv(), buildInfoLDFlags(p.stamp))
+	if err := command(p.wt, append(env, ldflagsEnv...), gocmd, args...); err != nil { // gb1_posthog.go: the PostHog key
 		return "", err
 	}
 	dir := filepath.Join(appOut, p.goos+"-"+p.goarch)
