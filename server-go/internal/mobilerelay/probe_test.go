@@ -2,10 +2,13 @@ package mobilerelay
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
+
+	"github.com/yetone/alma/server-go/internal/routetest"
 )
 
 func TestProbeHealthzURL(t *testing.T) {
@@ -88,5 +91,43 @@ func TestClientPingRTT(t *testing.T) {
 	d, err := c.PingRTT(context.Background())
 	if err != nil || d <= 0 || d > 2*time.Second {
 		t.Fatalf("PingRTT = %v, %v", d, err)
+	}
+}
+
+func TestProbeWhenDisabled(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/healthz" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`{"ok":true,"edition":"node","version":"1.5.0"}`))
+	}))
+	defer srv.Close()
+	reg, _ := setup(t, `{"mobileRelay":{"enabled":false,"serverUrl":"`+srv.URL+`"}}`)
+	rec, err := routetest.Do(t, reg, http.MethodPost, ProbePath, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+	var out struct {
+		Relay struct {
+			OK      bool   `json:"ok"`
+			Version string `json:"version"`
+		} `json:"relay"`
+		Tunnel any `json:"tunnel"`
+		Phone  any `json:"phone"`
+		Push   any `json:"push"`
+		Turn   any `json:"turn"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if !out.Relay.OK || out.Relay.Version != "1.5.0" {
+		t.Fatalf("relay = %s", rec.Body.String())
+	}
+	if out.Tunnel != nil || out.Phone != nil || out.Push != nil || out.Turn != nil {
+		t.Fatalf("disabled probe should only return relay: %s", rec.Body.String())
 	}
 }

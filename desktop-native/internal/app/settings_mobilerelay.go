@@ -703,7 +703,7 @@ func (a *App) mobileRelayServerRows(c *ui.Context, p *theme.Palette, st *mobileR
 			}})
 		}
 	}
-	if !v.status.Enabled {
+	if !v.custom && v.relayURL == "" {
 		return
 	}
 	check := sRowSpec{title: T("settings.mobileRelay.relayConnection", "Relay connection"), control: func() {

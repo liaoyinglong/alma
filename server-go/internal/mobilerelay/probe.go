@@ -245,24 +245,29 @@ func (s *Service) probe(w http.ResponseWriter, r *http.Request, _ []byte, _ bool
 	if !ok {
 		return httpx.ErrDefer
 	}
-	if !c.enabled || c.serverURL == "" {
-		e := jsonx.NewObject()
-		e.Set("error", "Remote Access is off")
-		httpx.JSON(w, r, 400, e)
-		return nil
+	serverURL := c.serverURL
+	if serverURL == "" {
+		serverURL = defaultRelayURL
 	}
 	var hc *http.Client
 	if s.Relay != nil && s.Relay.cfg.RelayHTTP != nil {
 		hc = s.Relay.cfg.RelayHTTP()
 	}
 	ctx := r.Context()
+	if !c.enabled {
+		out := jsonx.NewObject()
+		out.Set("relay", probeHealthz(ctx, hc, serverURL))
+		out.Set("checkedAt", float64(s.clock().UnixMilli()))
+		httpx.JSON(w, r, 200, out)
+		return nil
+	}
 	type hop struct {
 		key string
 		val *jsonx.Object
 	}
 	hops := []func() hop{
-		func() hop { return hop{"relay", probeHealthz(ctx, hc, c.serverURL)} },
-		func() hop { return hop{"turn", probeTurn(ctx, hc, c.serverURL, c.registrationKey)} },
+		func() hop { return hop{"relay", probeHealthz(ctx, hc, serverURL)} },
+		func() hop { return hop{"turn", probeTurn(ctx, hc, serverURL, c.registrationKey)} },
 	}
 	if s.Relay != nil {
 		hops = append(hops,

@@ -40,10 +40,13 @@ func init() {
 	}
 }
 
-// netSPage is the section's own state: the proxy test in flight and its
-// result.
+// netSPage is the section's own state: the proxy tests and relay test in
+// flight and their results.
 type netSPage struct {
 	proxy, browser netSTest
+	relayTesting   bool
+	relayProbe     *api.MobileRelayProbe
+	relayProbeErr  string
 }
 
 // netSTest is one proxy form's test: in flight, and its result.
@@ -81,7 +84,7 @@ func (a *App) settingsNetwork(c *ui.Context, p *theme.Palette) {
 				a.netSProxyRows(c, p, &st.browser, "network.browserProxy")
 			}
 		}))
-		a.netSRoutes(c, p)
+		a.netSRoutes(c, p, st)
 		if a.swClientOnly() { // the rest is the backend's
 			return
 		}
@@ -111,7 +114,7 @@ func (a *App) settingsNetwork(c *ui.Context, p *theme.Palette) {
 // netSRoutes is Remote computers: the roads a remote computer's tunnel
 // may take (fx_remoteroutes.go). The last road left on can't be switched
 // off.
-func (a *App) netSRoutes(c *ui.Context, p *theme.Palette) {
+func (a *App) netSRoutes(c *ui.Context, p *theme.Palette, st *netSPage) {
 	s, T := &a.sw, i18n.T
 	a2Mark(c, p, "settings-network-remote-routes", sGroup(c.Key("routes"), p, T("settings.network.remoteRoutes", "Remote computers"), func() {
 		keys := []string{"lan", "tailnet", "relay"}
@@ -134,7 +137,79 @@ func (a *App) netSRoutes(c *ui.Context, p *theme.Palette) {
 				s.set(fxRoutesPath+k, !on[k])
 			}
 		}
+		if a.swClientOnly() {
+			return // the backend makes the test
+		}
+		sgRowFree(c.Key("route-relay-test"), p, func() {
+			sLabel(c, p, T("settings.network.testRelay", "Test relay"))
+			netSRelayResult(c, p, st)
+		}, func() {
+			label := T("settings.speechProviders.test", "Test")
+			if st.relayTesting {
+				label = T("settings.network.testingProxy", "Testing…")
+			}
+			if sButton(c.Key("test-relay"), p, btnOutlineSm, label, st.relayTesting).Clicked() && !st.relayTesting {
+				a.netSTestRelay(st)
+			}
+		})
 	}))
+}
+
+func netSRelayResult(c *ui.Context, p *theme.Palette, st *netSPage) {
+	T := i18n.T
+	if st.relayProbeErr != "" {
+		ui.Text(c, T("settings.network.testRelayFailed", "Relay failed: {{message}}", "message", st.relayProbeErr)).
+			FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).MaxLines(3).Shrink(1)
+		return
+	}
+	if st.relayProbe == nil || st.relayProbe.Relay == nil {
+		return
+	}
+	rl := st.relayProbe.Relay
+	if rl.OK {
+		lat := "-"
+		if rl.TotalMs != nil {
+			lat = strconv.Itoa(int(*rl.TotalMs + 0.5))
+		}
+		col := ui.Hex("#709476")
+		info := rl.Host
+		if rl.Version != "" {
+			info += " · " + rl.Version
+		}
+		ui.Text(c, T("settings.network.testRelaySuccess", "Relay OK · {{latency}} ms {{host}}", "latency", lat, "host", info)).
+			FontSize(textXs).LineHeight(lhXs).TextColor(col)
+		return
+	}
+	msg := rl.Error
+	if msg == "" {
+		msg = T("settings.network.testProxyUnknownError", "Unknown proxy test error")
+	}
+	ui.Text(c, T("settings.network.testRelayFailed", "Relay failed: {{message}}", "message", msg)).
+		FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).MaxLines(3).Shrink(1)
+}
+
+func (a *App) netSTestRelay(st *netSPage) {
+	st.relayTesting, st.relayProbe, st.relayProbeErr = true, nil, ""
+	client := a.client
+	go func() {
+		var r *api.MobileRelayProbe
+		var err error
+		if client == nil {
+			err = context.Canceled
+		} else {
+			ctx, cancel := context.WithTimeout(a.ctx, 15*time.Second)
+			r, err = client.MobileRelayProbe(ctx)
+			cancel()
+		}
+		a.update(func() {
+			st.relayTesting = false
+			if err != nil {
+				st.relayProbeErr = strings.TrimSpace(d6ErrText(err))
+				return
+			}
+			st.relayProbe = r
+		})
+	}()
 }
 
 // netSProxyRows is a proxy's form, rows under its switch.
