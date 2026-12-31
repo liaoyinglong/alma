@@ -28,8 +28,9 @@ type artGLine struct {
 }
 
 type artGChunk struct {
-	header string
-	lines  []artGLine
+	header    string
+	lines     []artGLine
+	noNewline map[int]bool
 }
 
 type artGDiffFile struct {
@@ -75,8 +76,15 @@ func artGParseFileLines(f *artGDiffFile, lines []string) {
 			cur.lines = append(cur.lines, artGLine{artGDel, l[1:]})
 		case strings.HasPrefix(l, " "):
 			cur.lines = append(cur.lines, artGLine{artGCtx, l[1:]})
-		case l == "":
-			cur.lines = append(cur.lines, artGLine{artGCtx, ""})
+		case strings.HasPrefix(l, `\ No newline at end of file`):
+			if len(cur.lines) > 0 {
+				if cur.noNewline == nil {
+					cur.noNewline = map[int]bool{}
+				}
+				cur.noNewline[len(cur.lines)-1] = true
+			}
+			// A truly blank context line has a leading space; the unprefixed
+			// empty element after the final LF is not a file line.
 		}
 	}
 	flush()
@@ -381,6 +389,15 @@ func (a *App) artGFileDiff(c *ui.Context, p *theme.Palette, s *artState) {
 			ui.Text(c, "+"+itoa(d.add)).FontSize(textXs).LineHeight(lhXs).TextColor(artGGreen500)
 			ui.Text(c, "-"+itoa(d.del)).FontSize(textXs).LineHeight(lhXs).TextColor(artGRed500)
 		})
+		if sideDiffButton(c, p, "compare-file") {
+			scope, before, after := "Git working tree · supplied hunks", "Index", "Working tree"
+			if f.Staged {
+				scope, before, after = "Git staged change · supplied hunks", "HEAD", "Index"
+			} else if f.Status == "untracked" {
+				before = "Absent (untracked)"
+			}
+			a.sideDiffOpen(sideDiffGit(f.Path, scope, before, after, d))
+		}
 	}, close)
 	if !st.fileLoad && d.lineCount() > artGDetailBudget {
 		ui.Column(c.Key("art-git-filediff-large")).Grow(1).FillWidth().Justify(ui.Center).Children(func() {
@@ -527,13 +544,16 @@ func (a *App) artGFileBlocks(c *ui.Context, p *theme.Palette, st *artGitState, f
 				box.ScrollIntoView()
 			}
 			box.Children(func() {
-				ui.Row(fc).FillWidth().Padding(4.875, 9.75).Gap(6.5).Justify(ui.SpaceBetween).AlignItems(ui.Center).
+				ui.Row(fc).FillWidth().Height(artGFileH-2).Padding(4.875, 9.75).Gap(6.5).Justify(ui.SpaceBetween).AlignItems(ui.Center).
 					Background(p.Muted.Alpha(0.5)).BorderWidth(0, 0, 1, 0).BorderColor(p.Border).Children(func() {
 					ui.Text(fc, f.path).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.Foreground).MaxLines(1).Shrink(1).MinWidth(0)
 					ui.Row(fc).Gap(6.5).Shrink(0).Children(func() {
 						ui.Text(fc, "+"+itoa(f.add)).FontSize(textXs).LineHeight(lhXs).TextColor(artGGreen500)
 						ui.Text(fc, "-"+itoa(f.del)).FontSize(textXs).LineHeight(lhXs).TextColor(artGRed500)
 					})
+					if len(f.chunks) > 0 && sideDiffButton(fc, p, "compare-commit") {
+						a.sideDiffOpen(sideDiffGit(f.path, "Git commit "+st.detail.ShortHash+" · supplied hunks", "Parent", "Commit", f))
+					}
 				})
 				if !show[i] {
 					if artGLargeDiff(fc, p) {

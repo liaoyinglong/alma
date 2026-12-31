@@ -307,6 +307,7 @@ func (a *App) ux34DockOverlays(c *ui.Context, p *theme.Palette) {
 		d.azIgOverlay(c, p)
 		d.qwPlOverlays(c, p)
 		d.qwPaOverlays(c, p)
+		d.sideDiffOverlay(c, p)
 	}
 }
 
@@ -316,6 +317,9 @@ func (a *App) ux34DockEscape() bool {
 	d := a.ux34DockShown()
 	switch {
 	case d == nil:
+	case d.sideDiff != nil:
+		d.sideDiffClose()
+		return true
 	case d.cmp.editID != "":
 		d.cmp.editID, d.cmp.editText = "", ""
 		return true

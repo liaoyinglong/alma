@@ -1,0 +1,9 @@
+# Expanded file comparison
+
+Use **Compare** in a Changes entry, the Git pending-file detail, any commit file's header, or an inline chat edit/write/ACP diff. The existing compact preview remains available. The expanded viewer is read-only.
+
+- Before and After use the same vertical scroll and separate line-number gutters. A deleted or inserted row has a deliberately empty peer; consecutive replacements are paired in source order, with common prefixes/suffixes left unaccented. The editor's existing language tokenizer/theme supplies syntax colors.
+- Use the up/down actions to move between change groups, Unified to switch to a one-column view, or Escape/Close to dismiss. Narrow windows use Unified automatically. The shared horizontal control shifts the code in both panes without shifting their number gutters.
+- Changes and tool edits use the saved snapshot or excerpt at the moment the viewer opens, with line numbers relative to that source (offset by a tool-reported start line if available). An edit is not represented as the whole file. Git comparisons use the actual staged (HEAD → index), unstaged (index → working tree), or commit patch. Hunk headers preserve actual old/new coordinates, with an explicit gap between supplied hunks. Unchanged ranges not present in the patch are not fetched or invented.
+- Actual empty lines are distinct from missing peers. Git's no-final-newline markers are retained; LF/CRLF and final-newline-only snapshot changes are explicitly noted where applicable.
+- The expanded viewer reuses Alma's bounded Go Myers line diff and Git's existing patch parser; it does not add a runtime dependency. It only builds nearby visible rows, tokenizes bounded pages per source side and caps unusually long display lines. Very large snapshots or patch row counts have an explicit limit notice rather than pretending the entire input was rendered. Full original data and existing previews are not edited.

@@ -494,6 +494,18 @@ func (st *artDiffState) changeDiff(ch *artDiffChange) *artDiffResult {
 // artDiffBody is one change's content: a new file's text, or its diff.
 func (a *App) artDiffBody(c *ui.Context, p *theme.Palette, st *artDiffState, ch *artDiffChange) {
 	d := st.changeDiff(ch)
+	ui.Row(c.Key("compare-entry")).FillWidth().Padding(4, 9.75).AlignItems(ui.Center).Justify(ui.End).Children(func() {
+		if sideDiffButton(c, p, "compare") {
+			old, next := w2DiffSides(ch)
+			scope := "Recorded file snapshots"
+			if ch.Type == "edit" {
+				scope = "Recorded edit excerpt · relative line numbers"
+			} else if ch.PreviousContent == nil {
+				scope = "Recorded new file"
+			}
+			a.sideDiffOpen(sideDiffSnapshot(ch.FilePath, scope, old, next, 1, d))
+		}
+	})
 	if d == nil {
 		if a.c1ArtDiffWriteHL(c, p, ch) { // c1_art_view.go: a written file, highlighted
 			return
