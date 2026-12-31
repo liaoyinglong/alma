@@ -213,8 +213,15 @@ function ChatHeader(props: { state: ViewState; actions: Actions }) {
         </header>
     );
 }
-function JsonBlock(props: { data: unknown }) {
-    return <pre>{typeof props.data === 'string' ? props.data.slice(0, 100000) : JSON.stringify(props.data, null, 2)?.slice(0, 100000)}</pre>;
+// Tool output is untrusted plain text, never interpreted as Markdown or a command.
+function ToolTickets(props: {text: string; actions: Actions}) {
+    const pieces=()=>props.text.split(/(https?:\/\/[^\s"'<>]+\/browse\/[A-Z][A-Z0-9_]+-[1-9]\d*|\b[A-Z][A-Z0-9_]+-[1-9]\d*\b)/g);
+    return <>{pieces().map((s,i)=>i%2 && (s.startsWith('http') || document.body.dataset.jira==='true')
+        ? <button type="button" class="filelink" onClick={e=>{e.preventDefault();e.stopPropagation();props.actions.file(s.startsWith('http')?s:'jira:'+s)}}>{s}</button> : s)}</>;
+}
+function JsonBlock(props: { data: unknown; actions?: Actions }) {
+    const text=()=>(typeof props.data === 'string' ? props.data : JSON.stringify(props.data, null, 2) || '').slice(0,100000);
+    return <pre>{props.actions ? <ToolTickets text={text()} actions={props.actions}/> : text()}</pre>;
 }
 function AttachmentPart(props: { part: Part; actions: Actions }) {
     const [src, setSrc] = createSignal<string | null>(null);
@@ -250,24 +257,24 @@ function ToolPart(props: { part: Part; actions: Actions }) {
         <details class="tool-row">
             <summary>
                 <span class="tool-icon">◇</span>
-                {props.part.toolName || props.part.type.slice(5)}
+                <ToolTickets text={props.part.toolName || props.part.type.slice(5)} actions={props.actions}/>
                 <small>{props.part.state || 'tool'}</small>
             </summary>
             <Show when={props.part.input !== undefined}>
-                <JsonBlock data={props.part.input} />
+                <JsonBlock data={props.part.input} actions={props.actions}/>
             </Show>
             <Show when={props.part.output !== undefined}>
-                <JsonBlock data={props.part.output} />
+                <JsonBlock data={props.part.output} actions={props.actions}/>
             </Show>
             <Show when={props.part.errorText}>
-                <p>{props.part.errorText}</p>
+                <p><ToolTickets text={props.part.errorText || ''} actions={props.actions}/></p>
             </Show>
             <button class="message-action" onClick={()=>props.actions.copy(JSON.stringify(props.part,null,2))}>Copy details</button>
             <Show when={props.part.stream}>
                 <pre>
-                    {props.part.stream?.stdout || ''}
+                    <ToolTickets text={props.part.stream?.stdout || ''} actions={props.actions}/>
                     {'\n'}
-                    {props.part.stream?.stderr || ''}
+                    <ToolTickets text={props.part.stream?.stderr || ''} actions={props.actions}/>
                 </pre>
             </Show>
             <Show when={localFile(file())}>
