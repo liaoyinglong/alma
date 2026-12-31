@@ -67,6 +67,104 @@ export function lineDiffCounts(a: string, b: string): { added: number; removed: 
     return { added: m - common, removed: n - common };
 }
 
+export type ExtraFileOp =
+    | { kind: 'write'; filePath: string; content: string }
+    | { kind: 'edit'; filePath: string; oldString: string; newString: string; replaceAll: boolean };
+
+function strProp(obj: unknown, ...keys: string[]): string | undefined {
+    if (!obj || typeof obj !== 'object') return undefined;
+    const rec = obj as Record<string, unknown>;
+    for (const k of keys) {
+        if (typeof rec[k] === 'string') return rec[k];
+    }
+    return undefined;
+}
+
+/**
+ * Normalize non-Claude edit tools emitted by ACP/MCP agents:
+ * Antigravity's write_file/edit_file (stored as `tool-File <path>` by ACP)
+ * and agy-fast's apply_edits (stored as `tool-Run mcp_agy-fast_fast_apply_edits`).
+ */
+export function extractExtraFileOps(part: unknown): ExtraFileOp[] {
+    if (!part || typeof part !== 'object') return [];
+    const partRec = part as Record<string, unknown>;
+    const rawInput = partRec.input;
+    if (!rawInput || typeof rawInput !== 'object') return [];
+    const input = rawInput as Record<string, unknown>;
+    let name = typeof partRec.type === 'string' ? partRec.type : '';
+    if (name === 'dynamic-tool' && typeof partRec.toolName === 'string') {
+        name = partRec.toolName;
+    }
+    name = name.replace(/^tool-/, '').replace(/^Run /, '');
+
+    if (name === 'write_file') {
+        const filePath = strProp(input, 'Path', 'path', 'file_path');
+        const content = strProp(input, 'Content', 'content');
+        if (filePath && content !== undefined) {
+            return [{ kind: 'write', filePath, content }];
+        }
+        return [];
+    }
+
+    if (name === 'edit_file' || name.startsWith('File ')) {
+        const filePath = strProp(input, 'Path', 'path', 'file_path');
+        if (!filePath) return [];
+        if (Array.isArray(input.Edits)) {
+            const out: ExtraFileOp[] = [];
+            for (const e of input.Edits) {
+                const oldString = strProp(e, 'Target', 'target', 'old_string');
+                const newString = strProp(e, 'Replacement', 'replacement', 'new_string');
+                if (oldString !== undefined && newString !== undefined) {
+                    out.push({ kind: 'edit', filePath, oldString, newString, replaceAll: false });
+                }
+            }
+            return out;
+        }
+        const oldString = strProp(input, 'Target', 'target', 'old_string');
+        const newString = strProp(input, 'Replacement', 'replacement', 'new_string');
+        if (oldString !== undefined && newString !== undefined) {
+            return [{ kind: 'edit', filePath, oldString, newString, replaceAll: false }];
+        }
+        const content = strProp(input, 'Content', 'content');
+        if (content !== undefined) {
+            return [{ kind: 'write', filePath, content }];
+        }
+        return [];
+    }
+
+    if (name === 'apply_edits' || name.endsWith('_apply_edits')) {
+        if (!Array.isArray(input.edits)) return [];
+        const cwd = strProp(input, 'cwd');
+        const out: ExtraFileOp[] = [];
+        for (const e of input.edits) {
+            let filePath = strProp(e, 'path', 'Path', 'file_path');
+            if (!filePath) continue;
+            if (cwd && !filePath.startsWith('/') && !filePath.includes(':\\')) {
+                filePath = `${cwd.replace(/[\\/]+$/, '')}/${filePath.replace(/^[\\/]+/, '')}`;
+            }
+            const content = strProp(e, 'create', 'content');
+            if (content !== undefined) {
+                out.push({ kind: 'write', filePath, content });
+                continue;
+            }
+            const eRec = e && typeof e === 'object' ? (e as Record<string, unknown>) : undefined;
+            if (Array.isArray(eRec?.hunks)) {
+                for (const h of eRec.hunks) {
+                    const oldString = strProp(h, 'target', 'Target', 'old_string');
+                    const newString = strProp(h, 'replacement', 'Replacement', 'new_string');
+                    const replaceAll = Boolean(h && typeof h === 'object' && (h as Record<string, unknown>).replaceAll);
+                    if (oldString !== undefined && newString !== undefined) {
+                        out.push({ kind: 'edit', filePath, oldString, newString, replaceAll });
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    return [];
+}
+
 export function computeThreadDiffStats(messages: Array<{ message: any }>): { additions: number; deletions: number; filesChanged: number } {
     let additions = 0;
     let deletions = 0;
@@ -104,6 +202,26 @@ export function computeThreadDiffStats(messages: Array<{ message: any }>): { add
                     deletions += d.removed;
                 }
                 filesChanged.add(filePath);
+            }
+            if (isDone && part.type !== 'tool-Write' && part.type !== 'tool-Edit') {
+                for (const op of extractExtraFileOps(toolPart)) {
+                    if (op.kind === 'write') {
+                        written.set(op.filePath, op.content);
+                    } else {
+                        const content = written.get(op.filePath);
+                        if (content !== undefined) {
+                            written.set(
+                                op.filePath,
+                                op.replaceAll ? content.split(op.oldString).join(op.newString) : content.replace(op.oldString, op.newString)
+                            );
+                        } else {
+                            const d = lineDiffCounts(op.oldString, op.newString);
+                            additions += d.added;
+                            deletions += d.removed;
+                        }
+                    }
+                    filesChanged.add(op.filePath);
+                }
             }
         }
     }

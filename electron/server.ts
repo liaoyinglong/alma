@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Patch ws.WebSocket for proxy support BEFORE discord.js loads (it captures ws.WebSocket at import time)
 import { gateTurnToolSet, turnCatalogForChosen, turnChosenToolKeys } from './turn-tool-set';
+import { extractExtraFileOps } from './thread-diff-stats';
 import { afterActive, userWaitState } from './user-wait';
 import { messagesSinceAgentCompaction } from './agent-compaction';
 import { eventLoopBlockedMsSince, startEventLoopLagMonitor } from './eventLoopLag';
@@ -18374,6 +18375,46 @@ Write it in the same language as the user's message (or the agent's reply if the
                         const tracked = lastWrittenContent.get(filePath);
                         if (tracked !== undefined) {
                             lastWrittenContent.set(filePath, replaceAll ? tracked.split(oldString).join(newString) : tracked.replace(oldString, newString));
+                        }
+                    }
+
+                    if (isWriteDone && part.type !== 'tool-Write' && part.type !== 'tool-Edit') {
+                        for (const op of extractExtraFileOps(toolPart)) {
+                            if (op.kind === 'write') {
+                                const writeChange: FileWriteChange = {
+                                    type: 'write',
+                                    filePath: op.filePath,
+                                    content: op.content,
+                                    bytesWritten: Buffer.byteLength(op.content, 'utf8'),
+                                    toolCallId: toolPart.toolCallId,
+                                    messageId: message.id,
+                                    timestamp: message.timestamp,
+                                };
+                                const previousContent = lastWrittenContent.get(op.filePath);
+                                if (previousContent !== undefined && previousContent !== op.content) {
+                                    writeChange.previousContent = previousContent;
+                                }
+                                lastWrittenContent.set(op.filePath, op.content);
+                                fileChanges.push(writeChange);
+                            } else {
+                                fileChanges.push({
+                                    type: 'edit',
+                                    filePath: op.filePath,
+                                    oldString: op.oldString,
+                                    newString: op.newString,
+                                    replaceAll: op.replaceAll,
+                                    toolCallId: toolPart.toolCallId,
+                                    messageId: message.id,
+                                    timestamp: message.timestamp,
+                                });
+                                const tracked = lastWrittenContent.get(op.filePath);
+                                if (tracked !== undefined) {
+                                    lastWrittenContent.set(
+                                        op.filePath,
+                                        op.replaceAll ? tracked.split(op.oldString).join(op.newString) : tracked.replace(op.oldString, op.newString)
+                                    );
+                                }
+                            }
                         }
                     }
                 }

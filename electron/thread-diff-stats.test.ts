@@ -41,4 +41,33 @@ describe('computeThreadDiffStats', () => {
         expect(lineDiffCounts('a\nb', 'b\na')).toEqual({ added: 1, removed: 1 });
         expect(lineDiffCounts('x\ny\nz', 'y\nz\nw')).toEqual({ added: 1, removed: 1 });
     });
+
+    it('counts ACP tool-File and agy-fast tool-Run apply_edits parts while ignoring reads', () => {
+        const stats = computeThreadDiffStats([
+            msg(
+                { type: 'tool-File a.go', toolName: 'File a.go', state: 'output-available', input: { Path: '/a.go', StartLine: 1, EndLine: 5 } },
+                { type: 'tool-File a.go', toolName: 'File a.go', state: 'output-available', input: { Path: '/a.go', Content: 'line1\nline2\n' } },
+                {
+                    type: 'tool-File b.go',
+                    toolName: 'File b.go',
+                    state: 'output-available',
+                    input: { Path: '/b.go', Target: 'old', Replacement: 'new1\nnew2' },
+                },
+                {
+                    type: 'tool-File c.go',
+                    toolName: 'File c.go',
+                    state: 'output-available',
+                    input: { Path: '/c.go', Edits: [{ Target: 'x', Replacement: 'y' }] },
+                },
+                {
+                    type: 'tool-Run mcp_agy-fast_fast_apply_edits',
+                    toolName: 'Run mcp_agy-fast_fast_apply_edits',
+                    state: 'output-available',
+                    input: { cwd: '/repo', edits: [{ path: 'd.ts', hunks: [{ target: 'a', replacement: 'b' }] }] },
+                }
+            ),
+        ]);
+        expect(stats.filesChanged).toBe(4);
+        expect(stats.additions).toBeGreaterThan(0);
+    });
 });

@@ -5636,7 +5636,12 @@ export class DatabaseService {
         return this.db
             .select()
             .from(chatMessages)
-            .where(and(eq(chatMessages.threadId, threadId), sql`(${chatMessages.message} LIKE '%tool-Edit%' OR ${chatMessages.message} LIKE '%tool-Write%')`))
+            .where(
+                and(
+                    eq(chatMessages.threadId, threadId),
+                    sql`(${chatMessages.message} LIKE '%tool-Edit%' OR ${chatMessages.message} LIKE '%tool-Write%' OR ${chatMessages.message} LIKE '%write_file%' OR ${chatMessages.message} LIKE '%edit_file%' OR ${chatMessages.message} LIKE '%apply_edits%' OR ${chatMessages.message} LIKE '%tool-File %')`
+                )
+            )
             .orderBy(asc(chatMessages.timestamp))
             .all();
     }

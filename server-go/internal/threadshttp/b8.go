@@ -206,7 +206,7 @@ func (s *Service) harness(w http.ResponseWriter, r *http.Request, _ []byte, _ bo
 // escaped backslash before "ud" (a Windows path, a regex in code) is no
 // escape at all (G412: the LIKE alone took both for lone surrogates).
 func diffToolMessages(tx dbtx, threadID string) ([]any, error) {
-	const where = `"thread_id" = ? AND ("message" LIKE '%tool-Edit%' OR "message" LIKE '%tool-Write%')`
+	const where = `"thread_id" = ? AND ("message" LIKE '%tool-Edit%' OR "message" LIKE '%tool-Write%' OR "message" LIKE '%write_file%' OR "message" LIKE '%edit_file%' OR "message" LIKE '%apply_edits%' OR "message" LIKE '%tool-File %')`
 	rows, err := tx.Query(`SELECT "message" FROM "chat_messages" WHERE `+where+` AND "message" LIKE '%\ud%'`, threadID)
 	if err != nil {
 		return nil, err
@@ -300,6 +300,104 @@ func writeInput(input any) (filePath, content string, ok bool, err error) {
 		return "", "", false, deferWhy("write input not strings")
 	}
 	return fps, cs, true, nil
+}
+
+type extraFileOp struct {
+	kind       string // "write" or "edit"
+	filePath   string
+	content    string
+	oldS       string
+	newS       string
+	replaceAll bool
+}
+
+func strProp(obj any, keys ...string) (string, bool) {
+	for _, k := range keys {
+		if v, ok := prop(obj, k); ok {
+			if s, ok := v.(string); ok {
+				return s, true
+			}
+		}
+	}
+	return "", false
+}
+
+// extraFileOps normalizes non-Claude edit tools emitted by ACP/MCP agents:
+// Antigravity's write_file/edit_file (stored as tool-File <path> by ACP)
+// and agy-fast's apply_edits (stored as tool-Run mcp_agy-fast_fast_apply_edits).
+func extraFileOps(part *jsonx.Object, input any) []extraFileOp {
+	name, _ := part.Val("type").(string)
+	if name == "dynamic-tool" {
+		if tn, ok := part.Val("toolName").(string); ok {
+			name = tn
+		}
+	}
+	name = strings.TrimPrefix(name, "tool-")
+	name = strings.TrimPrefix(name, "Run ")
+	switch {
+	case name == "write_file":
+		fp, ok1 := strProp(input, "Path", "path", "file_path")
+		content, ok2 := strProp(input, "Content", "content")
+		if ok1 && ok2 && fp != "" {
+			return []extraFileOp{{kind: "write", filePath: fp, content: content}}
+		}
+	case name == "edit_file" || strings.HasPrefix(name, "File "):
+		fp, ok := strProp(input, "Path", "path", "file_path")
+		if !ok || fp == "" {
+			return nil
+		}
+		if rawEdits, ok := propVal(input, "Edits").([]any); ok {
+			var out []extraFileOp
+			for _, e := range rawEdits {
+				oldS, ok1 := strProp(e, "Target", "target", "old_string")
+				newS, ok2 := strProp(e, "Replacement", "replacement", "new_string")
+				if ok1 && ok2 {
+					out = append(out, extraFileOp{kind: "edit", filePath: fp, oldS: oldS, newS: newS})
+				}
+			}
+			return out
+		}
+		if oldS, ok1 := strProp(input, "Target", "target", "old_string"); ok1 {
+			if newS, ok2 := strProp(input, "Replacement", "replacement", "new_string"); ok2 {
+				return []extraFileOp{{kind: "edit", filePath: fp, oldS: oldS, newS: newS}}
+			}
+		}
+		if content, ok := strProp(input, "Content", "content"); ok {
+			return []extraFileOp{{kind: "write", filePath: fp, content: content}}
+		}
+	case name == "apply_edits" || strings.HasSuffix(name, "_apply_edits"):
+		rawEdits, ok := propVal(input, "edits").([]any)
+		if !ok {
+			return nil
+		}
+		cwd, _ := strProp(input, "cwd")
+		var out []extraFileOp
+		for _, e := range rawEdits {
+			fp, ok := strProp(e, "path", "Path", "file_path")
+			if !ok || fp == "" {
+				continue
+			}
+			if cwd != "" && !strings.HasPrefix(fp, "/") && !strings.Contains(fp, ":\\") {
+				fp = strings.TrimRight(cwd, "/\\") + "/" + strings.TrimLeft(fp, "/\\")
+			}
+			if content, ok := strProp(e, "create", "content"); ok {
+				out = append(out, extraFileOp{kind: "write", filePath: fp, content: content})
+				continue
+			}
+			if hunks, ok := propVal(e, "hunks").([]any); ok {
+				for _, h := range hunks {
+					oldS, ok1 := strProp(h, "target", "Target", "old_string")
+					newS, ok2 := strProp(h, "replacement", "Replacement", "new_string")
+					if ok1 && ok2 {
+						ra := jsonx.Truthy(propVal(h, "replaceAll"))
+						out = append(out, extraFileOp{kind: "edit", filePath: fp, oldS: oldS, newS: newS, replaceAll: ra})
+					}
+				}
+			}
+		}
+		return out
+	}
+	return nil
 }
 
 // jsReplaceFirst is String.prototype.replace(string, string): the first
@@ -442,6 +540,42 @@ func (s *Service) fileWrites(w http.ResponseWriter, r *http.Request, _ []byte, _
 						last[filePath] = jsReplaceFirst(tracked, oldS, newS)
 					}
 				}
+			}
+		}
+		if done && typ != "tool-Write" && typ != "tool-Edit" {
+			for _, op := range extraFileOps(part, input) {
+				c := jsonx.NewObject()
+				if op.kind == "write" {
+					c.Set("type", "write")
+					c.Set("filePath", op.filePath)
+					c.Set("content", op.content)
+					c.Set("bytesWritten", float64(len(op.content)))
+					if prev, has := last[op.filePath]; has && prev != op.content {
+						c.Set("previousContent", prev)
+					}
+					last[op.filePath] = op.content
+				} else {
+					c.Set("type", "edit")
+					c.Set("filePath", op.filePath)
+					c.Set("oldString", op.oldS)
+					c.Set("newString", op.newS)
+					c.Set("replaceAll", op.replaceAll)
+					if tracked, has := last[op.filePath]; has {
+						if op.replaceAll {
+							if next, ok := jsSplitJoin(tracked, op.oldS, op.newS); ok {
+								last[op.filePath] = next
+							}
+						} else {
+							last[op.filePath] = jsReplaceFirst(tracked, op.oldS, op.newS)
+						}
+					}
+				}
+				if id, has := part.Get("toolCallId"); has {
+					c.Set("toolCallId", id)
+				}
+				c.Set("messageId", row.Val("id"))
+				c.Set("timestamp", row.Val("timestamp"))
+				changes = append(changes, c)
 			}
 		}
 		return nil
@@ -628,6 +762,26 @@ func netDiffStats(rows []any) (additions, deletions, files int, err error) {
 				deletions += d
 			}
 			changed[filePath] = true
+		}
+		if done && typ != "tool-Write" && typ != "tool-Edit" {
+			for _, op := range extraFileOps(part, input) {
+				if op.kind == "write" {
+					written[op.filePath] = op.content
+				} else if content, has := written[op.filePath]; has {
+					if op.replaceAll {
+						if next, ok := jsSplitJoin(content, op.oldS, op.newS); ok {
+							written[op.filePath] = next
+						}
+					} else {
+						written[op.filePath] = jsReplaceFirst(content, op.oldS, op.newS)
+					}
+				} else {
+					a, d := lineDiffCounts(op.oldS, op.newS)
+					additions += a
+					deletions += d
+				}
+				changed[op.filePath] = true
+			}
 		}
 		return nil
 	})

@@ -196,6 +196,44 @@ func TestFileWrites(t *testing.T) {
 	isDefer(t, reg3, "GET", "/api/threads/t/file-writes", "")
 }
 
+func TestFileWritesAgyAndAgyFast(t *testing.T) {
+	db, reg := setupB8(t)
+	thread(t, db, "t", "t", `{}`)
+	toolMsg(t, db, "m1", "t", "2026-01-01T00:00:00.000Z", `{"parts":[
+		{"type":"tool-write_file","state":"output-available","toolCallId":"wf1","input":{"Path":"/a.go","Content":"package a\nvar x = 1\n"}},
+		{"type":"tool-edit_file","state":"output-available","toolCallId":"ef1","input":{"Path":"/a.go","Target":"x = 1","Replacement":"x = 2"}},
+		{"type":"tool-edit_file","state":"output-available","toolCallId":"ef2","input":{"Path":"/b.go","Edits":[{"Target":"old1","Replacement":"new1"},{"Target":"old2","Replacement":"new2"}]}},
+		{"type":"dynamic-tool","toolName":"mcp_agy-fast_fast_apply_edits","state":"output-available","toolCallId":"af1","input":{"edits":[
+			{"path":"/c.ts","create":"export const c = 1;\n"},
+			{"path":"/a.go","hunks":[{"target":"x = 2","replacement":"x = 3"}]}
+		]}},
+		{"type":"tool-File a.go","toolName":"File a.go","state":"output-available","toolCallId":"rf1","input":{"Path":"/a.go","StartLine":1,"EndLine":5}},
+		{"type":"tool-File d.go","toolName":"File d.go","state":"output-available","toolCallId":"df1","input":{"Path":"/d.go","Target":"d1","Replacement":"d2"}},
+		{"type":"tool-Run mcp_agy-fast_fast_apply_edits","toolName":"Run mcp_agy-fast_fast_apply_edits","state":"output-available","toolCallId":"ra1","input":{"cwd":"/repo","edits":[
+			{"path":"e.ts","hunks":[{"target":"e1","replacement":"e2"}]}
+		]}}
+	]}`)
+	got := js(routetest.Want(t, reg, "GET", "/api/threads/t/file-writes", "", 200))
+	for _, want := range []string{
+		`"type":"write","filePath":"/a.go"`,
+		`"type":"edit","filePath":"/a.go","oldString":"x = 1","newString":"x = 2"`,
+		`"type":"edit","filePath":"/b.go","oldString":"old1","newString":"new1"`,
+		`"type":"edit","filePath":"/b.go","oldString":"old2","newString":"new2"`,
+		`"type":"write","filePath":"/c.ts","content":"export const c = 1;\n"`,
+		`"type":"edit","filePath":"/a.go","oldString":"x = 2","newString":"x = 3"`,
+		`"type":"edit","filePath":"/d.go","oldString":"d1","newString":"d2"`,
+		`"type":"edit","filePath":"/repo/e.ts","oldString":"e1","newString":"e2"`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("missing %s in %s", want, got)
+		}
+	}
+	stats := js(routetest.Want(t, reg, "GET", "/api/threads/t/diff-stats", "", 200))
+	if !strings.Contains(stats, `"filesChanged":5`) {
+		t.Fatalf("diff-stats = %s, want 5 filesChanged", stats)
+	}
+}
+
 func TestDiffStats(t *testing.T) {
 	db, reg := setupB8(t)
 	if got := js(routetest.Want(t, reg, "GET", "/api/threads/none/diff-stats", "", 200)); got != `{"additions":0,"deletions":0,"filesChanged":0}` {
