@@ -1,0 +1,7 @@
+id: only-pnpm-go
+valid:
+  - 'exec.Command("pnpm", "install")'
+  - 'exec.Command(userCommand, args...)'
+invalid:
+  - 'exec.Command("npm", "ci")'
+  - 'command(dir, env, "npx", "tsx")'

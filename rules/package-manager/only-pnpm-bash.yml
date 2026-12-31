@@ -1,0 +1,23 @@
+id: only-pnpm-bash
+language: Bash
+severity: error
+message: Use pnpm for repository build scripts.
+files:
+  - scripts/**
+  - desktop-native/scripts/**
+  - eval/frontierharness/install-alma.sh
+rule:
+  any:
+    - kind: command
+      has:
+        field: name
+        regex: '^(npm|npx|yarn)$'
+    - pattern: 'bun $ACTION $$$ARGS'
+    - pattern: 'bun $ACTION'
+    - pattern: 'sudo $PM $$$ARGS'
+    - pattern: 'command $PM $$$ARGS'
+constraints:
+  PM:
+    regex: '^(npm|npx|yarn)$'
+  ACTION:
+    regex: '^(install|add|x|run)$'

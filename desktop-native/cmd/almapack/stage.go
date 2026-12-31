@@ -344,20 +344,6 @@ func (p *packer) nodeBinary() (string, error) {
 	return filepath.Abs(n)
 }
 
-// npmFor is how to run the npm that ships with node.
-func npmFor(node string) []string {
-	dir := filepath.Dir(node)
-	for _, cli := range []string{
-		filepath.Join(dir, "..", "lib", "node_modules", "npm", "bin", "npm-cli.js"),
-		filepath.Join(dir, "node_modules", "npm", "bin", "npm-cli.js"),
-	} {
-		if exists(cli) {
-			return []string{node, cli}
-		}
-	}
-	return []string{"npm"}
-}
-
 // A terminal or browser chat client is not required by native clients or
 // the shared API. The stage is fresh; existing outputs in the checkout
 // must not be copied into a Lite package.
@@ -470,44 +456,25 @@ func (p *packer) stage() error {
 	if err := os.WriteFile(filepath.Join(lib, "package.json"), append(pj, '\n'), 0o644); err != nil {
 		return err
 	}
-	installArgs := []string{"install", "--omit=dev", "--no-audit", "--no-fund", "--no-package-lock", "--loglevel=error"}
-	// onnxruntime-node's postinstall otherwise downloads its CUDA provider
-	// on linux/x64.
+	platform := map[string]string{"darwin": "darwin", "windows": "win32", "linux": "linux"}[p.goos]
+	arch := map[string]string{"amd64": "x64", "arm64": "arm64"}[p.goarch]
 	env := []string{"ONNXRUNTIME_NODE_INSTALL_CUDA=skip"}
-	npm := npmFor(node)
+	host := node
 	if p.native() {
-		// npm runs install scripts with `node` from PATH: the bundled one.
 		env = append(env, "PATH="+filepath.Dir(node)+string(os.PathListSeparator)+os.Getenv("PATH"))
 	} else {
-		// The target's node does not run here: the host's npm installs the
-		// target's prebuilt binaries (prebuild-install and node-gyp-build
-		// read these). A module that must compile cannot be cross built,
-		// and the load check below cannot run.
-		host, err := exec.LookPath("node")
+		var err error
+		host, err = exec.LookPath("node")
 		if err != nil {
-			return fmt.Errorf("cross packaging needs node on PATH to run npm")
+			return fmt.Errorf("cross packaging needs node on PATH to run pnpm")
 		}
-		npm = npmFor(host)
-		platform := map[string]string{"darwin": "darwin", "windows": "win32", "linux": "linux"}[p.goos]
-		arch := map[string]string{"amd64": "x64", "arm64": "arm64"}[p.goarch]
-		installArgs = append(installArgs, "--os="+platform, "--cpu="+arch)
-		installArgs = append(installArgs, "--force") // k2: npm refuses a named dependency of another cpu (whisper's platform package) without it
 		env = append(env, "npm_config_platform="+platform, "npm_config_arch="+arch)
 		if nodeVersion != "" {
-			// m12: prebuild-install picks the ABI of the Node that runs it
-			// (the host's) unless told the target's; better-sqlite3 would
-			// then load nowhere when the two differ.
 			env = append(env, "npm_config_target="+strings.TrimPrefix(nodeVersion, "v"), "npm_config_runtime=node")
 		}
 	}
-	npmBin, npmArgs := npm[0], append(npm[1:len(npm):len(npm)], installArgs...)
-	logf("npm install %s", strings.Join(sortedPairs(deps), " "))
-	if err := command(lib, env, npmBin, npmArgs...); err != nil {
-		return err
-	}
-	// The install manifest goes; what stays tells Node the worker bundles
-	// are ESM, as in the server package (scripts/build-server-package.ts).
-	if err := os.WriteFile(filepath.Join(lib, "package.json"), []byte("{ \"type\": \"module\" }\n"), 0o644); err != nil {
+	logf("pnpm install %s", strings.Join(sortedPairs(deps), " "))
+	if err := command(lib, env, host, filepath.Join(p.wt, "..", "scripts", "install-packaged-runtime.mjs"), p.repo, lib, platform, arch); err != nil {
 		return err
 	}
 	if p.profile != "lite" {
@@ -515,7 +482,7 @@ func (p *packer) stage() error {
 		if vk := p.whisperVulkanPkg(); vk != "" {
 			vkAddon := filepath.Join(lib, "node_modules", filepath.FromSlash(vk), "index.node")
 			if !exists(vkAddon) {
-				return fmt.Errorf("%s is missing after npm install (%s)", vk, vkAddon)
+				return fmt.Errorf("%s is missing after pnpm install (%s)", vk, vkAddon)
 			}
 		}
 		if err := p.whisperAddFast(filepath.Join(lib, "node_modules")); err != nil {

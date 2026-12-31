@@ -2,7 +2,7 @@
  * Seed test data into Alma's RTK tracking database.
  *
  * Usage:
- *   npx tsx scripts/seed-rtk-test-data.ts
+ *   pnpm exec tsx scripts/seed-rtk-test-data.ts
  *
  * This creates the database at the same path that rtkBridge.ts uses,
  * and fills it with realistic-looking command entries so you can test

@@ -32,7 +32,7 @@
     "build:headless": "pnpm rebuild:node && pnpm build:server && pnpm build:tui",
     "serve": "node bin/server.mjs",
     "headless": "node bin/tui.mjs",
-    "rebuild:node": "npm rebuild better-sqlite3 node-pty && node scripts/fix-node-pty.mjs",
+    "rebuild:node": "pnpm rebuild better-sqlite3 node-pty && node scripts/fix-node-pty.mjs",
     "download-bun": "tsx scripts/download-bun.ts",
     "download-uv": "tsx scripts/download-uv.ts",
     "download-rtk": "tsx scripts/download-rtk.ts",
@@ -55,6 +55,7 @@
     "prepare": "husky",
     "build:web": "cd desktop-native && go run ./cmd/almapack -web-only build/web",
     "package:server": "tsx scripts/build-server-package.ts",
+    "lint:package-manager": "ast-grep scan --config sgconfig.yml && node scripts/check-package-manager.mjs",
     "verify:release": "tsx scripts/verify-release-feed.ts"
   },
   "pnpm": {
@@ -62,7 +63,9 @@
       "bufferutil",
       "esbuild",
       "utf-8-validate",
-      "better-sqlite3"
+      "better-sqlite3",
+      "node-pty",
+      "@ast-grep/cli"
     ],
     "overrides": {
       "node-abi": "^4.24.0"
@@ -155,6 +158,7 @@
     "zod": "^4.3.5"
   },
   "devDependencies": {
+    "@ast-grep/cli": "0.51.4",
     "@anthropic-ai/sdk": "^0.71.2",
     "@iconify-json/material-icon-theme": "^1.2.69",
     "@types/adm-zip": "^0.5.7",

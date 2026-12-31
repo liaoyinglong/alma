@@ -56,7 +56,7 @@ done
 echo "== build the native $new"
 go build -o "$t/almapack" ./cmd/almapack
 cp -r "$fixture/minirepo" "$t/minirepo"
-(cd "$t/minirepo" && npm install --no-audit --no-fund --loglevel=error)
+(cd "$t/minirepo" && pnpm install --ignore-workspace --config.node-linker=hoisted --no-frozen-lockfile)
 "$t/almapack" -repo "$t/minirepo" -version $new -server-patches none -vendor none \
 	-feed-url "http://127.0.0.1:$port/" -out "$t/native"
 mkdir -p "$t/ctx/fx"

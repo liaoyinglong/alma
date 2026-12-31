@@ -2,6 +2,7 @@
   "name": "alma-docs",
   "version": "1.0.0",
   "private": true,
+    "packageManager": "pnpm@10.14.0",
   "type": "module",
   "scripts": {
     "dev": "vitepress dev",

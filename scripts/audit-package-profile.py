@@ -55,6 +55,14 @@ def main():
         root=root.resolve()
         if not root.is_dir() or a.out.resolve().is_relative_to(root): raise SystemExit('Invalid stage or output inside stage')
         manifest=inventory(root)
+        for relative, item in manifest.items():
+            if 'link' in item:
+                try:
+                    target=(root/relative).resolve(strict=True)
+                except (OSError, RuntimeError):
+                    raise SystemExit('Broken packaged link: '+relative)
+                if not target.is_relative_to(root):
+                    raise SystemExit('Packaged link escapes distribution: '+relative)
         markers=[p for p in manifest if p.split('/')[-1] == 'ALMA_BUILD_PROFILE']
         if len(markers)!=1 or (root/markers[0]).read_text().strip()!=profile: raise SystemExit('Missing/incorrect build marker: '+str(markers))
         resources=(root/markers[0]).parent

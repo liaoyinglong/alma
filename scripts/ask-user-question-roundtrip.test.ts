@@ -9,7 +9,7 @@
  *   4. decodes the response the way the agent does (applyAskElicitationResponse)
  *   5. asserts the decoded answers match the simulated intent
  *
- * Run: npx tsx scripts/ask-user-question-roundtrip.test.ts
+ * Run: pnpm exec tsx scripts/ask-user-question-roundtrip.test.ts
  */
 // The agent's compiled encoder/decoder (installed via npx cold-start cache).
 import {

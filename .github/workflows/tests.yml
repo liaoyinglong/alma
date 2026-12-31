@@ -89,10 +89,13 @@ jobs:
         # runtime state production installs get.
         run: node scripts/patch-ai-clone.mjs && node scripts/fix-node-pty.mjs
 
+      - name: Verify pnpm-only repository policy
+        run: pnpm lint:package-manager && pnpm exec ast-grep test --config sgconfig.yml --skip-snapshot-tests && node --test scripts/check-package-manager.test.mjs scripts/install-packaged-runtime.test.mjs
+
       - name: Build better-sqlite3 for Node
         # The herdr history readers (agy, OpenCode, keep-going) open real
         # SQLite files in their tests; --ignore-scripts left the binding unbuilt.
-        run: npm rebuild better-sqlite3
+        run: pnpm rebuild better-sqlite3
 
       - name: Fetch pinned RTK vendor binaries
         # The real Mac arm64 shell fixture must execute the bundled binary.
@@ -128,7 +131,7 @@ jobs:
         run: node scripts/patch-ai-clone.mjs && node scripts/fix-node-pty.mjs
 
       - name: Build better-sqlite3 for Node
-        run: npm rebuild better-sqlite3
+        run: pnpm rebuild better-sqlite3
 
       - name: Run native-runtime tests
         run: pnpm test:native
@@ -239,14 +242,15 @@ jobs:
         with:
           go-version-file: server-go/go.mod
           cache-dependency-path: server-go/go.sum
+      - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: npm
-          cache-dependency-path: relay-server/package-lock.json
+          cache: pnpm
+          cache-dependency-path: relay-server/pnpm-lock.yaml
       - name: Install pinned local Relay dependency (no deploy or postinstall)
         working-directory: relay-server
-        run: npm ci --ignore-scripts --no-audit --no-fund
+        run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Full and Lite isolated regression fixtures
         run: |
           mkdir -p "$RUNNER_TEMP/lite-core"

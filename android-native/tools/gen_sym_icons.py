@@ -9,9 +9,9 @@ are the closest open set to SF Symbols' regular weight. This script turns the
 Lucide SVGs the app needs into Compose ImageVectors.
 
 Regenerate:
-    mkdir -p /tmp/lucide && cd /tmp/lucide && npm pack lucide-static && tar xzf lucide-static-*.tgz
+    mkdir -p /tmp/lucide && pnpm --dir /tmp/lucide add lucide-static
     uv run --with shapely python -I android-native/tools/gen_sym_icons.py \
-        /tmp/lucide/package/icons \
+        /tmp/lucide/node_modules/lucide-static/icons \
         android-native/app/src/main/java/me/yetone/alma/design/SymIcons.kt
 
 Icon kinds (see ICONS below):

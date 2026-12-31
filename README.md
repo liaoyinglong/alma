@@ -141,3 +141,9 @@ pnpm exec vitest run
 ## License and attribution
 
 [MIT](LICENSE), derived from [yetone/alma](https://github.com/yetone/alma). The original authors, copyright notices, assets and third-party licenses are preserved. See [desktop third-party notices](desktop-native/THIRD_PARTY_NOTICES.md). D-Alma is not endorsed by or affiliated with upstream Alma.
+
+### Repository package-manager policy
+
+Use the pinned **pnpm 10.14.0** for first-party development, builds and CI. Use `pnpm install --frozen-lockfile`, `pnpm run` or `pnpm exec`; do not introduce npm/npx, Yarn or Bun package-install commands for this repository. Run `pnpm lint:package-manager` (real ast-grep rules plus structured checks for package scripts/workflows); `pnpm exec ast-grep test --config sgconfig.yml --skip-snapshot-tests` verifies positive and negative cases.
+
+VS Code UI, Relay, and website docs keep independent pnpm lockfiles to avoid installing the heavy server/native tree in their isolated jobs; the deployment-only and compatibility fixtures remain independent packages. Native and standalone packaging both derive a production importer from the root frozen lock, stage hoisted copied modules, and check that no link escapes the package. The target's Node ABI and platform remain the same. Existing runtime tools may still run a user/project's selected package manager or launch an externally managed ACP/MCP agent; this rule is for our own repository tooling, not arbitrary user commands or npm registry metadata.

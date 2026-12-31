@@ -140,7 +140,7 @@ function describeConnectError(err, url = BASE_URL) {
         lines.push('This process is not allowed to open network connections — most likely a sandbox with network access off. Alma itself may be running fine.');
     } else if (code === 'ECONNREFUSED') {
         lines.push(`Error: Cannot connect to Alma at ${url} (ECONNREFUSED: nothing is listening).`);
-        lines.push('Is Alma running? Start it with: npm run dev (in the alma directory)');
+        lines.push('Is Alma running? Start it with: pnpm run dev (in the alma directory)');
     } else if (code) {
         lines.push(`Error: Request to Alma at ${url} failed (${code}: ${detail}).`);
     } else {

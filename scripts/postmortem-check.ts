@@ -1,4 +1,4 @@
-#!/usr/bin/env npx tsx
+#!/usr/bin/env -S pnpm exec tsx
 
 /**
  * Pre-release Postmortem Check
@@ -9,10 +9,10 @@
  * Uses the DeepSeek API (OpenAI-compatible Chat Completions endpoint).
  *
  * Usage:
- *   DEEPSEEK_API_KEY=xxx npx tsx scripts/postmortem-check.ts [base_ref] [head_ref]
+ *   DEEPSEEK_API_KEY=xxx pnpm exec tsx scripts/postmortem-check.ts [base_ref] [head_ref]
  *
  * Example:
- *   npx tsx scripts/postmortem-check.ts v0.0.200 HEAD
+ *   pnpm exec tsx scripts/postmortem-check.ts v0.0.200 HEAD
  */
 
 import OpenAI from 'openai';

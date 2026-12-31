@@ -38,9 +38,15 @@ if [ "${1:-}" = build ]; then
 	# this half runs in an ubuntu container.
 	step "build the old Electron app $old (rpm, $(. /etc/os-release; echo "$PRETTY_NAME"))"
 	export DEBIAN_FRONTEND=noninteractive
-	apt-get update -qq >/dev/null && apt-get install -y -qq nodejs npm rpm >/dev/null
-	(cd /work/fx && npm install --no-audit --no-fund --loglevel=error && node build.mjs &&
-		Z1_FEED_URL="http://127.0.0.1:$port/" Z1_OUT="$t/old" npx electron-builder --linux rpm --x64 \
+	apt-get update -qq >/dev/null && apt-get install -y -qq ca-certificates curl xz-utils rpm >/dev/null
+	node_v=v22.23.5
+	(cd "$t" && curl -fsSLO "https://nodejs.org/dist/$node_v/SHASUMS256.txt" && curl -fsSLO "https://nodejs.org/dist/$node_v/node-$node_v-linux-x64.tar.xz" &&
+		grep " node-$node_v-linux-x64.tar.xz$" SHASUMS256.txt | sha256sum -c - &&
+		tar -xJf "node-$node_v-linux-x64.tar.xz" -C /usr/local --strip-components=1)
+	corepack enable
+	corepack prepare pnpm@10.14.0 --activate
+	(cd /work/fx && pnpm install --ignore-workspace --config.node-linker=hoisted --no-frozen-lockfile && node build.mjs &&
+		Z1_FEED_URL="http://127.0.0.1:$port/" Z1_OUT="$t/old" pnpm exec electron-builder --linux rpm --x64 \
 			--config electron-builder.config.cjs --publish never) >"$t/eb.log" 2>&1 || { tail -40 "$t/eb.log"; fail 'electron-builder'; }
 	ls -la "$t/old"/*.rpm
 	exit 0

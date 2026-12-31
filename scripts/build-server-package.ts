@@ -32,6 +32,7 @@ import { packageProfile, stageProfileResources } from './stage-profile-resources
 import { SERVER_WORKERS } from './server-workers';
 import { probePackagedServerUI } from './package-smoke-ui.mjs';
 import { liteVendorTools, pruneLiteRuntime } from './prune-lite-runtime.mjs';
+import { installRuntime } from './install-packaged-runtime.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -136,21 +137,8 @@ if (tuiBundle) copy(tuiBundle, path.join(lib, 'tui.mjs'));
 for (const worker of workers) copy(worker, path.join(lib, path.basename(worker)));
 const dependencies = Object.fromEntries(RUNTIME_PACKAGES.filter(pkg => profile !== 'lite' || !['discord.js', '@huggingface/transformers'].includes(pkg)).map(pkg => [pkg, installedVersion(pkg)]));
 fs.writeFileSync(path.join(lib, 'package.json'), JSON.stringify({ name: 'alma-server-runtime', version, private: true, dependencies }, null, 2) + '\n');
-const npmCli = path.join(path.dirname(process.execPath), '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js');
-const npm = fs.existsSync(npmCli) ? [process.execPath, npmCli] : ['npm'];
-console.log(
-    `Installing runtime packages: ${Object.entries(dependencies)
-        .map(([pkg, v]) => `${pkg}@${v}`)
-        .join(', ')}`
-);
-execFileSync(npm[0], [...npm.slice(1), 'install', '--omit=dev', '--no-audit', '--no-fund', '--no-package-lock', '--loglevel=error'], {
-    cwd: lib,
-    stdio: 'inherit',
-    // onnxruntime-node's postinstall otherwise downloads its CUDA provider on linux/x64.
-    env: { ...process.env, ONNXRUNTIME_NODE_INSTALL_CUDA: 'skip' },
-});
-// The install manifest goes; what stays tells Node the worker bundles are ESM.
-fs.writeFileSync(path.join(lib, 'package.json'), '{ "type": "module" }\n');
+console.log('Installing pinned runtime packages with pnpm');
+installRuntime(root, lib, 'linux', arch);
 // transformers' Node build never loads onnxruntime-web (its browser backend),
 // nor its own browser builds, wasm, source maps, sources or type definitions.
 fs.rmSync(path.join(lib, 'node_modules', 'onnxruntime-web'), { recursive: true, force: true });

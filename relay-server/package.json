@@ -1,6 +1,7 @@
 {
     "name": "alma-relay-deploy",
     "private": true,
+    "packageManager": "pnpm@10.14.0",
     "description": "The relay.alma.now deployment of alma-relay (github.com/yetone/alma-relay)",
     "type": "module",
     "scripts": {
