@@ -538,6 +538,15 @@ func (a *App) msgFilePart(c *ui.Context, p *theme.Palette, ts *threadState, m *a
 			if a.msgImageFit(c, p, ts, u, name, maxW, maxH, radiusXl, true, a.msgFileImgSet(ts, m, idx)).src != nil {
 				a.msgAnnotateButton(c, ts, u, msgImageName(u, name), hov)
 			}
+			if m.Role() == "user" && pt.ImageNumber > 0 {
+				label := "[#image" + itoa(pt.ImageNumber) + "]"
+				if pt.ImageSliceCount > 1 && u == pt.URL { // old server showing individual slices
+					label += " (" + itoa(pt.ImageSlice) + "/" + itoa(pt.ImageSliceCount) + ")"
+				}
+				ui.Box(c).Absolute().Left(5).Top(5).Padding(2, 5).Radius(radiusXs).Background(p.Background.Alpha(.9)).PassThrough().Children(func() {
+					ui.Text(c, label).FontSize(textXs).TextColor(p.Foreground).NoWrap()
+				})
+			}
 		})
 	case strings.HasPrefix(pt.MediaType, "text/") || pt.MediaType == "application/json" && strings.HasPrefix(pt.URL, "data:"):
 		content := "Error reading file content"

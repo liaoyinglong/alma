@@ -15,6 +15,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
@@ -100,9 +102,7 @@ func (a *App) cmpPickFiles(key string) {
 		if len(paths) == 0 {
 			return
 		}
-		for _, p := range paths {
-			a.cmpAddPath(key, p)
-		}
+		a.cmpAddPaths(key, paths)
 	}()
 }
 
@@ -110,44 +110,96 @@ func (a *App) cmpPickFiles(key string) {
 // are compressed and uploaded; other files are sent by path, which the
 // size limit does not apply to.
 func (a *App) cmpAddPath(key, path string) {
-	// n1: f38cc2d2 only an absolute path counts
-	if !a.n1DropPathOK(path) {
-		return
+	a.cmpAddPaths(key, []string{path})
+}
+
+// Reserve every slot on the UI thread in the order supplied by the OS.
+// Reading, compressing and uploading happen afterwards, independently;
+// their completion order must never change a draft's image references.
+func (a *App) cmpAddPaths(key string, paths []string) {
+	paths = append([]string(nil), paths...)
+	a.update(func() { a.cmpReservePaths(key, paths, false) })
+}
+
+// UI-thread entry, also used by paste so its editor gets the references
+// at the same time the placeholders take their numbers.
+func (a *App) cmpReservePaths(key string, paths []string, inline bool) []string {
+	cl, remote := a.client, a.rcRemote() || webFileUI
+	var tokens []string
+	for _, path := range paths {
+		if !a.n1DropPathOK(path) {
+			continue
+		}
+		name := filepath.Base(path)
+		mt := cmpMediaType(name)
+		ph := a.ux24Placeholder(key, name, mt, 0)
+		if inline && ph.imageNumber > 0 {
+			tokens = append(tokens, cmpAttImageLabel(ph))
+		}
+		go a.cmpReadPath(cl, key, ph, path, name, mt, remote)
 	}
-	name := filepath.Base(path)
+	return tokens
+}
+
+func (a *App) cmpPathFailed(key string, ph *cmpAtt, why string) {
+	a.update(func() {
+		if !a.attHas(key, ph) {
+			return
+		}
+		if why != "" {
+			a.showError(why)
+		}
+		a.ux24Failed(key)
+		a.cmpRemoveAtt(key, ph.id)
+	})
+}
+
+func (a *App) cmpReadPath(cl *api.Client, key string, ph *cmpAtt, path, name, mt string, remote bool) {
 	st, err := os.Stat(path)
 	if err != nil {
+		a.cmpPathFailed(key, ph, "")
 		return
 	}
 	if st.IsDir() {
-		// A folder is no attachment: its path goes into the message, for the
-		// agent to work in (Discord: ivan_lu). It was dropped without a word.
-		if !a.rcRemote() && !webFileUI {
-			a.update(func() { a.draft[key] = cmpDraftWithPath(a.draft[key], path) })
-		}
-		return
-	}
-	mt := cmpMediaType(name)
-	if !cmpBitmap(mt) && (a.rcRemote() || webFileUI) {
-		a.rcAttachFile(key, path, name, mt, st.Size()) // remote chat or browser tab (rc_files.go)
-		return
-	}
-	if !cmpBitmap(mt) {
 		a.update(func() {
-			a.cmpAppend(key, &cmpAtt{name: name, mediaType: mt, size: st.Size(), filePath: path})
+			if !a.attHas(key, ph) {
+				return
+			}
+			if !remote {
+				if held, ok := a.cmp.held[key]; ok {
+					a.cmp.held[key] = cmpDraftWithPath(held, path)
+				} else {
+					a.draft[key] = cmpDraftWithPath(a.draft[key], path)
+				}
+			}
+			a.cmpRemoveAtt(key, ph.id)
 		})
 		return
 	}
+	if !cmpBitmap(mt) {
+		if remote {
+			a.rcAttachFileInto(cl, key, ph, path, name, mt, st.Size())
+		} else {
+			a.update(func() {
+				a.ux24Replace(key, ph, []*cmpAtt{{name: name, mediaType: mt, size: st.Size(), filePath: path}})
+			})
+		}
+		return
+	}
+	if cl == nil {
+		a.cmpPathFailed(key, ph, "")
+		return
+	}
 	if st.Size() > cmpMaxBytes {
-		a.update(func() { a.showError(fmt.Sprintf("File %q exceeds 10MB limit", name)) })
+		a.cmpPathFailed(key, ph, fmt.Sprintf("File %q exceeds 10MB limit", name))
 		return
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {
-		a.update(func() { a.showError(fmt.Sprintf("Failed to attach %q. Please try again.", name)) })
+		a.cmpPathFailed(key, ph, fmt.Sprintf("Failed to attach %q. Please try again.", name))
 		return
 	}
-	a.cmpAddImageOr(key, name, data, "image/jpeg", st.Size(), path)
+	a.cmpProcessImage(cl, key, ph, name, data, "image/jpeg", st.Size(), path, remote)
 }
 
 // cmpAddImage is compressAndUploadImage: down to 2000×2000 at most (a
@@ -163,96 +215,92 @@ func (a *App) cmpAddImage(key, name string, data []byte, mediaType string, size 
 // or CAD file, a format the system has no codec for) goes as a document,
 // like any other file, where it used to be refused.
 func (a *App) cmpAddImageOr(key, name string, data []byte, mediaType string, size int64, path string) {
-	cl := a.client
-	if cl == nil {
-		return
-	}
-	var ph *cmpAtt // ux24_upload.go: its chip shows while it uploads
-	a.update(func() { ph = a.ux24Placeholder(key, name, mediaType, size) })
-	fail := func() {
-		a.update(func() {
-			a.showError(fmt.Sprintf("Failed to attach %q. Please try again.", name))
-			a.ux24Failed(key) // before the removal could send without it
-			if ph != nil {
-				a.cmpRemoveAtt(key, ph.id)
-			}
-		})
-	}
-	go func() {
-		// d1_image_slices.go (ecab774a): a long image is cut into readable
-		// slices, attached in order; one slice keeps the original name.
-		data, mt := data, mediaType
-		if !imgDecodable(data) { // ux_heic.go: HEIC, AVIF…
-			if j, err := osTranscodeJPEG(data); err == nil {
-				data, mt = j, "image/jpeg"
-			}
-		}
-		parts, err := d1CompressSlices(data)
-		if err != nil {
-			if path == "" {
-				fail() // not an image it can read: retrying would not help
-				return
-			}
-			const doc = "application/octet-stream"
-			if a.rcRemote() || webFileUI {
-				a.rcAttachFile(key, path, name, doc, size) // its chip first: a held send waits for it
-				a.update(func() { a.cmpRemoveAtt(key, ph.id) })
-				return
-			}
-			a.update(func() { a.ux24Replace(key, ph, []*cmpAtt{{name: name, mediaType: doc, size: size, filePath: path}}) })
+	a.update(func() {
+		cl, remote := a.client, a.rcRemote() || webFileUI
+		if cl == nil {
 			return
 		}
-		a.cmpUploadParts(cl, key, &ph, name, mt, size, parts)
-	}()
+		ph := a.ux24Placeholder(key, name, mediaType, size)
+		go a.cmpProcessImage(cl, key, ph, name, data, mediaType, size, path, remote)
+	})
 }
 
-// cmpUploadParts uploads an image's compressed parts and puts them where
-// its chip *php is (read on the UI thread only); when one fails, the chip stays, marked, and a click on
-// it uploads again (ux_attretry.go).
-func (a *App) cmpUploadParts(cl *api.Client, key string, php **cmpAtt, name, mt string, size int64, parts []d1ImagePart) {
-	// A long image cut in parts stays one chip (Lifesign took two chips for
-	// one paste attached twice): the parts go out in its place on send.
+func (a *App) cmpProcessImage(cl *api.Client, key string, ph *cmpAtt, name string, data []byte, mt string, size int64, path string, remote bool) {
+	if !imgDecodable(data) {
+		if j, err := osTranscodeJPEG(data); err == nil {
+			data, mt = j, "image/jpeg"
+		}
+	}
+	parts, err := d1CompressSlices(data)
+	if err != nil {
+		if path == "" {
+			a.cmpPathFailed(key, ph, fmt.Sprintf("Failed to attach %q. Please try again.", name))
+			return
+		}
+		const doc = "application/octet-stream"
+		if remote {
+			a.update(func() {
+				if !a.attHas(key, ph) {
+					return
+				}
+				a.cmpRemoveImageToken(key, ph)
+				ph.mediaType, ph.imageNumber = doc, 0
+				go a.rcAttachFileInto(cl, key, ph, path, name, doc, size)
+			})
+			return
+		}
+		a.update(func() { a.ux24Replace(key, ph, []*cmpAtt{{name: name, mediaType: doc, size: size, filePath: path}}) })
+		return
+	}
+	a.cmpUploadParts(cl, key, ph, name, mt, size, parts)
+}
+
+// A long image stays one chip and its slices go out in its place. Keep
+// the same placeholder (and number) through errors and retry.
+func (a *App) cmpUploadParts(cl *api.Client, key string, ph *cmpAtt, name, mt string, size int64, parts []d1ImagePart) {
 	at := &cmpAtt{name: name, mediaType: mt, size: size}
 	for i, part := range parts {
 		up, err := cl.CmpUploadImage(a.ctx, part.Data, part.MediaType)
 		if err != nil {
 			a.update(func() {
-				ph := *php
-				a.attUploadFailed(key, ph, name, parts, func() { a.cmpUploadParts(cl, key, &ph, name, mt, size, parts) })
+				a.attUploadFailed(key, ph, name, parts, func() { a.cmpUploadParts(cl, key, ph, name, mt, size, parts) })
 			})
 			return
 		}
 		if i == 0 {
 			at.dataURL = up.URL
-			if len(parts) == 1 {
-				// What was uploaded: JPEG, or PNG for a transparent image.
-				at.mediaType = part.MediaType
-			}
+			at.mediaType = part.MediaType
 			if part.Thumb != nil {
 				at.thumb = ui.NewBitmap(part.Thumb)
 			}
 		}
 		if len(parts) > 1 {
-			at.mediaType = parts[0].MediaType
 			at.slices = append(at.slices, cmpSlice{name: d1SliceName(name, i, len(parts), part.MediaType), url: up.URL, mediaType: part.MediaType})
 		}
 	}
-	atts := []*cmpAtt{at}
-	a.update(func() {
-		ph := *php
-		if ph == nil {
-			for _, at := range atts {
-				a.cmpAppend(key, at)
-			}
-			return
-		}
-		a.ux24Replace(key, ph, atts)
-	})
+	a.update(func() { a.ux24Replace(key, ph, []*cmpAtt{at}) })
 }
 
 func (a *App) cmpAppend(key string, at *cmpAtt) {
 	if a.cmp.atts == nil {
 		a.cmp.atts = map[string][]*cmpAtt{}
+	}
+	if cmpBitmap(at.mediaType) {
+		if a.cmp.imageSeq == nil {
+			a.cmp.imageSeq = map[string]int{}
+		}
+		n := a.cmp.imageSeq[key]
+		for _, old := range a.cmp.atts[key] {
+			n = max(n, old.imageNumber, old.imageHighWater)
+		}
+		if at.imageNumber == 0 {
+			// Do not claim a manually typed/copied dangling reference either.
+			for strings.Contains(a.draft[key], fmt.Sprintf("[#image%d]", n+1)) || strings.Contains(a.cmp.held[key], fmt.Sprintf("[#image%d]", n+1)) {
+				n++
+			}
+			at.imageNumber = n + 1
+		}
+		a.cmp.imageSeq[key] = max(n, at.imageNumber, at.imageHighWater)
 	}
 	a.cmp.attSeq++
 	at.id = "att-" + strconv.Itoa(a.cmp.attSeq)
@@ -264,6 +312,7 @@ func (a *App) cmpRemoveAtt(key, id string) {
 	for i, at := range list {
 		if at.id == id {
 			a.asForget(at) // its hidden Appshot context goes too (as_composer.go)
+			a.cmpRemoveImageToken(key, at)
 			a.cmp.atts[key] = append(list[:i:i], list[i+1:]...)
 			break
 		}
@@ -347,7 +396,7 @@ func cmpScale(src image.Image, nw, nh int) *image.RGBA {
 // cmpPaste is handlePaste: an image on the clipboard is attached (as
 // "image.png", keeping its type) instead of pasted; files copied in
 // Finder attach as a drop would. It reports whether it took the paste.
-func (a *App) cmpPaste(svc ui.Services, key, text string) bool {
+func (a *App) cmpPaste(svc ui.Services, key, text string, insert func(string)) bool {
 	// Files first, text or not: a Finder copy carries the file's name as
 	// text beside its URL, and Composer's onPaste attaches
 	// clipboardData.files whenever there are any. The window's clipboard
@@ -356,8 +405,8 @@ func (a *App) cmpPaste(svc ui.Services, key, text string) bool {
 		if a.cmpPasteAgain(key, []byte(strings.Join(files, "\n"))) { // cmp_paste_once.go
 			return true
 		}
-		for _, f := range files {
-			go a.cmpAddPath(key, f)
+		if tokens := a.cmpReservePaths(key, files, true); len(tokens) > 0 {
+			insert(strings.Join(tokens, " "))
 		}
 		return true
 	}
@@ -382,7 +431,13 @@ func (a *App) cmpPaste(svc ui.Services, key, text string) bool {
 	if a.cmpPasteAgain(key, data) {
 		return true
 	}
-	a.cmpAddImage(key, name, data, mt, int64(len(data)))
+	cl := a.client
+	if cl == nil {
+		return true
+	}
+	ph := a.ux24Placeholder(key, name, mt, int64(len(data)))
+	insert(cmpAttImageLabel(ph))
+	go a.cmpProcessImage(cl, key, ph, name, data, mt, int64(len(data)), "", a.rcRemote() || webFileUI)
 	return true
 }
 
@@ -414,9 +469,106 @@ func (a *App) cmpAttachments(c *ui.Context, p *theme.Palette, key string) {
 	})
 }
 
+func cmpAttImageLabel(at *cmpAtt) string {
+	if at.imageNumber > 0 && cmpBitmap(at.mediaType) {
+		return fmt.Sprintf("[#image%d]", at.imageNumber)
+	}
+	return ""
+}
+
+// Match VS Code Chat's inline image reference insertion, but use rune
+// offsets (MyGo's native editor), not JavaScript UTF-16 positions.
+func cmpInsertImageTokens(text string, start, end int, tokens string) (string, int) {
+	r := []rune(text)
+	start, end = max(0, min(start, len(r))), max(0, min(end, len(r)))
+	if start > end {
+		start, end = end, start
+	}
+	if start > 0 && !unicode.IsSpace(r[start-1]) {
+		tokens = " " + tokens
+	}
+	if end == len(r) || !unicode.IsSpace(r[end]) {
+		tokens += " "
+	}
+	return string(r[:start]) + tokens + string(r[end:]), start + utf8.RuneCountInString(tokens)
+}
+
+// Remove just this token, preserving unrelated text and line breaks.
+// Replace a run of horizontal whitespace around it by a single separator
+// when words remain on both sides.
+func cmpRemoveImageTokenText(text, token string) string {
+	if token == "" {
+		return text
+	}
+	for {
+		i := strings.Index(text, token)
+		if i < 0 {
+			return text
+		}
+		j := i + len(token)
+		for i > 0 && (text[i-1] == ' ' || text[i-1] == '\t') {
+			i--
+		}
+		for j < len(text) && (text[j] == ' ' || text[j] == '\t') {
+			j++
+		}
+		sep := ""
+		if i > 0 && j < len(text) {
+			left, _ := utf8.DecodeLastRuneInString(text[:i])
+			right, _ := utf8.DecodeRuneInString(text[j:])
+			if !unicode.IsSpace(left) && !unicode.IsSpace(right) {
+				sep = " "
+			}
+		}
+		text = text[:i] + sep + text[j:]
+	}
+}
+
+func (a *App) cmpRemoveImageToken(key string, at *cmpAtt) {
+	if token := cmpAttImageLabel(at); token != "" {
+		// A held prompt explicitly referring to a now-missing image
+		// should return to the editor, not silently send without it.
+		if held, ok := a.cmp.held[key]; ok && strings.Contains(held, token) {
+			a.ux24Failed(key)
+		}
+		a.draft[key] = cmpRemoveImageTokenText(a.draft[key], token)
+	}
+}
+
+func (a *App) cmpImageTokenDecorations(key, text string, p *theme.Palette) ([]ui.TextRange, []ui.TextBox) {
+	if !strings.Contains(text, "[#image") {
+		return nil, nil
+	}
+	var ranges []ui.TextRange
+	var boxes []ui.TextBox
+	for _, at := range a.cmp.atts[key] {
+		token := cmpAttImageLabel(at)
+		if token == "" {
+			continue
+		}
+		for offset := 0; offset < len(text); {
+			i := strings.Index(text[offset:], token)
+			if i < 0 {
+				break
+			}
+			i += offset
+			start := utf8.RuneCountInString(text[:i])
+			end := start + len(token) // ASCII marker
+			ranges = append(ranges, ui.TextRange{Start: start, End: end, Color: p.Foreground, Weight: 500})
+			boxes = append(boxes, ui.TextBox{Start: start, End: end, Background: p.Foreground.Alpha(.07), Ring: p.Foreground.Alpha(.17), Radius: 3})
+			offset = i + len(token)
+		}
+	}
+	return ranges, boxes
+}
+
 func (a *App) cmpAttChip(c *ui.Context, p *theme.Palette, key string, at *cmpAtt) {
+	label, tip := at.name, at.name
+	if img := cmpAttImageLabel(at); img != "" {
+		label, tip = img, img+" · "+at.name
+	}
 	chip := ui.ButtonBase(c).Radius(radiusXl).Background(p.Muted.Alpha(0.6)).Border(1, p.Border.Alpha(0.5)).
-		Padding(4.875, 26, 4.875, 6.5).Gap(6.5).AlignItems(ui.Center).MaxWidth(162.5).Label(at.name)
+		Padding(4.875, 26, 4.875, 6.5).Gap(6.5).AlignItems(ui.Center).MaxWidth(162.5).Label(label).Tooltip(tip)
 	preview := at.filePath != "" && !cmpBitmap(at.mediaType) // previewPath: documents only (an appshot is an image with a path)
 	if preview {
 		chip.Tooltip(i18n.T("chat.endResource.reviewInSidebar", "Review in sidebar"))
@@ -456,9 +608,11 @@ func (a *App) cmpAttChip(c *ui.Context, p *theme.Palette, key string, at *cmpAtt
 			}
 		})
 		ui.Column(c).Shrink(1).MinWidth(0).Children(func() {
-			ui.Text(c, at.name).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
+			ui.Text(c, label).FontSize(textSm).LineHeight(lhSm).FontWeight(500).TextColor(p.Foreground).MaxLines(1).Ellipsis("…")
 			if at.failed {
 				ui.Text(c, i18n.T("chat.uploadFailedRetry", "Upload failed · Retry")).FontSize(textXs).LineHeight(lhXs).TextColor(p.Destructive).MaxLines(1)
+			} else if cmpAttImageLabel(at) != "" {
+				ui.Text(c, at.name).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground).MaxLines(1).Ellipsis("…")
 			} else if at.size > 0 {
 				ui.Text(c, cmpFileSize(at.size)).FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 			}

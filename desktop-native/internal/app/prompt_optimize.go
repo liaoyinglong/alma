@@ -17,6 +17,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -262,6 +263,27 @@ func (a *App) poAction(c *ui.Context, p *theme.Palette, key, model string, text 
 	}
 }
 
+var poImageTokenRE = lazyre.New(`\[#image[1-9][0-9]*\]`)
+
+// An optimizer that drops, renames or adds an image reference could
+// silently direct the agent to a different screenshot. Keep the original
+// draft and let the user retry instead of accepting such a rewrite.
+func poPreservesImageTokens(original, optimized string) bool {
+	counts := map[string]int{}
+	for _, tok := range poImageTokenRE.FindAllString(original, -1) {
+		counts[tok]++
+	}
+	for _, tok := range poImageTokenRE.FindAllString(optimized, -1) {
+		counts[tok]--
+	}
+	for _, n := range counts {
+		if n != 0 {
+			return false
+		}
+	}
+	return true
+}
+
 func (a *App) poStartChat(key, model, raw string) {
 	if strings.TrimSpace(raw) == "" {
 		return
@@ -321,6 +343,10 @@ func (a *App) poStartChat(key, model, raw string) {
 			}
 			plain, nextTokens := cmpRefUnmaterializeForDraft(res.Prompt, origTokens)
 			if strings.TrimSpace(plain) == "" {
+				return
+			}
+			if !poPreservesImageTokens(raw, plain) {
+				a.showError("Prompt optimization changed image references. Original draft preserved.")
 				return
 			}
 			cur.undo = &promptOptUndo{

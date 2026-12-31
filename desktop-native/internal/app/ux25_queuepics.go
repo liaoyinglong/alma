@@ -33,13 +33,22 @@ func (a *App) ux25QueueThumbs(c *ui.Context, p *theme.Palette, key string, m *cm
 		if at.thumb == nil || !ux25AttViewable(at) {
 			continue
 		}
-		b := ui.ButtonBase(c.Key("qt-"+at.id)).Size(22.75, 22.75).Shrink(0).Radius(radiusXs).Label(at.name).Tooltip(at.name).Cursor(ui.CursorPointer)
+		label := at.name
+		if token := cmpAttImageLabel(at); token != "" {
+			label = token + " · " + label
+		}
+		b := ui.ButtonBase(c.Key("qt-"+at.id)).Size(22.75, 22.75).Shrink(0).Radius(radiusXs).Label(label).Tooltip(label).Cursor(ui.CursorPointer)
 		op := float32(1)
 		if b.Hovered() {
 			op = .85
 		}
 		b.Opacity(fadeValue(b, ux25ThumbKey{}, op, hoverDuration)).Children(func() {
 			ui.Image(c, at.thumb).Size(22.75, 22.75).Radius(radiusXs).Border(1, p.Border.Alpha(0.5))
+			if at.imageNumber > 0 {
+				ui.Box(c).Absolute().Right(0).Bottom(0).Padding(0, 2).Radius(3).Background(p.Background).PassThrough().Children(func() {
+					ui.Text(c, strconv.Itoa(at.imageNumber)).FontSize(9).TextColor(p.Foreground).NoWrap()
+				})
+			}
 		})
 		if b.Clicked() {
 			a.ux25AttOpen(c, key, at)

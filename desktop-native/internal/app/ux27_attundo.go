@@ -10,11 +10,12 @@ import "github.com/egoist/mygo/ui"
 // leads back to it.
 
 type ux27Removed struct {
-	key  string
-	at   *cmpAtt
-	idx  int
-	ctx  *asCtx
-	text string
+	key        string
+	at         *cmpAtt
+	idx        int
+	ctx        *asCtx
+	text       string
+	beforeText string
 }
 
 const ux27UndoMax = 20
@@ -31,15 +32,16 @@ func (a *App) ux27RemoveAtt(key string, at *cmpAtt) {
 		a.cmpRemoveAtt(key, at.id)
 		return
 	}
-	r := ux27Removed{key: key, at: at, idx: idx, text: a.draft[key]}
+	r := ux27Removed{key: key, at: at, idx: idx, beforeText: a.draft[key]}
 	if a.as != nil && at.filePath != "" {
 		r.ctx = a.as.ctxs[at.filePath]
 	}
+	a.cmpRemoveAtt(key, at.id)
+	r.text = a.draft[key]
 	a.cmp.attUndo = append(a.cmp.attUndo, r)
 	if n := len(a.cmp.attUndo); n > ux27UndoMax {
 		a.cmp.attUndo = a.cmp.attUndo[n-ux27UndoMax:]
 	}
-	a.cmpRemoveAtt(key, at.id)
 }
 
 // ux27UndoKey takes ⌘Z (Ctrl+Z off the Mac) in the composer of key when
@@ -48,7 +50,13 @@ func (a *App) ux27UndoKey(key string, k ui.TextKey, text string) bool {
 	if k.Key != ui.KeyZ || k.Mods != ui.Cmd {
 		return false
 	}
-	return a.ux27Restore(key, text)
+	if !a.ux27Restore(key, text) {
+		return false
+	}
+	if a.draft[key] != text {
+		k.SetText(a.draft[key])
+	}
+	return true
 }
 
 // ux27Restore puts back key's last removed attachment while text is what
@@ -67,6 +75,7 @@ func (a *App) ux27Restore(key, text string) bool {
 		list := a.cmp.atts[key]
 		idx := min(r.idx, len(list))
 		a.cmp.atts[key] = append(list[:idx:idx], append([]*cmpAtt{r.at}, list[idx:]...)...)
+		a.draft[key] = r.beforeText
 		if r.ctx != nil && a.as != nil {
 			if a.as.ctxs == nil {
 				a.as.ctxs = map[string]*asCtx{}

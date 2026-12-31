@@ -45,7 +45,7 @@ func (a *App) w4EditAtts(m *api.Message) []*cmpAtt {
 		if name == "" {
 			name = "attachment"
 		}
-		at := &cmpAtt{id: "w4-edit-" + m.ID + "-" + strconv.Itoa(i), name: name, mediaType: mt, dataURL: pt.URL}
+		at := &cmpAtt{id: "w4-edit-" + m.ID + "-" + strconv.Itoa(i), name: name, mediaType: mt, dataURL: pt.URL, imageNumber: pt.ImageNumber, imageSlice: pt.ImageSlice, imageSliceCount: pt.ImageSliceCount}
 		if strings.HasPrefix(mt, "image/") {
 			at.thumb = a.msgPic(pt.URL).src // the bubble already loaded it
 			// x1_editthumb.go: or fetched now
@@ -53,7 +53,20 @@ func (a *App) w4EditAtts(m *api.Message) []*cmpAtt {
 		}
 		out = append(out, at)
 	}
-	return w4GroupSlices(out)
+	out = w4GroupSlices(out)
+	// Preserve stored numbers (including gaps), and assign older messages'
+	// unnumbered images after the largest existing number.
+	seq := 0
+	for _, at := range out {
+		seq = max(seq, at.imageNumber)
+	}
+	for _, at := range out {
+		if cmpBitmap(at.mediaType) && at.imageNumber == 0 {
+			seq++
+			at.imageNumber = seq
+		}
+	}
+	return out
 }
 
 // w4SliceRe reads d1SliceName's "<base> (i of n).jpg".
@@ -68,14 +81,32 @@ func w4GroupSlices(atts []*cmpAtt) []*cmpAtt {
 	for i := 0; i < len(atts); {
 		m := w4SliceRe.FindStringSubmatch(atts[i].name)
 		n, _ := strconv.Atoi(safeIdx(m, 3))
-		if m == nil || m[2] != "1" || n < 2 || i+n > len(atts) {
+		base := safeIdx(m, 1)
+		labeled := atts[i].imageNumber > 0 && atts[i].imageSlice == 1 && atts[i].imageSliceCount > 1
+		if labeled {
+			n = atts[i].imageSliceCount
+			if base == "" {
+				base = atts[i].name
+			}
+		}
+		if !labeled && (m == nil || m[2] != "1") || n < 2 || n > len(atts)-i {
 			out = append(out, atts[i])
 			i++
 			continue
 		}
 		whole := true
 		for k := 1; k < n; k++ {
-			if nm := atts[i+k].name; nm != d1SliceName(m[1]+".x", k, n, "image/jpeg") && nm != d1SliceName(m[1]+".x", k, n, "image/png") {
+			part := atts[i+k]
+			if part.imageNumber != atts[i].imageNumber {
+				whole = false
+				break
+			}
+			if labeled {
+				if part.imageSlice != k+1 || part.imageSliceCount != n {
+					whole = false
+					break
+				}
+			} else if nm := part.name; nm != d1SliceName(base+".x", k, n, "image/jpeg") && nm != d1SliceName(base+".x", k, n, "image/png") {
 				whole = false
 				break
 			}
@@ -86,7 +117,8 @@ func w4GroupSlices(atts []*cmpAtt) []*cmpAtt {
 			continue
 		}
 		at := *atts[i]
-		at.name = m[1]
+		at.name = base
+		at.imageSlice, at.imageSliceCount = 0, 0
 		at.mediaType = atts[i].mediaType
 		if at.mediaType == "" {
 			at.mediaType = "image/jpeg"
@@ -111,6 +143,8 @@ func safeIdx(m []string, i int) string {
 // w4EditStart puts m's attachments in the composer (none clears it).
 func (a *App) w4EditStart(threadID string, m *api.Message) {
 	a.cmpInit()
+	delete(a.cmp.imageSeq, threadID)
+	a.ux27Forget(threadID)
 	if atts := a.w4EditAtts(m); len(atts) > 0 {
 		a.cmp.atts[threadID] = atts
 	} else {
@@ -124,11 +158,15 @@ func (a *App) w4EditParts(threadID, text string) []api.Part {
 	a.cmpInit()
 	parts := cmpParts(text, a.cmp.atts[threadID])
 	delete(a.cmp.atts, threadID)
+	delete(a.cmp.imageSeq, threadID)
+	a.ux27Forget(threadID)
 	return parts
 }
 
 // w4EditCancel is the banner's cancel: setAttachedFiles([]).
 func (a *App) w4EditCancel(threadID string) {
 	a.cmpInit()
+	delete(a.cmp.imageSeq, threadID)
+	a.ux27Forget(threadID)
 	delete(a.cmp.atts, threadID)
 }

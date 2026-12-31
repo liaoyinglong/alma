@@ -91,9 +91,10 @@ type Part struct {
 	Output     json.RawMessage `json:"-"`
 	ErrorText  string          `json:"-"`
 	// file
-	MediaType string `json:"-"`
-	URL       string `json:"-"`
-	Filename  string `json:"-"`
+	MediaType                                string `json:"-"`
+	URL                                      string `json:"-"`
+	Filename                                 string `json:"-"`
+	ImageNumber, ImageSlice, ImageSliceCount int    `json:"-"` // optional Alma UI image reference
 	// streamingOutput: live stdout/stderr tails of a running tool (bash).
 	Stream *StreamOutput `json:"-"`
 
@@ -107,18 +108,29 @@ type StreamOutput struct {
 }
 
 type partFields struct {
-	Type       string          `json:"type"`
-	Text       string          `json:"text"`
-	State      string          `json:"state"`
-	ToolCallID string          `json:"toolCallId"`
-	ToolName   string          `json:"toolName"`
-	Input      json.RawMessage `json:"input"`
-	Output     json.RawMessage `json:"output"`
-	ErrorText  string          `json:"errorText"`
-	MediaType  string          `json:"mediaType"`
-	URL        string          `json:"url"`
-	Filename   string          `json:"filename"`
-	Stream     *StreamOutput   `json:"streamingOutput"`
+	Type            string          `json:"type"`
+	Text            string          `json:"text"`
+	State           string          `json:"state"`
+	ToolCallID      string          `json:"toolCallId"`
+	ToolName        string          `json:"toolName"`
+	Input           json.RawMessage `json:"input"`
+	Output          json.RawMessage `json:"output"`
+	ErrorText       string          `json:"errorText"`
+	MediaType       string          `json:"mediaType"`
+	URL             string          `json:"url"`
+	Filename        string          `json:"filename"`
+	ImageNumber     json.RawMessage `json:"almaImageNumber"`
+	ImageSlice      json.RawMessage `json:"almaImageSlice"`
+	ImageSliceCount json.RawMessage `json:"almaImageSliceCount"`
+	Stream          *StreamOutput   `json:"streamingOutput"`
+}
+
+func partImageNumber(raw json.RawMessage) int {
+	var n int
+	if json.Unmarshal(raw, &n) != nil || n < 1 || n > 1_000_000 {
+		return 0
+	}
+	return n
 }
 
 func (p *Part) UnmarshalJSON(b []byte) error {
@@ -129,7 +141,7 @@ func (p *Part) UnmarshalJSON(b []byte) error {
 	*p = Part{
 		Type: cutToolName(f.Type), Text: f.Text, State: f.State,
 		ToolCallID: f.ToolCallID, ToolName: cutToolName(f.ToolName), Input: f.Input, Output: f.Output, ErrorText: f.ErrorText,
-		MediaType: f.MediaType, URL: f.URL, Filename: f.Filename, Stream: f.Stream,
+		MediaType: f.MediaType, URL: f.URL, Filename: f.Filename, ImageNumber: partImageNumber(f.ImageNumber), ImageSlice: partImageNumber(f.ImageSlice), ImageSliceCount: partImageNumber(f.ImageSliceCount), Stream: f.Stream,
 	}
 	dropText := f.Type == "text" || f.Type == "reasoning"
 	dup := len(f.Input) + len(f.Output)
@@ -418,6 +430,13 @@ func (p Part) MarshalJSON() ([]byte, error) {
 	set("mediaType", p.MediaType)
 	set("url", p.URL)
 	set("filename", p.Filename)
+	if p.Type == "file" && p.ImageNumber > 0 {
+		m["almaImageNumber"] = p.ImageNumber
+		if p.ImageSliceCount > 1 {
+			m["almaImageSlice"] = p.ImageSlice
+			m["almaImageSliceCount"] = p.ImageSliceCount
+		}
+	}
 	if p.Stream != nil {
 		m["streamingOutput"] = p.Stream
 	}
