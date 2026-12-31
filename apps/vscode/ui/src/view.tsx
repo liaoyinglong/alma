@@ -3,6 +3,8 @@ import { render } from '@solidjs/web';
 import { Markdown, localFile } from './markdown';
 import { ModelPicker, ReasoningPicker, ModelGlyph, ProviderGlyph, effortTitle } from './model-picker';
 import { AnchoredPopup, composerWidth } from './anchored-popup';
+import { SlashPicker, SkillWand, slashDomId, type SlashRow } from './slash-picker';
+import { mergeSkills, pasteSkills, serializeSkills, slashRows } from './slash-draft';
 import {
     initialView,
     type Actions,
@@ -14,6 +16,7 @@ import {
     type Row,
     type ViewState,
     type Option,
+    type DraftSkill,
 } from './types';
 
 type Entry = { id: string; row: Accessor<Row>; update: (row: Row) => void; key: string };
@@ -703,6 +706,20 @@ function Composer(props: { state: ViewState; actions: Actions }) {
     let composing = false;
     const [modelOpen, setModelOpen] = createSignal(false), [effortOpen,setEffortOpen]=createSignal(false), [moreOpen,setMoreOpen]=createSignal(false), [moreAnchor,setMoreAnchor]=createSignal('composerAdd'), [mention,setMention]=createSignal<{start:number;end:number;query:string;kind:"file"|"slash"}|null>(null);
     let filesInput!: HTMLInputElement;
+    const [slashExpanded,setSlashExpanded]=createSignal<string[]>([]),[slashChoice,setSlashChoice]=createSignal(''),[fileChoice,setFileChoice]=createSignal(0);
+    const rows=createMemo(()=>slashRows(props.state.slashes,mention()?.query||'',slashExpanded()) as SlashRow[]);
+    const pickable=()=>rows().filter(r=>r.kind!=='header');
+    const selectedSlash=()=>pickable().find(r=>r.rowId===slashChoice())||pickable()[0];
+    type SkillEdit={text:string;skills:DraftSkill[];start:number;end:number};
+    type SkillAction={thread:string;before:SkillEdit;after:SkillEdit};
+    let chipUndo:SkillAction|null=null,chipRedo:SkillAction|null=null;
+    function draftSnapshot():SkillEdit{return{text:input.value,skills:[...props.state.draftSkills],start:input.selectionStart,end:input.selectionEnd};}
+    function sameDraft(x:SkillEdit){return input.value===x.text&&JSON.stringify(props.state.draftSkills.map(s=>s.id))===JSON.stringify(x.skills.map(s=>s.id));}
+    function applySkillEdit(x:SkillEdit){input.value=x.text;props.actions.editSkills(x.text,x.skills);setMention(null);input.focus();input.setSelectionRange(x.start,x.end);growFallback();}
+    function changeSkills(text:string,skills:DraftSkill[],caret:number){const before=draftSnapshot(),after={text,skills,start:caret,end:caret};chipUndo={thread:props.state.active,before,after};chipRedo=null;applySkillEdit(after);}
+    createEffect(()=>props.state.active,()=>{setMention(null);setSlashChoice('');setSlashExpanded([]);chipUndo=null;chipRedo=null;});
+    createEffect(()=>selectedSlash()?.rowId,id=>{if(id&&mention()?.kind==='slash'){const f=requestAnimationFrame(()=>document.getElementById(slashDomId(id))?.scrollIntoView({block:'nearest'}));return()=>cancelAnimationFrame(f);}});
+    createEffect(()=>!!mention(),open=>{if(!open)return;const dismiss=(e:PointerEvent)=>{if(e.target instanceof Node && !input.contains(e.target)&&!['slashPopup','mentionPopup'].some(id=>document.getElementById(id)?.contains(e.target as Node)))setMention(null);};document.addEventListener('pointerdown',dismiss);return()=>document.removeEventListener('pointerdown',dismiss);});
     createEffect(
         () => modelOpen() || moreOpen() || effortOpen(),
         open => {
@@ -742,22 +759,82 @@ function Composer(props: { state: ViewState; actions: Actions }) {
         }
     );
     function detectMention() {
-        const pos=input.selectionStart, match=input.value.slice(0,pos).match(/(?:^|\s)([@/])([^\s@/]*)$/);
+        const pos=input.selectionStart, match=input.value.slice(0,pos).match(/(?:^|[\s\u3000])([@/])([^\s@/]*)$/);
         if (!match) {setMention(null);return;}
-        const q=match[2],kind=match[1]==='@'?'file':'slash';setMention({start:pos-q.length-1,end:pos,query:q,kind});kind==='file'?props.actions.mention(q):props.actions.slash(q);
+        const q=match[2],kind=match[1]==='@'?'file':'slash';
+        const at={start:pos-q.length-1,end:pos,query:q,kind:kind as 'file'|'slash'};
+        const prev=mention();
+        if(prev&&prev.kind===kind&&prev.query===q&&prev.start===at.start&&prev.end===at.end)return;
+        setMention(at);setSlashChoice('');setSlashExpanded([]);setFileChoice(0);
+        kind==='file'?props.actions.mention(q):props.actions.slash(q);
     }
     function chooseMention(file:{path:string;name:string}) {
         const found=mention(); if(!found)return;
         const v=file.path.includes(' ') ? '"'+file.path+'"' : file.path;
         insertCompletion(v,found);
     }
-    function insertCompletion(v:string,found: {start:number;end:number}) {
+    function insertCompletion(v:string,found:{start:number;end:number}) {
         const next=input.value.slice(0,found.start)+v+' '+input.value.slice(found.end);
-        props.actions.edit(next);setMention(null);queueMicrotask(()=>{input.focus();input.setSelectionRange(found.start+v.length+1,found.start+v.length+1)});
+        input.value=next;props.actions.edit(next);setMention(null);input.focus();input.setSelectionRange(found.start+v.length+1,found.start+v.length+1);growFallback();
+    }
+    function pickSlash(row:SlashRow){
+        const at=mention();if(!at||at.kind!=='slash')return;
+        if(row.kind==='more'){setSlashExpanded([...slashExpanded(),row.section!]);setSlashChoice('');input.focus();return;}
+        if(row.kind==='skill'){
+            const sk=props.state.skillOptions.find(x=>x.id===row.id);
+            if(!sk){setMention(null);return;}
+            const found=props.state.draftSkills.some(x=>x.id===sk.id), nextSkills=found?props.state.draftSkills.filter(x=>x.id!==sk.id):mergeSkills(props.state.draftSkills,[sk]);
+            const head=input.value.slice(0,at.start),tail=input.value.slice(at.end);
+            changeSkills(head+tail,nextSkills,head.length);return;
+        }
+        // ACP literal/saved prompt/built-in remains editable draft text.
+        // Enter while the picker is open never sends a generation.
+        insertCompletion(row.value,at);
+    }
+    function removeSkill(id:string){changeSkills(input.value,props.state.draftSkills.filter(x=>x.id!==id),input.selectionStart);}
+    function handleDraftKey(e:KeyboardEvent){
+        if(composing||e.isComposing)return;
+        const at=mention(),ctrl=e.ctrlKey||e.metaKey,k=e.key.toLowerCase();
+        if(e.key==='Escape'){setMention(null);setModelOpen(false);setMoreOpen(false);setEffortOpen(false);return;}
+        if(at){
+            const moving=e.key==='ArrowDown'||e.key==='ArrowUp'||e.key==='Tab'||e.ctrlKey&&(k==='n'||k==='p');
+            if(moving){
+                const delta=e.key==='ArrowUp'||e.key==='Tab'&&e.shiftKey||e.ctrlKey&&k==='p'?-1:1;
+                if(at.kind==='slash'&&pickable().length){e.preventDefault();const list=pickable(),i=list.findIndex(r=>r.rowId===selectedSlash()?.rowId);setSlashChoice(list[(i+delta+list.length)%list.length].rowId!);return;}
+                if(at.kind==='file'&&props.state.mentions.length){e.preventDefault();const n=(fileChoice()+delta+props.state.mentions.length)%props.state.mentions.length;setFileChoice(n);requestAnimationFrame(()=>document.getElementById('mention-choice-'+n)?.scrollIntoView({block:'nearest'}));return;}
+            }
+            if(e.key==='Enter'&&!e.shiftKey){
+                if(at.kind==='slash'){e.preventDefault();if(selectedSlash())pickSlash(selectedSlash()!);else if(!props.state.slashPending)setMention(null);return;}
+                if(at.kind==='file'&&props.state.mentions.length){e.preventDefault();chooseMention(props.state.mentions[fileChoice()]||props.state.mentions[0]);return;}
+            }
+        }
+        if(ctrl&&k==='z'&&!e.shiftKey&&chipUndo?.thread===props.state.active&&sameDraft(chipUndo.after)){
+            e.preventDefault();const action=chipUndo;chipRedo=action;chipUndo=null;applySkillEdit(action.before);return;
+        }
+        if(ctrl&&(k==='z'&&e.shiftKey||k==='y')&&chipRedo?.thread===props.state.active&&sameDraft(chipRedo.before)){
+            e.preventDefault();const action=chipRedo;chipUndo=action;chipRedo=null;applySkillEdit(action.after);return;
+        }
+        if((e.key==='Backspace'||e.key==='Delete')&&props.state.draftSkills.length&&input.selectionStart===0){
+            if(input.selectionEnd===input.value.length&&input.value.length){e.preventDefault();changeSkills('',[],0);return;}
+            if(e.key==='Backspace'&&input.selectionEnd===0){e.preventDefault();removeSkill(props.state.draftSkills.at(-1)!.id);return;}
+        }
+        if(e.key==='Enter'&&!e.shiftKey&&!props.state.sendDisabled){e.preventDefault();props.actions.send(ctrl);}
+    }
+    function copyChips(e:ClipboardEvent,cut=false){
+        if(!props.state.draftSkills.length||input.selectionStart!==0||input.selectionEnd!==input.value.length||!e.clipboardData)return;
+        e.preventDefault();e.clipboardData.setData('text/plain',serializeSkills(input.value,props.state.draftSkills));
+        if(cut)changeSkills('',[],0);
     }
     function paste(e: ClipboardEvent) {
         const files = Array.from(e.clipboardData?.files || []);
-        if (!files.length) return;
+        if (!files.length) {
+            const plain=e.clipboardData?.getData('text/plain')||'', parsed=pasteSkills(plain,mergeSkills(props.state.skillOptions,props.state.draftSkills));
+            if(parsed.skills.length){
+                e.preventDefault();const st=input.selectionStart,en=input.selectionEnd;
+                changeSkills(input.value.slice(0,st)+parsed.text+input.value.slice(en),mergeSkills(props.state.draftSkills,parsed.skills),st+parsed.text.length);
+            }
+            return;
+        }
         e.preventDefault();
         const plain = e.clipboardData?.getData('text/plain');
         if (plain) props.actions.edit(input.value + (input.value ? '\n\n' : '') + plain);
@@ -775,44 +852,30 @@ function Composer(props: { state: ViewState; actions: Actions }) {
             </Show>
             <div class="composer">
                 <Show when={mention()?.kind==='file' && props.state.mentions.length}>
-                    <AnchoredPopup id="mentionPopup" class="popup mention-popup" anchor={()=>input} width={composerWidth(740)} maxHeight={220} role="listbox" label="Workspace files"><For each={props.state.mentions}>{f=><button class="popup-item" onMouseDown={e=>e.preventDefault()} onClick={()=>chooseMention(f)}>{f.name}</button>}</For></AnchoredPopup>
+                    <AnchoredPopup id="mentionPopup" class="popup mention-popup" anchor={()=>input} width={composerWidth(740)} maxHeight={220} role="listbox" label="Workspace files"><For each={props.state.mentions}>{(f,i)=><button id={'mention-choice-'+i()} class={'popup-item '+(fileChoice()===i()?'chosen':'')} role="option" aria-selected={fileChoice()===i()?'true':'false'} onPointerMove={()=>setFileChoice(i())} onMouseDown={e=>e.preventDefault()} onClick={()=>chooseMention(f)}>{f.name}</button>}</For></AnchoredPopup>
                 </Show>
-                <Show when={mention()?.kind==='slash' && props.state.slashes.length}>
-                    <AnchoredPopup id="slashPopup" class="popup mention-popup slash-popup" anchor={()=>input} width={composerWidth(740)} maxHeight={220} role="listbox" label="Alma slash commands"><For each={props.state.slashes}>{c=><button class="popup-item slash-option" onMouseDown={e=>e.preventDefault()} onClick={()=>{const at=mention();if(at)insertCompletion(c.value,at)}}><strong>{c.label}</strong><small>{c.kind==='agent'?'Agent command':c.description}</small></button>}</For></AnchoredPopup>
+                <Show when={mention()?.kind==='slash'}>
+                    <SlashPicker rows={rows()} selected={selectedSlash()?.rowId||''} pending={props.state.slashPending} anchor={()=>input} pick={pickSlash} highlight={setSlashChoice}/>
                 </Show>
                 <AttachmentTray state={props.state} actions={props.actions} />
-                <textarea
-                    id="draft"
-                    ref={input}
-                    aria-label="Message Alma"
-                    rows="1"
-                    disabled={!props.state.active}
-                    placeholder={props.state.active ? 'Ask anything — @ for files, / for commands' : 'Open or start a chat…'}
-                    onInput={e => {
-                        props.actions.edit(e.currentTarget.value);
-                        growFallback();
-                        detectMention();
-                    }}
-                    onCompositionStart={() => {
-                        composing = true;
-                    }}
-                    onCompositionEnd={() => {
-                        composing = false;
-                    }}
-                    onPaste={paste}
-                    onKeyDown={e => {
-                        if(e.key==='Escape') {setMention(null);setModelOpen(false);setMoreOpen(false);setEffortOpen(false);}
-                        if(e.key==='Enter' && !e.isComposing && !composing) {
-                            const at=mention();
-                            if(at?.kind==='file' && props.state.mentions.length){e.preventDefault();chooseMention(props.state.mentions[0]);return;}
-                            if(at?.kind==='slash' && props.state.slashes.length){e.preventDefault();insertCompletion(props.state.slashes[0].value,at);return;}
-                        }
-                        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !composing && !props.state.sendDisabled) {
-                            e.preventDefault();
-                            props.actions.send(e.ctrlKey || e.metaKey);
-                        }
-                    }}
-                />
+                <div class={'draft-editor '+(props.state.draftSkills.length?'has-skills':'')}>
+                    <Show when={props.state.draftSkills.length}>
+                        <div id="draftSkills" class="draft-skills" aria-label="Selected skills">
+                            <For each={props.state.draftSkills}>{sk=><button type="button" class="skill-chip" title={'Remove '+sk.name} aria-label={'Remove skill '+sk.name} onClick={()=>removeSkill(sk.id)}><SkillWand/><span>{sk.name}</span><span class="skill-chip-remove">×</span></button>}</For>
+                        </div>
+                    </Show>
+                    <textarea
+                        id="draft" ref={input} aria-label="Message Alma" rows="1" disabled={!props.state.active}
+                        aria-autocomplete="list" aria-controls={mention()?.kind==='slash'?'slashPopup':mention()?.kind==='file'?'mentionPopup':undefined}
+                        aria-activedescendant={mention()?.kind==='slash'&&selectedSlash()?.rowId?slashDomId(selectedSlash()!.rowId!):mention()?.kind==='file'&&props.state.mentions.length?'mention-choice-'+fileChoice():undefined}
+                        placeholder={props.state.active?(props.state.draftSkills.length?'':'Ask anything — @ for files, / for commands'):'Open or start a chat…'}
+                        onInput={e=>{props.actions.edit(e.currentTarget.value);growFallback();if(!composing&&!e.isComposing)detectMention();}}
+                        onClick={detectMention}
+                        onCompositionStart={()=>{composing=true;setMention(null);}}
+                        onCompositionEnd={()=>{composing=false;detectMention();}}
+                        onCopy={e=>copyChips(e)} onCut={e=>copyChips(e,true)} onPaste={paste} onKeyDown={handleDraftKey}
+                    />
+                </div>
                 <div class="bar composer-toolbar" onKeyDown={e=>{if(e.key==='Escape'&&(moreOpen()||modelOpen()||effortOpen())){e.preventDefault();if(moreOpen())closeMore();else if(modelOpen())closeModel();else closeEffort();}}}>
                     <button class="icon-btn add-action" id="composerAdd" title="Add attachments or choose tools" aria-label="Add attachments or choose tools" aria-haspopup="dialog" aria-expanded={moreOpen()&&moreAnchor()==='composerAdd'?'true':'false'} disabled={!props.state.active} onClick={()=>openMore('composerAdd')}><Icon name="plus"/></button>
                     <input id="files" ref={filesInput} type="file" multiple aria-label="Attach files" hidden onChange={e=>{for(const f of Array.from(e.currentTarget.files||[]))props.actions.upload(f);e.currentTarget.value='';}}/>

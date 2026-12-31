@@ -769,7 +769,7 @@ footer {
 .image-preview-backdrop {
     position: fixed;
     inset: 0;
-    z-index: 25;
+    z-index: 40;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -996,3 +996,40 @@ footer { align-items:center; gap:6px; padding:8px 12px 13px; }
     .draft-chips { flex:0 1 auto; min-height:0; max-height:64px; overflow-y:auto; }
     .queue-tray { min-height:0; max-height:min(20vh,75px); flex:0 1 auto; }
 }
+
+/* Native slash picker: single mono command line, quiet source badge,
+   regular-font descriptions, selected row expands to three lines. */
+.slash-menu {display:flex;flex-direction:column;gap:1px;padding:4px;overflow:auto;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--vscode-foreground) 20%,transparent) transparent;}
+.slash-section {flex:none;font-size:11px;font-weight:500;color:var(--alma-muted);padding:4px 7px 2px;}
+.slash-section:not(:first-child){border-top:1px solid var(--alma-line);margin:3px 4px 0;padding-left:3px;}
+.slash-row {display:flex;flex:none;align-items:flex-start;text-align:left;gap:6px;min-width:0;width:100%;padding:5px 7px;border-radius:6px;line-height:1.4;}
+.slash-row.selected{background:color-mix(in srgb,var(--vscode-foreground) 10%,transparent);}
+.slash-row:hover:not(:disabled){background:color-mix(in srgb,var(--vscode-foreground) 7%,transparent);}
+.slash-row.selected:hover:not(:disabled){background:color-mix(in srgb,var(--vscode-foreground) 10%,transparent);}
+.slash-glyph{flex:none;width:15px;height:16px;margin-top:1px;color:var(--alma-muted);}
+.slash-glyph.slash-skill{color:#a38bd8;}
+.slash-glyph.slash-command{color:var(--vscode-testing-iconPassed,#58a87e);}
+.slash-glyph.slash-prompt{color:#c29a52;}
+.slash-glyph svg{width:14px;height:14px;}
+.slash-content{display:flex;flex-direction:column;gap:1px;flex:1;min-width:0;}
+.slash-line{display:flex;align-items:center;gap:6px;min-width:0;}
+.slash-label{font:12px var(--vscode-editor-font-family,monospace);color:var(--vscode-textLink-foreground);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;}
+.slash-source,.slash-hint{font-size:11px;color:var(--alma-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto;}
+.slash-hint{font-style:italic;}
+.slash-description{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;overflow:hidden;font:11.5px/1.42 var(--vscode-font-family,system-ui);color:color-mix(in srgb,var(--vscode-foreground) 72%,transparent);overflow-wrap:anywhere;}
+.slash-row.selected .slash-description{-webkit-line-clamp:3;}
+.slash-more{color:var(--alma-muted);font-size:11px;align-items:center;justify-content:space-between;}
+.slash-more-chevron{font-size:15px;line-height:1;}
+.slash-empty{padding:10px;font-size:12px;color:var(--alma-muted);text-align:center;}
+/* Atomic skill references share the first text row. The real textarea keeps
+   native selection/IME/typing; only wire serialization gets <name>. */
+.draft-editor{display:flex;flex-direction:column;min-width:0;min-height:0;}
+.draft-editor.has-skills{display:flex;flex-direction:row;align-items:flex-start;flex-wrap:wrap;gap:4px;padding:3px 4px;min-height:42px;}
+.draft-skills{display:flex;flex-wrap:wrap;gap:3px;align-items:center;max-width:100%;min-width:0;padding-top:2px;}
+.skill-chip{display:inline-flex;align-items:center;gap:3px;min-width:0;max-width:100%;height:20px;border:1px solid color-mix(in srgb,var(--vscode-textLink-foreground) 18%,transparent);border-radius:4px;padding:1px 4px;color:var(--vscode-textLink-foreground);background:color-mix(in srgb,var(--vscode-textLink-foreground) 9%,transparent);font-size:12px;line-height:1.2;}
+.skill-chip svg{width:11px;height:11px;flex:none;}
+.skill-chip span:not(.skill-chip-remove){overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0;}
+.skill-chip-remove{opacity:0;flex:none;font-size:12px;}
+.skill-chip:hover .skill-chip-remove,.skill-chip:focus-visible .skill-chip-remove{opacity:1;}
+.draft-editor.has-skills textarea{flex:1 1 85px;width:auto;min-width:70px;min-height:27px;padding:2px 0;line-height:1.5;}
+@media(max-height:420px){.draft-editor{flex:1 1 auto;}.draft-skills{max-height:46px;overflow:auto;}}

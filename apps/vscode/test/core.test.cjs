@@ -116,3 +116,22 @@ test('anchored compositor menus choose a visible side, cap long content, and fit
  const tiny=popupPlacement({width:160,height:110},rect(80,40,20,26),{width:500,height:400});
  assert.equal(tiny.side,'overlay');assert(tiny.left>=6&&tiny.top>=6&&tiny.left+tiny.width<=154&&tiny.top+tiny.height<=104);
 });
+
+test('slash catalog keeps exact ACP commands ahead of same-name skills; chips serialize once', async()=>{
+ const {slashCatalog}=require('../slash-catalog.cjs');
+ const {slashRows,mergeSkills,serializeSkills,pasteSkills}=await import('../ui/src/slash-draft.js');
+ const skills=Array.from({length:12},(_,i)=>({id:'project-'+i,name:i===0?'animate':'animation-'+i,source:'project',description:'Design animation'}));
+ const prompts=[{id:'p',name:'animate',content:'Use this prompt'}];
+ const commands=[{name:'animate',description:'Literal ACP command',input:{hint:'task'}},{name:'compact',description:'Agent compact'}];
+ const exact=slashCatalog(skills,prompts,commands,'animate');
+ assert.equal(exact.items[0].kind,'agent');assert.equal(exact.items[0].value,'/animate');assert.equal(exact.items[0].hint,'task');
+ assert.equal(slashCatalog(skills,prompts,commands,'compact').items[0].kind,'agent');
+ const all=slashCatalog(skills,prompts,commands,'');
+ assert.equal(all.items[0].source,'Project Skill');
+ const rows=slashRows(all.items,'',[]);assert.equal(rows.filter(x=>x.kind==='skill').length,4);assert(rows.some(x=>x.label==='All skills'));
+ assert.equal(slashRows(all.items,'',['Skills']).filter(x=>x.kind==='skill').length,12);
+ const chosen=mergeSkills([all.skills[0]],[all.skills[0]]);
+ assert.equal(serializeSkills('next task',chosen),'<animate> next task');
+ assert.deepEqual(pasteSkills('<animate> next task',all.skills).skills.map(s=>s.id),['project-0']);
+ assert.equal(pasteSkills('<not-a-skill> text',all.skills).text,'<not-a-skill> text');
+});

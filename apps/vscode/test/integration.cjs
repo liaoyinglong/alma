@@ -78,6 +78,18 @@ async function run() {
                 res.end(JSON.stringify(thread));
             });
         } else if (u.pathname === '/api/threads/' + thread.id) res.end(JSON.stringify({ ...thread, messages }));
+        else if(u.pathname==='/api/skills')res.end(JSON.stringify({skills:[
+            ...[
+                ['animate','Build an animation from scratch, making the decisions in the order that determines whether it feels right — should it animate at all, what purpose does it serve?'],
+                ['animation-performance','Keep web animations inside the frame budget; avoid layout recalculation.'],
+                ['animation-vocabulary','Reverse-lookup glossary that turns a vague description into the right effect.'],
+                ['better-accessibility','Review and fix keyboard and focus behavior.'],
+                ...Array.from({length:8},(_,i)=>['design-skill-'+i,'A representative project skill for a long chooser list'])
+            ].map(([name,description])=>({id:'project-'+name,name,description,source:'project',enabled:true})),
+            {id:'excluded-voice',name:'voice',description:'A stale excluded bundled skill',source:'bundled',enabled:true}
+        ]}));
+        else if(u.pathname==='/api/prompts')res.end(JSON.stringify([{id:'saved-prompt',name:'review template',content:'Review this project carefully.'}]));
+        else if(u.pathname.includes('/providers/')&&u.pathname.endsWith('/acp-commands'))res.end(JSON.stringify({commands:u.pathname.includes('/codex/')?[{name:'animate',description:'Native ACP literal command',input:{hint:'task'}},{name:'compact',description:'Agent-owned compact'}]:[]}));
         else if (u.pathname === '/api/models')
             res.end(
                 JSON.stringify({
@@ -202,6 +214,8 @@ async function run() {
                         message: { ...d.userMessage, id: 'sent' },
                     };
                     const text = d.userMessage.parts.find(p => p.type === 'text').text;
+                    assert(text.startsWith('<animate> '),'selected blue chip serialized into actual prompt');
+                    assert.deepEqual(d.userMessageMetadata.slashSelectedSkills,[{id:'project-animate',name:'animate'}]);
                     assert.equal(text.match(/Use the existing shared type as proposed\./g)?.length, 1);
                     assert.equal(text.match(/Review the original zero\./g)?.length, 1);
                     assert(text.includes('Existing unsent text') && text.includes('src/App.tsx:1 (tool before excerpt)') && text.includes('const count = 0;'));
@@ -238,7 +252,7 @@ async function run() {
         await pause(700);
         // Native editor line-number/comment hover and built-in Add Comment
         // entry point (same controller as clicking the actual '+' glyph).
-        await exec('xdotool',['mousemove','103','108']);
+        await exec('xdotool',['mousemove','108','129']);
         await pause(500);
         if(process.env.ALMA_VSCODE_SHOTS)await exec('import',['-window','root',path.join(process.env.ALMA_VSCODE_SHOTS,'vscode-native-gutter-before-chat.png')]);
         assert(nativeCmds.has('workbench.action.addComment'),'VS Code built-in comment entry exists');
@@ -247,8 +261,13 @@ async function run() {
         if(process.env.ALMA_VSCODE_SHOTS)await exec('import',['-window','root',path.join(process.env.ALMA_VSCODE_SHOTS,'vscode-native-comment-before-chat.png')]);
         assert(!chat.active,'opening the review input does not open a conversation');
         await exec('xdotool',['type','--clearmodifiers','Native review entered before opening Alma']);
-        await exec('xdotool',['key','ctrl+Return']);
-        await until(()=>reviews.items.some(i=>i.comment==='Native review entered before opening Alma'),'actual native Comments submit before chat binds current workspace',30000);
+        await pause(400);
+        if(process.env.ALMA_VSCODE_SHOTS)await exec('import',['-window','root',path.join(process.env.ALMA_VSCODE_SHOTS,'vscode-native-comment-typed-before-chat.png')]);
+        const submitNative=['workbench.action.submitComment','editor.action.submitComment'].find(c=>nativeCmds.has(c));
+        if(submitNative)await vscode.commands.executeCommand(submitNative);
+        else await exec('xdotool',['key','ctrl+Return']);
+        try{await until(()=>reviews.items.some(i=>i.comment==='Native review entered before opening Alma'),'actual native Comments submit before chat binds current workspace',30000);}
+        catch(e){console.error('Native pre-chat submit diagnostics',JSON.stringify({submitNative,active:chat.active,ready:chat.ready,items:reviews.items,requests:requests.slice(-12),commentCommands:[...nativeCmds].filter(x=>/submit.*comment|comment.*submit/i.test(x))}));if(process.env.ALMA_VSCODE_SHOTS)await exec('import',['-window','root',path.join(process.env.ALMA_VSCODE_SHOTS,'vscode-native-comment-submit-failure.png')]);throw e;}
         const firstReview=reviews.items.find(i=>i.comment==='Native review entered before opening Alma');
         assert.equal(firstReview.threadId,chat.active);assert.equal(firstReview.path,'src/App.tsx');
         assert.equal(createdThreads.length,0,'existing workspace chat reused, not duplicate');
@@ -366,6 +385,45 @@ async function run() {
         await until(() => chat.testState?.active === blankThread.id && chat.testState?.text.includes('What can I help with?'), 'empty conversation');
         assertLayout('400 empty dark');
         await shot('vscode-empty-chat');
+        await resizeSidebar(300);
+        await setDraft('/');
+        await until(()=>chat.testState?.slashVisible.some(r=>r.label==='All skills')&&chat.testState.slashVisible.find(r=>r.selected)?.label==='/skills:animate','native grouped slash menu initial highlight and preview');
+        assert(!chat.testState.slashVisible.some(r=>r.label==='/skills:voice'),'excluded bundled skill not offered');
+        await shot('vscode-slash-native-preview-300');
+        await chat.tell({kind:'testClick',target:'draftKey',value:'ArrowDown'});
+        await until(()=>chat.testState.slashVisible.find(r=>r.selected)?.label==='/skills:animation-performance','actual Down highlights next skill');
+        await chat.tell({kind:'testClick',target:'draftKey',value:'ArrowUp'});
+        await until(()=>chat.testState.slashVisible.find(r=>r.selected)?.label==='/skills:animate','actual Up reselects first skill');
+        for(let i=0;i<4;i++){await chat.tell({kind:'testClick',target:'draftKey',value:'ArrowDown'});await pause(70);}
+        await until(()=>chat.testState.slashVisible.find(r=>r.selected)?.label==='All skills','keyboard reaches expand row');
+        await chat.tell({kind:'testClick',target:'draftKey',value:'Enter'});
+        await until(()=>chat.testState.slashVisible.filter(r=>r.label.startsWith('/skills:')).length===12,'All skills expands full actual list without sending');
+        for(let i=0;i<8;i++){await chat.tell({kind:'testClick',target:'draftKey',value:'ArrowDown'});await pause(65);}
+        await until(()=>chat.testState.anchoredPopups.find(p=>p.id==='slashPopup')?.scroll.some(s=>s.top>0),'keyboard selected item scrolled into view');
+        await shot('vscode-slash-native-expanded-300');
+        await setDraft('/skills:animate');
+        await until(()=>chat.testState.slashVisible.find(r=>r.selected)?.label==='/skills:animate','exact skill search');
+        await chat.tell({kind:'testClick',target:'draftKey',value:'Enter'});
+        await until(()=>chat.testState.draftSkills.some(s=>s.id==='project-animate')&&chat.testState.draft===''&&!chat.testState.anchoredPopups.some(p=>p.id==='slashPopup'),'Enter picks real atomic chip not XML or send');
+        assert(chat.testState.skillChipTexts.some(s=>s.includes('animate')&&!s.includes('<')));
+        await shot('vscode-slash-native-selected-chip-300');
+        await chat.tell({kind:'testClick',target:'draftType',value:'next task'});
+        await until(()=>chat.testState.draft==='next task'&&chat.testState.draftCaret[0]===9,'native text and caret after selected chip');
+        await chat.tell({kind:'testClick',target:'copyDraft'});
+        await until(()=>chat.testState.testClipboard==='<animate> next task','copy selection serializes native skill token');
+        await chat.tell({kind:'testClick',target:'skillChip',value:'animate'});
+        await until(()=>chat.testState.draftSkills.length===0,'actual chip click removes skill');
+        await chat.tell({kind:'testClick',target:'draftKey',value:'z',ctrl:true});
+        await until(()=>chat.testState.draftSkills.length===1,'undo restores inline skill');
+        await chat.tell({kind:'testClick',target:'draftKey',value:'z',ctrl:true,shift:true});
+        await until(()=>chat.testState.draftSkills.length===0,'redo removes inline skill');
+        await setDraft('');await chat.tell({kind:'testClick',target:'pasteDraft',value:'<animate> pasted text'});
+        await until(()=>chat.testState.draftSkills.length===1&&chat.testState.draft==='pasted text','paste serialized known skill restores blue chip and normal text');
+        await chat.tell({kind:'testClick',target:'draftStart'});
+        await chat.tell({kind:'testClick',target:'draftKey',value:'Backspace'});
+        await until(()=>!chat.testState.draftSkills.length&&chat.testState.draft==='pasted text','backspace at native caret removes only chip');
+        await setDraft('');
+        assert(!requests.some(r=>r[0]==='WS'&&r[1].includes('generate_response')),'slash selection never auto-sends');
         await resizeSidebar(300);
         await chat.tell({ kind: 'testProbe' });
         await pause(120);
@@ -665,6 +723,15 @@ async function run() {
         await until(()=>chat.testState.modelRows.some(r=>r.id==='codex:codex'),'ACP model searchable');
         await chat.tell({kind:'testClick',target:'model',value:'codex:codex'});
         await until(()=>thread.model==='codex:codex'&&!chat.testState.modelOpen,'ACP model click persists and closes');
+        // The agent's same-name command has priority over host skills and
+        // remains a literal command, not a blue bundled skill token.
+        await chat.refresh();
+        const savedComposer=chat.testState.draft;
+        await setDraft('/animate');
+        await until(()=>chat.testState.slashVisible.find(r=>r.selected)?.label==='/animate','exact native ACP command takes precedence');
+        await chat.tell({kind:'testClick',target:'draftKey',value:'Enter'});
+        await until(()=>chat.testState.draft==='/animate '&&!chat.testState.draftSkills.length,'ACP literal fills draft without sending');
+        await setDraft(savedComposer);
         await chat.tell({kind:'testClick',target:'effortOpen'});
         await until(()=>chat.testState.reasoningOpen,'ACP reasoning popup');
         await chat.tell({kind:'testClick',target:'fast'});
@@ -809,6 +876,11 @@ async function run() {
         await until(() => questions.length === 0 && !chat.testState?.approvals.includes('Which implementation?'), 'explicit question response');
         console.log('Alma phase: explicit send only after all reviewing');
         await until(() => chat.testState?.connected, 'socket connected');
+        await setDraft(chat.testState.draft+' /skills:animate');
+        await until(()=>chat.testState.slashVisible.find(r=>r.selected)?.label==='/skills:animate','select real skill for outgoing turn');
+        await chat.tell({kind:'testClick',target:'draftKey',value:'Enter'});
+        await until(()=>chat.testState.draftSkills.some(s=>s.id==='project-animate'),'blue skill chip ready to send');
+        await shot('vscode-slash-wire-skill');
         await chat.tell({ kind: 'testClick', target: 'send' });
         await until(() => requests.filter(r => r[0] === 'WS' && r[1].includes('generate_response')).length === 1, 'one deliberate send');
         assert(
@@ -914,9 +986,10 @@ async function run() {
                 popupFits('mentionPopup','file mention short viewport');
                 await chat.tell({kind:'testClick',target:'draftEscape'});
                 await until(()=>!pop('mentionPopup'),'file completion dismissed');
-                await setDraft('/compact');
-                await until(()=>pop('slashPopup')?.placed,'real slash completion');
+                await setDraft('/');
+                await until(()=>pop('slashPopup')?.placed&&chat.testState.slashVisible.some(r=>r.label==='All skills'),'real short slash grouped completion');
                 popupFits('slashPopup','slash short viewport');
+                await shortShot('vscode-short-slash-'+theme.split(' ')[0].toLowerCase());
                 await chat.tell({kind:'testClick',target:'draftEscape'});
                 await until(()=>!pop('slashPopup'),'slash completion dismissed');
                 await setDraft('');
@@ -950,5 +1023,5 @@ async function run() {
     }
 }
 module.exports = {
-    run: () => Promise.race([run(), new Promise((_, reject) => setTimeout(() => reject(Error('Whole VS Code integration timed out')), 170000))]),
+    run: () => Promise.race([run(), new Promise((_, reject) => setTimeout(() => reject(Error('Whole VS Code integration timed out')), 220000))]),
 };

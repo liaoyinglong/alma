@@ -11,6 +11,7 @@ const { retry } = require('./bridge-mailbox.js');
 const { splitLocation, contained } = require('./review.cjs');
 const { Reviews } = require('./native-review.cjs');
 const { canonical, bindWorkspace, threadEvent, offeredSkills } = require('./workspace-scope.cjs');
+const { slashCatalog } = require('./slash-catalog.cjs');
 const git = promisify(execFile);
 let skillPolicy;
 try { skillPolicy=require('./media/lite-skill-policy.json'); } catch {
@@ -306,14 +307,8 @@ class Chat {
             provider?request('GET','/api/threads/'+encodeURIComponent(id)+'/providers/'+encodeURIComponent(provider)+'/acp-commands').catch(()=>null):null
         ]);
         if(id!==this.active || root!==this.workspaceRoot)return;
-        const skills=offeredSkills(skillReply?.skills,skillPolicy).map(sk=>({id:sk.id,name:sk.name,label:'/skills:'+sk.name,description:sk.description||'',value:'<'+sk.name+'>',kind:'skill'}));
-        const items=[{id:'compact',name:'compact',label:'/compact',description:'Compress conversation history',value:'/compact',kind:'command'},
-            ...skills,
-            ...(Array.isArray(agent?.commands)?agent.commands:[]).filter(c=>typeof c.name==='string').map(c=>({id:c.name,name:c.name,label:'/'+c.name.replace(/^\//,''),description:c.description||'',value:'/'+c.name.replace(/^\//,''),kind:'agent'})),
-            ...(Array.isArray(prompts)?prompts:[]).filter(p=>typeof p.name==='string'&&typeof p.content==='string').map(p=>({id:p.id,name:p.name,label:'/prompts:'+p.name,description:'Saved Alma prompt',value:p.content,kind:'prompt'}))
-        ];
-        const q=String(query||'').toLowerCase();
-        this.tell({kind:'slashResults',requestId,items:items.filter(c=>c.label.toLowerCase().includes(q)||c.description.toLowerCase().includes(q)).slice(0,40),skills});
+        const catalog=slashCatalog(offeredSkills(skillReply?.skills,skillPolicy),Array.isArray(prompts)?prompts:[],Array.isArray(agent?.commands)?agent.commands:[],query);
+        this.tell({kind:'slashResults',requestId,...catalog});
     }
     async receive(m) {
         if (!m || typeof m !== 'object') return;
