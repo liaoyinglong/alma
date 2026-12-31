@@ -1,7 +1,7 @@
 {
   "name": "D-Alma",
   "identifier": "com.liaoyinglong.dalma",
-  "version": "0.4.3210",
+  "version": "0.4.3220",
   "out": "build",
   "macos": {
     "infoPlist": {

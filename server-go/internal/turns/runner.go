@@ -1838,6 +1838,9 @@ func (t *turn) stream() (*nodebridge.TurnOutcome, *nodebridge.TurnError) {
 						setMessages(compacted)
 					}
 				}
+				if cleaned, n := stripEmptyToolResultTexts(stepMessages); n > 0 {
+					setMessages(cleaned)
+				}
 				if safe := stripImagesForNonVisionModel(stepMessages, p.TurnVisionInput); len(safe) > 0 && &safe[0] != &stepMessages[0] {
 					setMessages(safe)
 				}

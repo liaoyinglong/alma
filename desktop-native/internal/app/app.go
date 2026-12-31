@@ -68,9 +68,10 @@ type threadState struct {
 	gaveUp            bool // the watchdog stopped: say so, with Retry
 	err               string
 	lastError         string
-	lastErrKey        string // the provider whose key the last error refused (a1_main.go)
-	errDetailOpen     bool   // progressive disclosure for raw error payloads (a1_main.go)
-	unseenBelow       int    // information scent: new messages arrived while scrolled away from bottom
+	lastErrKey        string      // the provider whose key the last error refused (a1_main.go)
+	redo              *threadRedo // the retry or edit under way (y2_retry.go)
+	errDetailOpen     bool        // progressive disclosure for raw error payloads (a1_main.go)
+	unseenBelow       int         // information scent: new messages arrived while scrolled away from bottom
 	lastStreamAt      time.Time
 	lastLivenessProbe time.Time
 	list              ui.ListState
@@ -101,6 +102,7 @@ type App struct {
 	plp        plpState                    // plugin panels (plp_panel.go)
 	rcb        rcBrowseState               // its folder browser (rc_browse.go)
 	n3a        n3aState                    // replies, reactions, herdr chat cards (n3a_state.go)
+	replacing  map[string]string           // the reply each running turn replaces, as the server says (y2_retry.go)
 	y2         y2State                     // typing indicator: compaction result, analysis stages (y2_origin.go)
 	retryLast  retryTurnState              // the turn F5 ran last (retry_key.go)
 	y2Retries  map[string]*y2UpstreamRetry // per-thread live upstream retry status (y2_upstream_retry.go)
