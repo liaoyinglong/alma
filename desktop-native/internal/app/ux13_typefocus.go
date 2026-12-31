@@ -20,7 +20,10 @@ func (a *App) ux13Redirect(c *ui.Context, key string, text *string, disabled boo
 	s := c.StrayText()
 	if s == "" && !c.TextFocused() && c.Shortcut(ui.Cmd, ui.KeyV) {
 		svc := c.Services()
-		if a.cmpPaste(svc, key, "") { // files and images attach, as in the field
+		if a.cmpPaste(svc, key, "", func(tokens string) {
+			end := utf8.RuneCountInString(*text)
+			*text, _ = cmpInsertImageTokens(*text, end, end, tokens)
+		}) { // files and images attach, as in the field
 			a.ux13Focus(key, *text)
 			return
 		}
