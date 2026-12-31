@@ -13,7 +13,7 @@ class HostTransport {
  constructor(port,emit,policy=null){this.port=port;this.emit=emit;this.policy=policy;this.http=new Map();this.ws=new Map();this.counts={};this.closed=false}
  count(key){this.counts[key]=(this.counts[key]||0)+1}
  dispose(){this.closed=true;for(const v of this.http.values())v.req?.destroy();for(const v of this.ws.values())v.ws.close();this.http.clear();this.ws.clear()}
- fail(id,kind){this.emit({kind:'transport',op:kind,id,error:'Alma local transport unavailable'});}
+ fail(id,kind){this.emit({kind:'transport',op:kind,id,error:'D-Alma local transport unavailable'});}
  receive(m){
   const {id,op}=m||{};if(this.closed||typeof id!=='string'||!/^[-a-z0-9]{1,100}$/i.test(id))return;
   try{

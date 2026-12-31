@@ -2,14 +2,24 @@
 
 D-Alma is an **unofficial fork** of [yetone/Alma](https://github.com/yetone/alma), maintained for a lightweight everyday Chat and ACP workflow. Original Alma, its MIT license and author attribution remain intact. [alma.now](https://alma.now/) is the upstream project's website, not a D-Alma download or support channel.
 
+**Thank you to yetone, the Alma maintainers and every contributor** for making Alma, its native clients, Agent infrastructure, Relay, protocol and artwork available as open source. D-Alma builds on that work and preserves the original MIT license and attribution, with no claim of official affiliation.
+
 ## What we keep
 
-- Native desktop (macOS, Windows, Linux) and Android Chat, provider preferences and built-in Agent, streaming Markdown/tool results, history, attachments, approvals.
+- Native desktop (macOS, Windows, Linux), Android and the project-scoped [D-Alma VS Code extension](apps/vscode/README.md) for Chat, provider preferences and built-in Agent, streaming Markdown/tool results, history, attachments, approvals.
 - External Agents through ACP and ordinary user-configured **MCP Client** connections; no new Agent harness.
 - Existing HTTP/WebSocket API, database schema, Relay and phone file/screen access. Server-side capabilities depend on the actual running server.
 - A much smaller Lite model context and bundled skill/tool catalog: 12 installed bundled skills, 7 enabled by default, 5 optional. Existing user/project skills remain yours.
 
 Lite excludes the bundled companion/memory stack, Personal Agent/Bot Rooms, People/Teams/Channels, Herdr orchestration, Voice, agent-driven Browser/Computer Use and Chrome Relay, many bundled skills and tools. This is a staged reduction; shared dependencies and upstream Full source remain where needed. See [roadmap](LITE_ROADMAP.md), [maintainer guide](docs/lite-maintainer.md) and [compiled boundaries](docs/lite-code-boundaries.md). Ordinary web search/fetch, file previews, remote screen transport and external MCP are separate from built-in browser automation.
+
+## What D-Alma adds
+
+- Workspace/worktree trees and Herdr workspace import without mirroring terminal tabs; native desktop side-by-side file comparisons and a physically smaller Lite Android APK.
+- A project-scoped VS Code client using the existing backend: current-worktree history, model/ACP controls, attachments, streamed Markdown/tool calls, native editor links/diffs and native VS Code Comments sent as chat references. The extension does not duplicate the Agent harness or start another server.
+- Independent D-Alma app identities, narrower routine CI and staged upstream merges. See the [roadmap](LITE_ROADMAP.md) for precise scope and status.
+
+To install the VS Code client from source, run `pnpm package:vscode` from the repository root and install `apps/vscode/alma-lite.vsix` in VS Code. The display name is **D-Alma**, but the extension ID and `alma.*` settings stay unchanged for existing installations. See [the extension README](apps/vscode/README.md) for setup and usage.
 
 ## Install beside Alma; use one shared server
 
@@ -95,6 +105,7 @@ Review incoming API/Relay/Chat/ACP and Android changes, preserve Lite gates and 
 | Path | Purpose |
 | --- | --- |
 | `desktop-native/` | Native Go + Mygo desktop client |
+| `apps/vscode/` | D-Alma VS Code webview, native editor integration and local VSIX |
 | `server-go/`, `electron/` | Existing Go and Node backend, shared SQLite/API |
 | `android-native/` | Native Kotlin/Compose phone client |
 | `relay-server/`, `shared/` | Relay transport and shared contracts |

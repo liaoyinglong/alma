@@ -18,8 +18,8 @@ class Reviews {
         this.native = new Map();
         this.drafts = new Set();
         this.activation = 0;
-        this.controller = vscode.comments.createCommentController('almaReview', 'Alma Review');
-        this.controller.options = { prompt: 'Leave a code review comment', placeHolder: 'Add review comment (not sent to Alma)' };
+        this.controller = vscode.comments.createCommentController('almaReview', 'D-Alma Review');
+        this.controller.options = { prompt: 'Leave a code review comment', placeHolder: 'Add review comment (not sent)' };
         this.controller.commentingRangeProvider = {
             provideCommentingRanges: async doc => {
                 try {
@@ -45,12 +45,12 @@ class Reviews {
         if (vscode.env.remoteName) throw Error('Review requires a local VS Code workspace');
         if (uri.scheme === 'alma-before') {
             const old = this.snapshots.get(uri.query);
-            if (!old) throw Error('Unknown Alma recorded diff');
+            if (!old) throw Error('Unknown D-Alma recorded diff');
             const root = await this.chat.scope();
             if (await canonical(old.root) !== await canonical(root) || !contained(root, old.file)) throw Error('Historical document belongs to a different checkout');
             return { root, file: old.file, old };
         }
-        if (uri.scheme !== 'file') throw Error('Use a local code editor or Alma recorded diff');
+        if (uri.scheme !== 'file') throw Error('Use a local code editor or D-Alma recorded diff');
         const folder = vscode.workspace.getWorkspaceFolder(uri);
         if (!folder || folder.uri.scheme !== 'file') throw Error('Review target is outside the local workspace');
         const root = await fs.realpath(folder.uri.fsPath), file = await fs.realpath(uri.fsPath);
@@ -65,12 +65,12 @@ class Reviews {
     async itemFor(thread, body) {
         const uri = thread.uri,
             range = thread.range;
-        if (!range) throw Error('Select code in an Alma conversation first');
+        if (!range) throw Error('Select code in a D-Alma conversation first');
         const target = await this.reviewableLocation(uri);
         // Only saving an explicitly entered comment binds an Alma chat.
         // Preserve the conversation already attached to a saved native thread.
         const previous = thread.comments.map(c=>this.items.find(i=>i.id===c.id)).filter(Boolean);
-        if (previous.some(i=>i.threadId!==this.chat.active)) throw Error('Select the original Alma conversation');
+        if (previous.some(i=>i.threadId!==this.chat.active)) throw Error('Select the original D-Alma conversation');
         const expectedRoot = await canonical(target.root);
         const alreadyBound = this.chat.active && await this.chat.scope().then(async root=>await canonical(root)===expectedRoot,()=>false);
         if (!alreadyBound) {
@@ -82,10 +82,10 @@ class Reviews {
             catch(e) { if(tracked)this.drafts.add(thread);throw e; }
         }
         const id = this.chat.active;
-        if (!id || previous.some(i=>i.threadId!==id)) throw Error('Select the original Alma conversation');
+        if (!id || previous.some(i=>i.threadId!==id)) throw Error('Select the original D-Alma conversation');
         const { root, file, old } = await this.location(uri);
         const doc = await vscode.workspace.openTextDocument(uri);
-        if (this.chat.active !== id) throw Error('Alma conversation changed');
+        if (this.chat.active !== id) throw Error('D-Alma conversation changed');
         const start = Math.max(0, Math.min(range.start.line, doc.lineCount - 1));
         const end = Math.max(start, Math.min(range.end.line - (range.end.line > start && range.end.character === 0 ? 1 : 0), doc.lineCount - 1));
         const code = doc.getText(new vscode.Range(start, 0, end, doc.lineAt(end).text.length)).slice(0, 20000);
@@ -118,7 +118,7 @@ class Reviews {
         return comment;
     }
     label(item) {
-        return item.sent ? 'Sent to Alma' : item.selected ? 'Selected in Alma draft' : 'Pending review';
+        return item.sent ? 'Sent to D-Alma' : item.selected ? 'Selected in D-Alma draft' : 'Pending review';
     }
     updateNative(item) {
         const entry = this.native.get(item.id);
@@ -185,7 +185,7 @@ class Reviews {
             const start = Math.max(0, Math.min(item.line - 1, doc.lineCount - 1)),
                 end = Math.max(start, Math.min(item.endLine - 1, doc.lineCount - 1));
             const t = this.controller.createCommentThread(uri, new vscode.Range(start, 0, end, doc.lineAt(end).text.length), []);
-            t.label = 'Alma Review';
+            t.label = 'D-Alma Review';
             t.canReply = true;
             t.comments = [this.comment(item, t)];
             t.collapsibleState = vscode.CommentThreadCollapsibleState.Collapsed;
@@ -201,7 +201,7 @@ class Reviews {
                 ? new vscode.Range(s.start.line, 0, s.start.line, editor.document.lineAt(s.start.line).text.length)
                 : new vscode.Range(s.start, s.end);
         const t = this.controller.createCommentThread(editor.document.uri, range, []);
-        t.label = 'Alma Review';
+        t.label = 'D-Alma Review';
         t.canReply = true;
         t.collapsibleState = vscode.CommentThreadCollapsibleState.Expanded;
         this.drafts.add(t);
@@ -213,7 +213,7 @@ class Reviews {
         this.items.push(item);
         const t = reply.thread;
         this.drafts.delete(t);
-        t.label = 'Alma Review';
+        t.label = 'D-Alma Review';
         t.canReply = true;
         t.comments = [...t.comments, this.comment(item, t)];
         t.collapsibleState = vscode.CommentThreadCollapsibleState.Expanded;
@@ -222,7 +222,7 @@ class Reviews {
     }
     get(comment) {
         const item = this.items.find(i => i.id === comment?.id);
-        if (!item || item.threadId !== this.chat.active) throw Error('Select the original Alma conversation');
+        if (!item || item.threadId !== this.chat.active) throw Error('Select the original D-Alma conversation');
         return item;
     }
     edit(comment) {
@@ -291,7 +291,7 @@ class Reviews {
     }
     async pick() {
         const id = this.chat.active;
-        if (!id) throw Error('Select an Alma conversation first');
+        if (!id) throw Error('Select a D-Alma conversation first');
         const choices = this.pending().map(i => ({
             label: i.path + ':' + i.line + (i.endLine !== i.line ? '-' + i.endLine : ''),
             description: i.side,

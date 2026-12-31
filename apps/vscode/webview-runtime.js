@@ -40,7 +40,7 @@
    case 'http-head':if(p){const empty=[204,205,304].includes(m.status);const stream=empty?null:new ReadableStream({start(c){p.controller=c},cancel(){emit({kind:'transport',op:'http-abort',id:m.id});pending.delete(m.id)}});p.resolve(new Response(stream,{status:m.status,headers:m.headers}))}break;
    case 'http-data':p?.controller?.enqueue(bytes(m.data));break;
    case 'http-done':if(p){p.controller?.close();pending.delete(m.id)}break;
-   case 'http-error':if(p){const err=Error('Alma local transport unavailable');if(p.controller)p.controller.error(err);else p.reject(err);pending.delete(m.id)}break;
+   case 'http-error':if(p){const err=Error('D-Alma local transport unavailable');if(p.controller)p.controller.error(err);else p.reject(err);pending.delete(m.id)}break;
    case 'ws-opened':if(s){s.readyState=1;s.dispatchEvent(new Event('open'))}break;
    case 'ws-start':if(s){s.parts=[];s.size=0;s.binary=m.binary}break;
    case 'ws-data':if(s){const b=bytes(m.data);s.parts.push(b);s.size+=b.length}break;
