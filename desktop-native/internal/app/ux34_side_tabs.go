@@ -172,6 +172,8 @@ func (a *App) ux34DropDraft(key string) {
 	}
 	a.uxDraftForget(key)
 	delete(a.cmp.atts, key)
+	delete(a.cmp.imageSeq, key)
+	delete(a.cmp.pasteSelection, key)
 	delete(a.cmp.effort, key)
 	delete(a.cmp.fast, key)
 	delete(a.cmp.tools, key)

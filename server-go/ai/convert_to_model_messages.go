@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"fmt"
 	"net/url"
 	"strings"
 
@@ -68,6 +69,32 @@ func uiFilePart(p *UIMessagePart) (ModelPart, error) {
 	return mp, nil
 }
 
+// Optional UI file metadata is persisted unchanged in the message, but
+// labels are produced only here for the model. Older clients/messages
+// have no metadata; arbitrary text and non-image attachments are ignored.
+func almaImageReference(p *UIMessagePart) string {
+	if p.Type != "file" || !strings.HasPrefix(p.MediaType, "image/") || strings.HasPrefix(p.MediaType, "image/svg") {
+		return ""
+	}
+	integer := func(key string) int {
+		v, _ := p.Extra.Get(key)
+		n, ok := v.(float64) // jsjson's JSON numbers
+		if !ok || !(n >= 1 && n <= 1_000_000) || float64(int(n)) != n {
+			return 0
+		}
+		return int(n)
+	}
+	n := integer("almaImageNumber")
+	if n == 0 {
+		return ""
+	}
+	label := fmt.Sprintf("[#image%d]", n)
+	if slice, count := integer("almaImageSlice"), integer("almaImageSliceCount"); count > 1 && slice > 0 && slice <= count {
+		label += fmt.Sprintf(" (%d/%d)", slice, count)
+	}
+	return label
+}
+
 // ConvertToModelMessages mirrors convertToModelMessages (UI messages ->
 // model messages). Message ids are ignored.
 func ConvertToModelMessages(messages []UIMessage, opts *ConvertToModelMessagesOptions) ([]ModelMessage, error) {
@@ -116,6 +143,9 @@ func ConvertToModelMessages(messages []UIMessage, opts *ConvertToModelMessagesOp
 					mp, err := uiFilePart(p)
 					if err != nil {
 						return nil, err
+					}
+					if label := almaImageReference(p); label != "" {
+						content = append(content, ModelPart{Type: "text", Text: label})
 					}
 					content = append(content, mp)
 				case p.IsDataUIPart():
@@ -250,7 +280,7 @@ func convertAssistantBlock(block []*UIMessagePart, opts *ConvertToModelMessagesO
 		}
 		if p.State == ToolStateApprovalResponded && approved && !*p.Approval.Approved {
 			tc = append(tc, ModelPart{Type: "tool-result", ToolCallID: p.ToolCallID, ToolName: toolName,
-				Output: &provider.ToolResultOutput{Type: "execution-denied", Reason: p.Approval.Reason},
+				Output:          &provider.ToolResultOutput{Type: "execution-denied", Reason: p.Approval.Reason},
 				ProviderOptions: p.CallProviderMetadata})
 		}
 		if provider.IsTrue(p.ProviderExecuted) {

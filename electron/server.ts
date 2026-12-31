@@ -757,6 +757,7 @@ import {
     messagesContainImages,
     stripImagesForNonVisionModel,
 } from './visionImagePolicy';
+import { withAlmaImageReferences } from './image-references';
 import { imageOffloadAt, offloadOldImages } from './imageOffload';
 import { mcpClientManager, buildMCPToolId, toDnsFormat, mcpProxyEnv } from './mcp-client';
 import { withAgentPluginServers } from './agentPlugins';
@@ -1860,7 +1861,7 @@ const normalizeMessagesForConversion = (messages: UIMessage[]): UIMessage[] => {
         })
         .map(message => {
             if (!message.parts || message.role !== 'assistant') {
-                return message;
+                return withAlmaImageReferences(message);
             }
 
             const normalizedParts = message.parts
@@ -41554,6 +41555,9 @@ ${memoryList}`;
                 threadId: input.threadId,
                 getToolModel: async () => (await getEffectiveToolModel()).model,
                 getFallbackModel: (threadId, preferred) => this.resolveAutomatedTurnModel(threadId, 'PromptOptimize', preferred),
+                getProviderType: getProviderTypeById,
+                getFallbackModels: async () =>
+                    (await this.listEnabledModelStrings()).filter(model => checkModelAgainstBoundary(input.threadId ?? '', model) === null),
                 loadModel: (providerId, modelId) =>
                     getAIModelByProviderId(providerId, modelId, {
                         minimalReasoning: true,

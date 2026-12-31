@@ -32,7 +32,7 @@ async function run() {
     const foreign = { ...thread, id: 'foreign-thread', title: 'Foreign project secret', workspaceId: 'other-project' };
     const global = { ...thread, id: 'global-thread', title: 'Global history secret', workspaceId: '' };
     const createdThreads=[];
-    let favorites=['magpie:gemini-helium','magpie:gemini-4-neon'],permission='ask',compactModelCatalog=false;
+    let favorites=['magpie:gemini-helium','magpie:gemini-4-neon'],permission='ask',compactModelCatalog=false,longMcp=false;
     let sentEcho, queueEcho;
     const message = (id, role, content, depth) => ({
         id,
@@ -40,10 +40,14 @@ async function run() {
         metadata: { depth },
         message: { id, role, parts: [{ type: 'text', text: content }] },
     });
+    const replyPath=path.join(root,'src','app','[locale]','(standalone)','questions.ts');
+    await fs.mkdir(path.dirname(replyPath),{recursive:true});
+    await fs.writeFile(replyPath,'export const first = 1;\nexport const second = 2;\n');
     const messages = [
         message('m1', 'user', 'Review this change in src/App.tsx.', 0),
-        message('m2', 'assistant', 'The implementation is in [src/App.tsx:2](src/App.tsx:2).\n\nUse the existing shared type.', 1),
+        message('m2', 'assistant', 'The implementation is in [src/App.tsx:2](src/App.tsx:2).\n\nUse the existing shared type.\n\nSee [selected lines](' + vscode.Uri.file(replyPath).toString() + '#L1C3-L2C5) for DAC-3903.', 1),
     ];
+    messages[1].message.parts.push({type:'tool-shell',toolName:'shell',toolCallId:'issue-read',state:'output-available',input:{command:'acli jira workitem view DAC-3948'},output:'Read from fixture'});
     await fs.mkdir(path.join(root,'other-worktree'));
     const workspaces = [{ id: 'fixture-project', name: 'Alma demo checkout', path: root, showInList: true },
       {id:'other-project',name:'Other worktree',path:path.join(root,'other-worktree'),parentWorkspaceId:'fixture-project'}];
@@ -78,6 +82,18 @@ async function run() {
                 res.end(JSON.stringify(thread));
             });
         } else if (u.pathname === '/api/threads/' + thread.id) res.end(JSON.stringify({ ...thread, messages }));
+        else if(u.pathname==='/api/skills')res.end(JSON.stringify({skills:[
+            ...[
+                ['animate','Build an animation from scratch, making the decisions in the order that determines whether it feels right — should it animate at all, what purpose does it serve?'],
+                ['animation-performance','Keep web animations inside the frame budget; avoid layout recalculation.'],
+                ['animation-vocabulary','Reverse-lookup glossary that turns a vague description into the right effect.'],
+                ['better-accessibility','Review and fix keyboard and focus behavior.'],
+                ...Array.from({length:8},(_,i)=>['design-skill-'+i,'A representative project skill for a long chooser list'])
+            ].map(([name,description])=>({id:'project-'+name,name,description,source:'project',enabled:true})),
+            {id:'excluded-voice',name:'voice',description:'A stale excluded bundled skill',source:'bundled',enabled:true}
+        ]}));
+        else if(u.pathname==='/api/prompts')res.end(JSON.stringify([{id:'saved-prompt',name:'review template',content:'Review this project carefully.'}]));
+        else if(u.pathname.includes('/providers/')&&u.pathname.endsWith('/acp-commands'))res.end(JSON.stringify({commands:u.pathname.includes('/codex/')?[{name:'animate',description:'Native ACP literal command',input:{hint:'task'}},{name:'compact',description:'Agent-owned compact'}]:[]}));
         else if (u.pathname === '/api/models')
             res.end(
                 JSON.stringify({
@@ -116,7 +132,7 @@ async function run() {
             let body='';req.on('data',c=>body+=c);req.on('end',()=>{favorites=JSON.parse(body).favoriteModels;res.end('{}')});
         }
         else if (u.pathname === '/api/settings') res.end(JSON.stringify({favoriteModels:favorites,chat:{defaultModel:'fixture:model'}}));
-        else if (u.pathname === '/api/mcp-servers') res.end(JSON.stringify([{id:'fixture-mcp',name:'Fixture MCP',enabled:true},{id:'off',name:'Disabled',enabled:false}]));
+        else if (u.pathname === '/api/mcp-servers') res.end(JSON.stringify([{id:'fixture-mcp',name:'Fixture MCP',enabled:true},{id:'off',name:'Disabled',enabled:false},...(longMcp?Array.from({length:24},(_,i)=>({id:'mcp-long-'+i,name:'Fixture MCP server '+String(i+1).padStart(2,'0')+' with a descriptive name',enabled:true})):[])]));
         else if (u.pathname === '/api/handoff/tool-approvals/grants' && req.method==='PUT') {
             let body='';req.on('data',c=>body+=c);req.on('end',()=>{const v=JSON.parse(body);assert.equal(v.threadId,thread.id);permission=v.mode;res.end('{}')});
         }
@@ -202,6 +218,8 @@ async function run() {
                         message: { ...d.userMessage, id: 'sent' },
                     };
                     const text = d.userMessage.parts.find(p => p.type === 'text').text;
+                    assert(text.startsWith('<animate> '),'selected blue chip serialized into actual prompt');
+                    assert.deepEqual(d.userMessageMetadata.slashSelectedSkills,[{id:'project-animate',name:'animate'}]);
                     assert.equal(text.match(/Use the existing shared type as proposed\./g)?.length, 1);
                     assert.equal(text.match(/Review the original zero\./g)?.length, 1);
                     assert(text.includes('Existing unsent text') && text.includes('src/App.tsx:1 (tool before excerpt)') && text.includes('const count = 0;'));
@@ -217,9 +235,49 @@ async function run() {
         server.listen(0, '127.0.0.1', resolve);
     });
     try {
+        await vscode.workspace.getConfiguration('alma').update('jiraBaseUrl','https://jira.example.invalid/team',vscode.ConfigurationTarget.Global);
         await vscode.workspace.getConfiguration('alma').update('port', server.address().port, vscode.ConfigurationTarget.Global);
         const ext = vscode.extensions.getExtension('alma-local.alma-lite');
         const { chat, reviews } = await ext.activate();
+        // The editor asks for ranges before Alma has a visible Webview or
+        // selected thread. The stock VS Code gutter must work in that state.
+        assert(!chat.active);
+        assert(ext.packageJSON.activationEvents.includes('onStartupFinished'));
+        const preDoc=await vscode.workspace.openTextDocument(vscode.Uri.file(path.join(root,'src/App.tsx')));
+        const preEditor=await vscode.window.showTextDocument(preDoc);
+        const beforeRange=requests.length;
+        const ranges=await reviews.controller.commentingRangeProvider.provideCommentingRanges(preDoc);
+        assert.equal(ranges.length,1);assert.equal(ranges[0].end.line,preDoc.lineCount-1);
+        assert.equal(requests.length,beforeRange,'showing native gutter never contacts Alma');
+        const foreignDoc=await vscode.workspace.openTextDocument({content:'Outside workspace'});
+        assert.deepEqual(await reviews.controller.commentingRangeProvider.provideCommentingRanges(foreignDoc),[]);
+        const nativeCmds=new Set(await vscode.commands.getCommands(false));
+        if(nativeCmds.has('workbench.action.closeSidebar'))await vscode.commands.executeCommand('workbench.action.closeSidebar');
+        if(nativeCmds.has('workbench.action.closeAuxiliaryBar'))await vscode.commands.executeCommand('workbench.action.closeAuxiliaryBar');
+        await pause(700);
+        // Native editor line-number/comment hover and built-in Add Comment
+        // entry point (same controller as clicking the actual '+' glyph).
+        await exec('xdotool',['mousemove','108','129']);
+        await pause(500);
+        if(process.env.ALMA_VSCODE_SHOTS)await exec('import',['-window','root',path.join(process.env.ALMA_VSCODE_SHOTS,'vscode-native-gutter-before-chat.png')]);
+        assert(nativeCmds.has('workbench.action.addComment'),'VS Code built-in comment entry exists');
+        await vscode.commands.executeCommand('workbench.action.addComment');
+        await pause(550);
+        if(process.env.ALMA_VSCODE_SHOTS)await exec('import',['-window','root',path.join(process.env.ALMA_VSCODE_SHOTS,'vscode-native-comment-before-chat.png')]);
+        assert(!chat.active,'opening the review input does not open a conversation');
+        await exec('xdotool',['type','--clearmodifiers','Native review entered before opening Alma']);
+        await pause(400);
+        if(process.env.ALMA_VSCODE_SHOTS)await exec('import',['-window','root',path.join(process.env.ALMA_VSCODE_SHOTS,'vscode-native-comment-typed-before-chat.png')]);
+        const submitNative=['workbench.action.submitComment','editor.action.submitComment'].find(c=>nativeCmds.has(c));
+        if(submitNative)await vscode.commands.executeCommand(submitNative);
+        else await exec('xdotool',['key','ctrl+Return']);
+        try{await until(()=>reviews.items.some(i=>i.comment==='Native review entered before opening Alma'),'actual native Comments submit before chat binds current workspace',30000);}
+        catch(e){console.error('Native pre-chat submit diagnostics',JSON.stringify({submitNative,active:chat.active,ready:chat.ready,items:reviews.items,requests:requests.slice(-12),commentCommands:[...nativeCmds].filter(x=>/submit.*comment|comment.*submit/i.test(x))}));if(process.env.ALMA_VSCODE_SHOTS)await exec('import',['-window','root',path.join(process.env.ALMA_VSCODE_SHOTS,'vscode-native-comment-submit-failure.png')]);throw e;}
+        const firstReview=reviews.items.find(i=>i.comment==='Native review entered before opening Alma');
+        assert.equal(firstReview.threadId,chat.active);assert.equal(firstReview.path,'src/App.tsx');
+        assert.equal(createdThreads.length,0,'existing workspace chat reused, not duplicate');
+        await reviews.remove({id:firstReview.id});
+        assert.deepEqual(reviews.items,[]);
         assert.deepEqual(
             ext.packageJSON.contributes.views.alma.map(v => v.id),
             ['alma.chat'],
@@ -333,6 +391,52 @@ async function run() {
         assertLayout('400 empty dark');
         await shot('vscode-empty-chat');
         await resizeSidebar(300);
+        await setDraft('/');
+        try {
+            await until(()=>chat.testState?.slashVisible.some(r=>r.label==='All skills')&&chat.testState.slashVisible.find(r=>r.selected)?.label==='/skills:animate','native grouped slash menu initial highlight and preview');
+        } catch (error) {
+            await chat.tell({kind:'testProbe'}); await pause(150);
+            console.error('Slash picker diagnostics',JSON.stringify({state:chat.testState,requests:requests.slice(-20),stages:chat.stages}));
+            await shot('vscode-slash-failure-300');
+            throw error;
+        }
+        assert(!chat.testState.slashVisible.some(r=>r.label==='/skills:voice'),'excluded bundled skill not offered');
+        await shot('vscode-slash-native-preview-300');
+        await chat.tell({kind:'testClick',target:'draftKey',value:'ArrowDown'});
+        await until(()=>chat.testState.slashVisible.find(r=>r.selected)?.label==='/skills:animation-performance','actual Down highlights next skill');
+        await chat.tell({kind:'testClick',target:'draftKey',value:'ArrowUp'});
+        await until(()=>chat.testState.slashVisible.find(r=>r.selected)?.label==='/skills:animate','actual Up reselects first skill');
+        for(let i=0;i<4;i++){await chat.tell({kind:'testClick',target:'draftKey',value:'ArrowDown'});await pause(70);}
+        await until(()=>chat.testState.slashVisible.find(r=>r.selected)?.label==='All skills','keyboard reaches expand row');
+        await chat.tell({kind:'testClick',target:'draftKey',value:'Enter'});
+        await until(()=>chat.testState.slashVisible.filter(r=>r.label.startsWith('/skills:')).length===12,'All skills expands full actual list without sending');
+        for(let i=0;i<8;i++){await chat.tell({kind:'testClick',target:'draftKey',value:'ArrowDown'});await pause(65);}
+        await until(()=>chat.testState.anchoredPopups.find(p=>p.id==='slashPopup')?.scroll.some(s=>s.top>0),'keyboard selected item scrolled into view');
+        await shot('vscode-slash-native-expanded-300');
+        await setDraft('/skills:animate');
+        await until(()=>chat.testState.slashVisible.find(r=>r.selected)?.label==='/skills:animate','exact skill search');
+        await chat.tell({kind:'testClick',target:'draftKey',value:'Enter'});
+        await until(()=>chat.testState.draftSkills.some(s=>s.id==='project-animate')&&chat.testState.draft===''&&!chat.testState.anchoredPopups.some(p=>p.id==='slashPopup'),'Enter picks real atomic chip not XML or send');
+        assert(chat.testState.skillChipTexts.some(s=>s.includes('animate')&&!s.includes('<')));
+        await shot('vscode-slash-native-selected-chip-300');
+        await chat.tell({kind:'testClick',target:'draftType',value:'next task'});
+        await until(()=>chat.testState.draft==='next task'&&chat.testState.draftCaret[0]===9,'native text and caret after selected chip');
+        await chat.tell({kind:'testClick',target:'copyDraft'});
+        await until(()=>chat.testState.testClipboard==='<animate> next task','copy selection serializes native skill token');
+        await chat.tell({kind:'testClick',target:'skillChip',value:'animate'});
+        await until(()=>chat.testState.draftSkills.length===0,'actual chip click removes skill');
+        await chat.tell({kind:'testClick',target:'draftKey',value:'z',ctrl:true});
+        await until(()=>chat.testState.draftSkills.length===1,'undo restores inline skill');
+        await chat.tell({kind:'testClick',target:'draftKey',value:'z',ctrl:true,shift:true});
+        await until(()=>chat.testState.draftSkills.length===0,'redo removes inline skill');
+        await setDraft('');await chat.tell({kind:'testClick',target:'pasteDraft',value:'<animate> pasted text'});
+        await until(()=>chat.testState.draftSkills.length===1&&chat.testState.draft==='pasted text','paste serialized known skill restores blue chip and normal text');
+        await chat.tell({kind:'testClick',target:'draftStart'});
+        await chat.tell({kind:'testClick',target:'draftKey',value:'Backspace'});
+        await until(()=>!chat.testState.draftSkills.length&&chat.testState.draft==='pasted text','backspace at native caret removes only chip');
+        await setDraft('');
+        assert(!requests.some(r=>r[0]==='WS'&&r[1].includes('generate_response')),'slash selection never auto-sends');
+        await resizeSidebar(300);
         await chat.tell({ kind: 'testProbe' });
         await pause(120);
         assertLayout('300 empty dark');
@@ -382,6 +486,26 @@ async function run() {
         assert.equal(vscode.window.activeTextEditor.document.uri.fsPath, path.join(root, 'src/App.tsx'));
         assert.equal(vscode.window.activeTextEditor.selection.start.line, 1);
         await shot('vscode-chat');
+        await chat.tell({kind:'testClick',target:'replyReference',value:'selected lines'});
+        await until(()=>vscode.window.activeTextEditor?.selection.start.character===2 && vscode.window.activeTextEditor?.selection.end.character===4,'real file URI and selection');
+        const selected = vscode.window.activeTextEditor;
+        assert.equal(selected.document.uri.fsPath,replyPath); assert.equal(selected.selection.start.line,0); assert.equal(selected.selection.end.line,1);
+        const destinations=[]; const originalOpen=chat.openExternal;
+        try {
+            chat.openExternal=uri=>{destinations.push(uri.toString());return Promise.resolve(true)};
+            await chat.tell({kind:'testClick',target:'replyReference',value:'DAC-3903'});
+            await until(()=>destinations.length>0,'Jira click from DOM');
+            assert.deepEqual(destinations,['https://jira.example.invalid/team/browse/DAC-3903']);
+            await chat.tell({kind:'testClick',target:'replyReferenceGroup'});
+            await until(()=>chat.testState?.text.includes('acli jira workitem view DAC-3948'),'expand tool group and see command');
+            await chat.tell({kind:'testClick',target:'replyReference',value:'DAC-3948'});
+            await until(()=>destinations.length===2,'click issue in tool summary without executing tool');
+            assert.equal(destinations[1],'https://jira.example.invalid/team/browse/DAC-3948');
+            await shot('vscode-file-range-jira');
+        } finally { chat.openExternal=originalOpen; }
+        await chat.tell({ kind:'testClick',target:'link' });
+        await until(()=>vscode.window.activeTextEditor?.selection.start.line===1,'restore original selection');
+
         await chat.tell({ kind: 'testClick', target: 'copySession' });
         await until(async () => (await vscode.env.clipboard.readText()) === thread.id, 'copy session ID through VS Code clipboard');
         console.log('Alma phase: actual native Comments review');
@@ -631,6 +755,15 @@ async function run() {
         await until(()=>chat.testState.modelRows.some(r=>r.id==='codex:codex'),'ACP model searchable');
         await chat.tell({kind:'testClick',target:'model',value:'codex:codex'});
         await until(()=>thread.model==='codex:codex'&&!chat.testState.modelOpen,'ACP model click persists and closes');
+        // The agent's same-name command has priority over host skills and
+        // remains a literal command, not a blue bundled skill token.
+        await chat.refresh();
+        const savedComposer=chat.testState.draft;
+        await setDraft('/animate');
+        await until(()=>chat.testState.slashVisible.find(r=>r.selected)?.label==='/animate','exact native ACP command takes precedence');
+        await chat.tell({kind:'testClick',target:'draftKey',value:'Enter'});
+        await until(()=>chat.testState.draft==='/animate '&&!chat.testState.draftSkills.length,'ACP literal fills draft without sending');
+        await setDraft(savedComposer);
         await chat.tell({kind:'testClick',target:'effortOpen'});
         await until(()=>chat.testState.reasoningOpen,'ACP reasoning popup');
         await chat.tell({kind:'testClick',target:'fast'});
@@ -718,6 +851,38 @@ async function run() {
         await chat.tell({ kind: 'testProbe' });
         await until(() => chat.testState.layout.theme.includes('vscode-dark'), 'actual dark theme');
         await resizeSidebar(300);
+        // A real Webview receives recorded-shape tool parts; no shell command or provider runs.
+        const activity=message('tool-activity-fixture','assistant','Inspect repository activity',3);
+        const command='git diff --stat -- src/App.tsx';
+        const longOutput='src/App.tsx | 4 ++--\n'.repeat(180)+'END OF REPORT';
+        activity.message.parts.push(
+            {type:'tool-Bash',toolCallId:'fixture-shell',state:'output-available',input:{command},output:longOutput,durationMs:1520},
+            {type:'tool-Read',state:'output-available',input:{file_path:'src/App.tsx'},output:'export const demo = true;'},
+            {type:'tool-Edit',state:'input-available',input:{file_path:'src/App.tsx'}},
+            {type:'dynamic-tool',toolName:'mcp__tracker__lookup',state:'output-error',input:{key:'DEMO-7'},errorText:'Fixture ticket not found'}
+        );
+        messages.push(activity);publish('message_added',activity);
+        const tapTool=async(value,index=0)=>{await chat.tell({kind:'testClick',target:'toolFixture',value,index});await pause(140);await chat.tell({kind:'testProbe'});};
+        await until(()=>chat.testState?.text.includes('Inspect repository activity'),'activity fixture arrived');
+        await tapTool('open');
+        await until(()=>chat.testState?.text.includes('mcp__tracker__lookup'),'group disclosure opens');
+        assert(chat.testState.text.includes('1 running') && chat.testState.text.includes('1 failed'));
+        await shot('vscode-tools-dark-list-300');
+        await tapTool('row');await until(()=>chat.testState?.text.includes('Copy raw call'),'command details open');
+        assert(!chat.testState.text.includes('END OF REPORT'),'long output starts with bounded preview');
+        await tapTool('Copy Command');await until(async()=>await vscode.env.clipboard.readText()===command,'copies exact original command');
+        await tapTool('Show full result');await until(()=>chat.testState?.text.includes('END OF REPORT'),'full result accessible');
+        await shot('vscode-tools-dark-command-300');
+        await tapTool('row');await tapTool('row',3);
+        await until(()=>chat.testState?.text.includes('Fixture ticket not found'),'failure details open');
+        await resizeSidebar(400);
+        await vscode.workspace.getConfiguration('workbench').update('colorTheme','Light Modern',vscode.ConfigurationTarget.Global);
+        await pause(600);await chat.tell({kind:'testProbe'});await until(()=>chat.testState.layout.theme.includes('vscode-light'),'tool screenshot light theme');
+        await shot('vscode-tools-light-failure-400');
+        await tapTool('close');await until(()=>!chat.testState?.text.includes('Fixture ticket not found'),'group closes');
+        await shot('vscode-tools-light-collapsed-400');
+        messages.splice(messages.indexOf(activity),1);publish('message_deleted',{threadId:thread.id,messageId:activity.id});
+        await vscode.workspace.getConfiguration('workbench').update('colorTheme','Dark Modern',vscode.ConfigurationTarget.Global);await resizeSidebar(300);
         // Long Markdown code/table cells must wrap inside the sole message viewport.
         const stress = message(
             'layout-code',
@@ -775,6 +940,11 @@ async function run() {
         await until(() => questions.length === 0 && !chat.testState?.approvals.includes('Which implementation?'), 'explicit question response');
         console.log('Alma phase: explicit send only after all reviewing');
         await until(() => chat.testState?.connected, 'socket connected');
+        await setDraft(chat.testState.draft+' /skills:animate');
+        await until(()=>chat.testState.slashVisible.find(r=>r.selected)?.label==='/skills:animate','select real skill for outgoing turn');
+        await chat.tell({kind:'testClick',target:'draftKey',value:'Enter'});
+        await until(()=>chat.testState.draftSkills.some(s=>s.id==='project-animate'),'blue skill chip ready to send');
+        await shot('vscode-slash-wire-skill');
         await chat.tell({ kind: 'testClick', target: 'send' });
         await until(() => requests.filter(r => r[0] === 'WS' && r[1].includes('generate_response')).length === 1, 'one deliberate send');
         assert(
@@ -818,6 +988,112 @@ async function run() {
         await chat.tell({kind:'testClick',target:'historyThread',value:thread.id});
         await until(()=>chat.testState?.active===thread.id&&chat.testState?.text.includes('Queued after current response'),'return to previous current-workspace chat using actual picker');
         await shot('vscode-current-project-restored');
+
+        // Reproduce Leon's clipping: the current chat, a long actual MCP
+        // list and a real resized VS Code window with a short sidebar.
+        longMcp=true;await chat.capabilities();await pause(200);
+        await resizeSidebar(300);
+        // Xvfb has no EWMH window manager, so getactivewindow can fail.
+        // Resolve the actual fixture top-level X11 window by title and
+        // measured dimensions (never the root or a webview child).
+        const ids=(await exec('xdotool',['search','--onlyvisible','--name','alma-test-repo'])).stdout.trim().split(/\s+/);
+        const windows=await Promise.all(ids.map(async id=>{
+            const raw=(await exec('xdotool',['getwindowgeometry','--shell',id])).stdout;
+            const dimension=k=>Number(raw.match(new RegExp('^'+k+'=(\\d+)$','m'))?.[1]);
+            const title=(await exec('xdotool',['getwindowname',id])).stdout.trim();
+            return {id,title,width:dimension('WIDTH'),height:dimension('HEIGHT')};
+        }));
+        const fixtureWindow=windows.filter(w=>w.width>=900&&w.height>=600).sort((a,b)=>b.width*b.height-a.width*a.height)[0];
+        assert(fixtureWindow,'actual X11 fixture window '+JSON.stringify(windows));
+        const windowId=fixtureWindow.id,originalW=fixtureWindow.width,originalH=fixtureWindow.height;
+        console.log('Actual fixture window',JSON.stringify(fixtureWindow));
+        async function resizedWindow(w,h){
+            await exec('xdotool',['windowsize',windowId,String(w),String(h)]);
+            await pause(500);await chat.tell({kind:'testProbe'});
+        }
+        const shortShot=async name=>{if(dir){await pause(550);await exec('import',['-window',windowId,path.join(dir,name+'.png')]);}};
+        const pop=id=>chat.testState?.anchoredPopups?.find(p=>p.id===id);
+        const popupFits=(id,label)=>{
+            const p=pop(id),v=chat.testState.viewport;
+            assert(p?.placed&&p.visibility==='visible',label+' popup is actually mounted');
+            assert(p.rect.x>=0&&p.rect.y>=0&&p.rect.right<=v.width+1&&p.rect.bottom<=v.height+1,label+' visible Webview bounds '+JSON.stringify(p.rect)+' '+JSON.stringify(v));
+            assert(p.rows.some(row=>row.within&&row.hit),label+' visible row accepts real hit testing');
+        };
+        async function popupOpen(id,target){
+            await chat.tell({kind:'testClick',target});
+            await until(()=>pop(id)?.placed&&pop(id).visibility==='visible','actual anchored '+id);
+            popupFits(id,id);
+        }
+        try{
+            await resizedWindow(1060,410);
+            await until(()=>chat.testState.viewport.height<380,'actual short VS Code Webview');
+            for(const theme of ['Dark Modern','Light Modern']){
+                await vscode.workspace.getConfiguration('workbench').update('colorTheme',theme,vscode.ConfigurationTarget.Global);
+                await pause(500);await chat.tell({kind:'testProbe'});
+                await until(()=>chat.testState.layout.theme.includes(theme.startsWith('Dark')?'vscode-dark':'vscode-light'),'actual short panel theme');
+                const add=chat.testState.composerAdd;
+                assert(add.rect.width>=26&&add.hit&&!add.disabled,'composer plus remains visible and clickable');
+                await popupOpen('composerMore','toolsMenu');
+                assert(pop('composerMore').scroll.some(x=>x.total>x.height),'long MCP list scrolls in bounded popup');
+                await shortShot('vscode-short-tools-'+theme.split(' ')[0].toLowerCase());
+                const last='Fixture MCP server 24 with a descriptive name';
+                await chat.tell({kind:'testClick',target:'popupReveal',popup:'composerMore',value:last});
+                await until(()=>pop('composerMore').rows.some(r=>r.label===last&&r.within&&r.hit),'last MCP checkbox can scroll fully into view');
+                const before=pop('composerMore').rows.find(r=>r.label===last).checked;
+                await chat.tell({kind:'testClick',target:'popupClick',popup:'composerMore',value:last});
+                await until(()=>pop('composerMore').rows.some(r=>r.label===last&&r.checked!==before),'actual clicked last MCP checkbox toggled');
+                await chat.tell({kind:'testClick',target:'popupScroll',value:'composerMore'});
+                await until(()=>pop('composerMore').rows.some(r=>r.label==='Bypass: no tool approval'&&r.within&&r.hit),'bottom permission row reachable');
+                await shortShot('vscode-short-tools-bottom-'+theme.split(' ')[0].toLowerCase());
+                await chat.tell({kind:'testClick',target:'popupClick',popup:'composerMore',value:'Auto: dangerous commands ask'});
+                await until(()=>!pop('composerMore')&&permission==='auto','permission selection at bottom actually worked');
+                await popupOpen('modelPopup','modelOpen');
+                await chat.tell({kind:'testClick',target:'modelKey',value:'Escape'});
+                await until(()=>!pop('modelPopup'),'model escape closes short popup');
+                await popupOpen('effortPopup','effortOpen');
+                await chat.tell({kind:'testClick',target:'popupEscape',value:'effortPopup'});
+                await until(()=>!pop('effortPopup'),'effort escape closes short popup');
+                await setDraft('@App');
+                await until(()=>pop('mentionPopup')?.placed,'real workspace file completion');
+                popupFits('mentionPopup','file mention short viewport');
+                await chat.tell({kind:'testClick',target:'draftEscape'});
+                await until(()=>!pop('mentionPopup'),'file completion dismissed');
+                await setDraft('/');
+                await until(()=>pop('slashPopup')?.placed&&chat.testState.slashVisible.some(r=>r.label==='All skills'),'real short slash grouped completion');
+                popupFits('slashPopup','slash short viewport');
+                await shortShot('vscode-short-slash-'+theme.split(' ')[0].toLowerCase());
+                await chat.tell({kind:'testClick',target:'draftEscape'});
+                await until(()=>!pop('slashPopup'),'slash completion dismissed');
+                await setDraft('');
+            }
+            // The overflowed attachment chooser is also portaled/bounded,
+            // even when a draft has enough thumbnails and a tall input.
+            for(let i=0;i<4;i++){
+                await chat.tell({kind:'testClick',target:'dropImage',value:png.toString('base64')});
+                await until(()=>chat.testState.attachments.length===i+1&&chat.testState.attachments.every(f=>f.uploaded),'actual short panel image upload '+i);
+            }
+            await setDraft('Long draft in a short pane\n'.repeat(12));
+            await popupOpen('attachmentPopup','attachmentMore');
+            // The real upload response can canonicalize the original file
+            // name; assert against the returned attachment, not the drop name.
+            const attachmentLabel='Preview '+chat.testState.attachments[0].name;
+            assert(pop('attachmentPopup').rows.some(r=>r.label===attachmentLabel&&r.within&&r.hit),'attachment entry in short viewport accepts hit testing '+JSON.stringify(pop('attachmentPopup')));
+            await shortShot('vscode-short-attachment-overflow');
+            await chat.tell({kind:'testClick',target:'popupClick',popup:'attachmentPopup',value:attachmentLabel});
+            await until(async()=>{await chat.tell({kind:'testProbe'});return chat.testState.layout.previewOpen&&chat.testState.layout.previewLoaded;},'actual short viewport attachment opens its real image');
+            await chat.tell({kind:'testClick',target:'previewEscape'});
+            await until(()=>!chat.testState.layout.previewOpen&&!!pop('attachmentPopup'),'short viewport Escape returns to attachment popup');
+            await chat.tell({kind:'testClick',target:'popupEscape',value:'attachmentPopup'});
+            await until(()=>!pop('attachmentPopup'),'short attachment popup dismissed');
+            thread.isGenerating=true;publish('thread_generating',{id:thread.id,isGenerating:true});
+            await until(()=>chat.testState.viewport.stopRight&&chat.testState.composerAdd.hit,'streaming stop and plus remain reachable');
+            await popupOpen('composerMore','toolsMenu');await shortShot('vscode-short-streaming-menu');
+            await chat.tell({kind:'testClick',target:'popupEscape',value:'composerMore'});
+            await until(()=>!pop('composerMore'),'streaming menu dismissed');
+            thread.isGenerating=false;publish('thread_generating',{id:thread.id,isGenerating:false});
+        }finally{
+            await resizedWindow(originalW,originalH);
+        }
         assert(!requests.some(r=>typeof r[1]==='string'&&(r[1].includes('/foreign-thread')||r[1].includes('/global-thread'))));
     } finally {
         for (const ws of wss.clients) ws.terminate();
@@ -826,5 +1102,5 @@ async function run() {
     }
 }
 module.exports = {
-    run: () => Promise.race([run(), new Promise((_, reject) => setTimeout(() => reject(Error('Whole VS Code integration timed out')), 170000))]),
+    run: () => Promise.race([run(), new Promise((_, reject) => setTimeout(() => reject(Error('Whole VS Code integration timed out')), 220000))]),
 };

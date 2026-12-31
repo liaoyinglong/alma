@@ -1,3 +1,4 @@
+import { mergeSkills, serializeSkills } from './slash-draft';
 /* A lightweight DOM projection of Alma's existing REST/WS protocol.
    No model API, history database, arbitrary navigation or remote command bridge. */
 export function startChat(mountView) {
@@ -14,7 +15,7 @@ export function startChat(mountView) {
         thread = null,
         models = [],
         modelSettings = {favorites: [], defaultModel: '', mcp: [], permission: ''},
-        mentionRequest = '', slashRequest = '', skillCatalog = [], mentionTimer = 0, slashTimer = 0,
+        mentionRequest = '', slashRequest = '', skillCatalog = [], agentNames = [], mentionTimer = 0, slashTimer = 0,
         connected = false,
         ws = null,
         loadVersion = 0,
@@ -37,7 +38,7 @@ export function startChat(mountView) {
     const post = (path, body, method = 'POST') => read(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const threadPath = () => '/api/threads/' + encodeURIComponent(active);
     const draftOf = (id = active) => {
-        if (!drafts.has(id)) drafts.set(id, { text: '', files: [], reviews: { count: 0, selected: [], text: '' }, queue: [], toolMode: 'auto', mcp: null, fast: null });
+        if (!drafts.has(id)) drafts.set(id, { text: '', skills: [], files: [], reviews: { count: 0, selected: [], text: '' }, queue: [], toolMode: 'auto', mcp: null, fast: null });
         return drafts.get(id);
     };
     const status = () => {
@@ -50,7 +51,7 @@ export function startChat(mountView) {
             awaiting: pending,
             activity: thread?.isGenerating ? 'Generating…' : pending ? 'Waiting for server…' : '',
             threadReady: !!thread,
-            queue: d.queue.map(q => ({id:q.id,text:q.text,fileCount:q.files.length})),
+            queue: d.queue.map(q => ({id:q.id,text:[...q.skills.map(s=>'◆ '+s.name),q.text].filter(Boolean).join(' '),fileCount:q.files.length})),
             sendDisabled:
                 !active ||
                 !connected ||
@@ -58,7 +59,7 @@ export function startChat(mountView) {
                 pending ||
                 d.reviewSyncPending ||
                 d.files.some(f => f.uploading) ||
-                !(d.text.trim() || d.files.length || d.reviews.selected.length),
+                !(d.text.trim() || d.skills.length || d.files.length || d.reviews.selected.length),
         });
     };
     function catalogDraw() {
@@ -129,7 +130,7 @@ export function startChat(mountView) {
             longContent: [...document.querySelectorAll('#messages pre,#messages table')].map(box),
         };
     }
-    let stateTimer = 0;
+    let stateTimer = 0, testClipboard = '';
     function snapshotState() {
         if (test) {
             clearTimeout(stateTimer);
@@ -140,11 +141,12 @@ export function startChat(mountView) {
                         state: {
                             active,
                             draft: $('draft').value,
+                            draftSkills:draftOf().skills, skillChipTexts:[...document.querySelectorAll('.skill-chip')].map(e=>e.innerText), draftCaret:[$('draft').selectionStart,$('draft').selectionEnd], testClipboard, slashSelection:document.querySelector('#slashPopup [aria-selected=true]')?.textContent, slashVisible:[...document.querySelectorAll('#slashPopup [data-slash-row]')].map(e=>({label:e.dataset.slashLabel,selected:e.getAttribute('aria-selected')==='true'})),
                             selectedReviews: draftOf().reviews.selected,
                             reviewCount: draftOf().reviews.count,
                             reviewLabel: $('reviewChip')?.innerText || '',
                             viewport: {
-                                width: window.innerWidth,
+                                width: window.innerWidth, height: window.innerHeight,
                                 header: document.querySelector('header')?.getBoundingClientRect().height,
                                 composer: document.querySelector('footer')?.getBoundingClientRect().height,
                                 body: $('scroll')?.getBoundingClientRect().height,
@@ -166,6 +168,15 @@ export function startChat(mountView) {
                             modelStarCount:[...document.querySelectorAll('.model-star')].filter(x=>x.getAttribute('aria-pressed')==='true').length,
                             modelDonePresent: !!$('modelDone'),
                             modelPickerBounds: $('modelPopup')?.getBoundingClientRect().toJSON(),
+                            anchoredPopups: [...document.querySelectorAll('[data-anchored-popup]')].map(el=>{
+                                const r=el.getBoundingClientRect(),style=getComputedStyle(el);
+                                const scroll=Array.from([el,...el.querySelectorAll('.model-results,.reasoning-levels,.attachment-list')]).filter(c=>c.scrollHeight>c.clientHeight+2);
+                                return {id:el.id,side:el.dataset.popupSide,placed:el.dataset.popupPlaced==='true',rect:r.toJSON(),visibility:style.visibility,
+                                    scroll:scroll.map(e=>({top:e.scrollTop,height:e.clientHeight,total:e.scrollHeight})),
+                                    first:el.querySelector('button')?.textContent,
+                                    rows:[...el.querySelectorAll('button,input[type=checkbox]')].map(e=>{const b=e.getBoundingClientRect(),x=b.left+b.width/2,y=b.top+b.height/2;return {label:e.getAttribute('aria-label')||e.textContent||e.closest('label')?.textContent,checked:e instanceof HTMLInputElement?e.checked:undefined,within:b.top>=r.top-1&&b.bottom<=r.bottom+1,hit:!!(document.elementFromPoint(x,y)&&e.contains(document.elementFromPoint(x,y)))};})};
+                            }),
+                            composerAdd: (()=>{const el=$('composerAdd'),r=el.getBoundingClientRect();return {rect:r.toJSON(),disabled:el.disabled,hit:el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))}})(),
                             reasoningOpen: !!$('effortPopup'),
                             modelFast: !!(draftOf().fast ?? thread?.fastMode),
                             modelHighlighted: $('modelSearch')?.getAttribute('aria-activedescendant'),
@@ -230,7 +241,7 @@ export function startChat(mountView) {
     }
     function drawDraft() {
         const d = draftOf();
-        view.update({ draft: d.text, attachments: d.files.map(f => ({ ...f })), reviewCount: d.reviews.count, selectedReviews: d.reviews.selected });
+        view.update({ draft: d.text, draftSkills:d.skills, attachments: d.files.map(f => ({ ...f })), reviewCount: d.reviews.count, selectedReviews: d.reviews.selected });
         status();
         snapshotState();
     }
@@ -240,6 +251,7 @@ export function startChat(mountView) {
         status();
         snapshotState();
     }
+    function editSkills(value,skills){const d=draftOf();d.text=value;d.skills=mergeSkills([],skills);drawDraft();}
     async function upload(blob, name, target = active) {
         if (!target) throw Error('Choose an Alma conversation');
         if (!blob.size || blob.size > 16 * 1024 * 1024) throw Error('Attachment must be under 16 MB');
@@ -427,7 +439,7 @@ export function startChat(mountView) {
     async function openThread(id) {
         if (id === active && thread) return;
         active = id;
-        skillCatalog=[];view.update({slashes:[],mentions:[]});
+        skillCatalog=[];agentNames=[];view.update({slashes:[],mentions:[],skillOptions:[],slashPending:false});
         thread = null;
         olderCount = 80;
         view.update({ recover: pendingTurns.has(id), changes: [], contextUsage:null });
@@ -445,12 +457,12 @@ export function startChat(mountView) {
     }
     function captureDraft() {
         const d = draftOf();
-        return { id: crypto.randomUUID(), text: d.text, files: d.files.slice(),
+        return { id: crypto.randomUUID(), text: d.text, skills:d.skills.slice(), files: d.files.slice(),
             references: d.reviews.selected.map(r => ({ id: r.id, revision: r.revision })),
             reviewText: d.reviews.text || '', reviews: d.reviews.selected.slice() };
     }
     function clearDraft(d) {
-        d.text = ''; d.files = [];
+        d.text = ''; d.skills=[]; d.files = [];
         if (d.reviews.selected.length) {
             d.reviewSyncPending = true;
             d.reviews.selected = []; d.reviews.text = '';
@@ -462,8 +474,9 @@ export function startChat(mountView) {
         if (!active || !thread || !connected || ws?.readyState !== 1) throw Error('Connect to Alma first');
         if (pendingTurns.has(active)) throw Error('Previous send has not been confirmed; inspect the conversation first');
         const d = draftOf(), item = queuedItem || captureDraft();
-        const outgoing = item.reviewText ? draftAppend(item.text, item.reviewText) : item.text;
-        if(!retry&&!queuedItem&&outgoing.trim()==='/compact'&&!item.files.length) {
+        const plain=serializeSkills(item.text,item.skills);
+        const outgoing = item.reviewText ? draftAppend(plain, item.reviewText) : plain;
+        if(!retry&&!queuedItem&&outgoing.trim()==='/compact'&&!agentNames.includes('compact')&&!item.files.length) {
             const target=active;
             if(thread.isGenerating)throw Error('Wait for the active response before compacting');
             notice('Compacting conversation…');
@@ -472,7 +485,7 @@ export function startChat(mountView) {
             if(target===active){d.text='';drawDraft();notice('Conversation compacted');await loadSnapshot(target);}
             return;
         }
-        const selectedSkills=[...new Set(Array.from(outgoing.matchAll(/<([^>\n]+)>/g),x=>x[1].trim()))].map(name=>skillCatalog.find(s=>s.name===name)).filter(Boolean).map(s=>({id:s.id,name:s.name}));
+        const selectedSkills=mergeSkills([...new Set(Array.from(outgoing.matchAll(/<([^>\n]+)>/g),x=>x[1].trim()))].map(name=>skillCatalog.find(s=>s.name===name)).filter(Boolean),item.skills||[]).map(s=>({id:s.id,name:s.name}));
         const parts = item.files.filter(f => f.url).map(f => ({ type: 'file', url: f.url, mediaType: f.mediaType, filename: f.name }));
         if (!retry) {
             if (item.files.some(f => f.uploading)) throw Error('Wait for attachments');
@@ -500,7 +513,7 @@ export function startChat(mountView) {
         if (!retry) {
             pendingTurns.set(active, { ...item, id });
             if (queuedItem) d.queue = d.queue.filter(q => q.id !== queuedItem.id);
-            else { d.text = ''; d.files = []; }
+            else { d.text = ''; d.skills=[]; d.files = []; }
             drawDraft();
             setTimeout(() => {
                 if (pendingTurns.get(data.threadId)?.id === id && active === data.threadId) {
@@ -523,6 +536,7 @@ export function startChat(mountView) {
         d.queue = d.queue.filter(q => q.id !== id);
         if (action === 'restore') {
             d.text = draftAppend(d.text, item.text);
+            d.skills=mergeSkills(d.skills,item.skills);
             d.files.push(...item.files);
             if (item.reviewText) {
                 // Restored references carry exact original id/revision even
@@ -540,6 +554,7 @@ export function startChat(mountView) {
         if (!p) return;
         const d = draftOf();
         d.text = draftAppend(d.text, p.text);
+        d.skills=mergeSkills(d.skills,p.skills);
         d.files.push(...p.files);
         if (p.reviewText && !d.reviews.text) { d.reviews.text = p.reviewText; d.reviews.selected = p.reviews || []; }
         pendingTurns.delete(active);
@@ -603,15 +618,15 @@ export function startChat(mountView) {
             catalog = m;
             if (active && !(m.threads || []).some(t => t.id === active)) {
                 active = ''; thread = null; loadVersion++; loading = false; queued = [];
-                modelSettings.permission = ''; skillCatalog=[];view.update({slashes:[],mentions:[],contextUsage:null});store.reset([]); view.timeline([]); drawDraft(); modelDraw(); drawHandoffs();
+                modelSettings.permission = ''; skillCatalog=[];agentNames=[];view.update({slashes:[],mentions:[],skillOptions:[],slashPending:false,contextUsage:null});store.reset([]); view.timeline([]); drawDraft(); modelDraw(); drawHandoffs();
             }
             catalogDraw();
         } else if (m.kind === 'capabilities' && (!m.threadId || m.threadId === active)) {
             modelSettings = m; modelDraw(); snapshotState();
         } else if (m.kind === 'mentionResults' && m.requestId === mentionRequest) {
-            view.update({mentions:m.files || []});
+            view.update({mentions:m.files || []}); snapshotState();
         } else if (m.kind === 'slashResults' && m.requestId === slashRequest) {
-            skillCatalog = m.skills || []; view.update({slashes:m.items||[]});
+            skillCatalog = m.skills || []; agentNames=m.agentNames||[]; view.update({slashes:m.items||[],skillOptions:skillCatalog,slashPending:false}); snapshotState();
         } else if (m.kind === 'active') {
             catalog.active = m.id;
             catalog.project = m.project;
@@ -627,7 +642,11 @@ export function startChat(mountView) {
             snapshotState();
         } else if (test && m.kind === 'testClick') {
             const target = m.target;
-            if (target === 'link') [...$('messages').querySelectorAll('.filelink')].find(b => b.textContent.endsWith(':2'))?.click();
+            if (target === 'replyReferenceGroup') {
+                const group=[...$('messages').querySelectorAll('.tools-group')].find(g=>g.querySelector('.activity-title')?.textContent==='shell');
+                if(group && !group.open) group.querySelector('summary').click();
+            } else if (target === 'replyReference') [...$('messages').querySelectorAll('.filelink')].find(b=>b.textContent===m.value && b.checkVisibility())?.click();
+            else if (target === 'link') [...$('messages').querySelectorAll('.filelink')].find(b => b.textContent.endsWith(':2'))?.click();
             else if (target === 'changes') {
                 if (!$('changeButton')) $('moreButton').click();
                 setTimeout(() => $('changeButton')?.click(), 50);
@@ -639,7 +658,27 @@ export function startChat(mountView) {
             else if (target === 'nativeComments') { $('moreButton').click();setTimeout(()=>$('nativeComments')?.click(),70); }
             else if (target === 'modelSearch') {const el=$('modelPopup')?.querySelector('input');if(el){el.value=m.value;el.dispatchEvent(new InputEvent('input',{bubbles:true}));}}
             else if (target === 'favorite') [...document.querySelectorAll('.model-star')].find(x=>x.getAttribute('aria-label')==='Favorite '+m.value)?.click();
+            else if (target === 'toolFixture') {
+                const group=[...document.querySelectorAll('.tools-group')].findLast(g=>g.querySelector('summary') && [...g.querySelectorAll('.activity-title')].some(x=>x.textContent==='mcp__tracker__lookup'));
+                if (group) {
+                    const row=group.querySelectorAll('.activity-row')[Number(m.index)||0];
+                    if((m.value==='open' && group.open)||(m.value==='close' && !group.open)) return;
+                    const el=['open','close'].includes(m.value)?group.querySelector(':scope > summary'):m.value==='row'?row?.querySelector('summary'): [...(row?.querySelectorAll('button')||[])].find(b=>b.getAttribute('aria-label')===m.value||b.textContent===m.value);
+                    if(el){el.click();(['open','close'].includes(m.value)?group:row)?.scrollIntoView({block:'center'});}
+                }
+            }
             else if (target === 'toolsMenu') $('composerAdd')?.click();
+            else if (target === 'popupScroll') {const el=$(m.value);if(el){const owner=[el,...el.querySelectorAll('.model-results,.reasoning-levels,.attachment-list')].find(c=>c.scrollHeight>c.clientHeight+2);owner?.scrollTo(0,owner.scrollHeight);}}
+            else if (target === 'popupClick') {const el=$(m.popup);const target=[...(el?.querySelectorAll('button,input[type=checkbox]')||[])].find(e=>(e.getAttribute('aria-label')||e.textContent||e.closest('label')?.textContent)===m.value);if(target){const r=target.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);if(hit&&target.contains(hit))target.click();}}
+            else if (target === 'popupReveal') {const el=$(m.popup);[...(el?.querySelectorAll('button,input[type=checkbox]')||[])].find(e=>(e.getAttribute('aria-label')||e.textContent||e.closest('label')?.textContent)===m.value)?.scrollIntoView({block:'nearest'});}
+            else if (target === 'draftEscape') $('draft').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+            else if (target === 'draftKey') $('draft').dispatchEvent(new KeyboardEvent('keydown',{key:m.value,ctrlKey:!!m.ctrl,shiftKey:!!m.shift,bubbles:true,cancelable:true}));
+            else if(target==='draftType'){const el=$('draft');el.setRangeText(m.value,el.selectionStart,el.selectionEnd,'end');el.dispatchEvent(new InputEvent('input',{inputType:'insertText',data:m.value,bubbles:true}));}
+            else if(target==='copyDraft'){const el=$('draft'),dt=new DataTransfer();el.select();el.dispatchEvent(new ClipboardEvent('copy',{clipboardData:dt,bubbles:true,cancelable:true}));testClipboard=dt.getData('text/plain');}
+            else if(target==='pasteDraft'){const el=$('draft'),dt=new DataTransfer();dt.setData('text/plain',m.value);el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}));}
+            else if(target==='skillChip') [...document.querySelectorAll('.skill-chip')].find(e=>e.getAttribute('aria-label')==='Remove skill '+m.value)?.click();
+            else if(target==='draftStart') $('draft').setSelectionRange(0,0);
+            else if (target === 'popupEscape') {const el=$(m.value);el?.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));}
             else if (target === 'permission') [...document.querySelectorAll('.composer-more button')].find(x=>x.textContent===m.value)?.click();
             else if (target === 'modelOpen') $('modelButton').click();
             else if (target === 'modelDone') $('modelSearch')?.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
@@ -654,6 +693,8 @@ export function startChat(mountView) {
             else if (target === 'setDraft') {
                 const input = $('draft');
                 input.value = String(m.value || '');
+                input.focus();
+                input.setSelectionRange(input.value.length,input.value.length);
                 input.dispatchEvent(new InputEvent('input', { bubbles: true }));
             } else if (target === 'attachmentMore') $('attachmentMore')?.click();
             else if (target === 'previewHidden') document.querySelectorAll('.attachment-list-open')[2]?.click();
@@ -730,6 +771,7 @@ export function startChat(mountView) {
         rename: id=>emit({kind:'rename',id}),
         deleteThread: id=>emit({kind:'delete',id}),
         edit: updateDraft,
+        editSkills,
         send: act(steer => send(false, null, !!steer)),
         queueAction: act(queueAction),
         favorite: id => emit({kind:'favorite',id}),
@@ -739,7 +781,7 @@ export function startChat(mountView) {
         toggleMcp: id => {const d=draftOf(),v=d.mcp || (modelSettings.mcp||[]).map(s=>s.id); d.mcp=v.includes(id)?v.filter(x=>x!==id):[...v,id]; modelDraw();},
         fast: act(async()=>{if(!active)return; const v=!(draftOf().fast ?? thread?.fastMode); await post(threadPath(),{fastMode:v},'PUT');draftOf().fast=v;await loadSnapshot();}),
         mention: query => {clearTimeout(mentionTimer);mentionRequest=crypto.randomUUID();view.update({mentions:[]});mentionTimer=setTimeout(()=>emit({kind:'mention',requestId:mentionRequest,query}),120);},
-        slash: query => {clearTimeout(slashTimer);slashRequest=crypto.randomUUID();view.update({slashes:[]});slashTimer=setTimeout(()=>emit({kind:'slash',requestId:slashRequest,query}),120);},
+        slash: query => {clearTimeout(slashTimer);slashRequest=crypto.randomUUID();view.update({slashes:[],slashPending:true});slashTimer=setTimeout(()=>emit({kind:'slash',requestId:slashRequest,query}),120);},
         retry: act(id => send(true, id)),
         recover: recoverDraft,
         stop: act(() => {

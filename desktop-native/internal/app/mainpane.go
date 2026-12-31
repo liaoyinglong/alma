@@ -80,11 +80,7 @@ func (a *App) main(c *ui.Context, p *theme.Palette) {
 		a.cmp.paneDrop = pane.FileDragOver()
 		if files := pane.DroppedFiles(); len(files) > 0 && a.pickModel() != "" {
 			k := a.current
-			go func() {
-				for _, f := range files {
-					a.cmpAddPath(k, f)
-				}
-			}()
+			a.cmpAddPaths(k, files)
 		}
 		a.cvSplitHost(c, p, func(ts *threadState) { // chatview_split.go
 			if a.tdShowing(ts.id) { // td_today.go: Today in the messages' and the composer's place

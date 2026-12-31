@@ -336,31 +336,16 @@ summary {
     cursor: pointer;
     white-space: normal;
 }
-.thinking,
-.tool-row {
+.thinking {
     border: 0;
     padding: 4px 6px;
     font-size: 12px;
     margin: 4px 0;
     color: var(--alma-muted);
 }
-.thinking:hover,
-.tool-row:hover {
+.thinking:hover {
     background: color-mix(in srgb, var(--vscode-foreground) 3%, transparent);
     border-radius: 5px;
-}
-.tool-row summary {
-    display: flex;
-    align-items: baseline;
-    gap: 6px;
-    overflow-wrap: anywhere;
-}
-.tool-row summary small {
-    margin-left: auto;
-    flex: none;
-}
-.tool-icon {
-    opacity: 0.7;
 }
 .attachment {
     display: inline-flex;
@@ -769,7 +754,7 @@ footer {
 .image-preview-backdrop {
     position: fixed;
     inset: 0;
-    z-index: 25;
+    z-index: 40;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -870,10 +855,6 @@ footer {
 .message.assistant .label { display:none; }
 .user .content { padding:8px 11px; border-radius:12px; background:color-mix(in srgb,var(--vscode-foreground) 7%,var(--alma-bg)); }
 .assistant .content { padding:0; font-size:14px; line-height:1.65; }
-.tools-group { border:0; padding:2px 0; margin:5px 0; font-size:12px; }
-.tools-group > summary { color:var(--alma-muted); padding:3px 4px; }
-.tool-count { margin-left:5px; font-size:10px; }
-.tools-group .tool-row { margin:2px 0 2px 10px; border-left:1px solid var(--alma-line); border-radius:0; }
 .chat-empty { padding: min(17vh,140px) 14px 12px; }
 .chat-empty strong { font-size:19px; color:var(--vscode-foreground); font-weight:600; }
 .chat-empty p { font-size:13px; max-width:360px; margin:8px auto 14px; }
@@ -962,3 +943,103 @@ footer { align-items:center; gap:6px; padding:8px 12px 13px; }
 .history-open { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .history-action { flex:none; width:23px; padding:2px; color:var(--alma-muted); }
 .context-usage { color:var(--alma-muted); flex:none; font-size:10px; font-variant-numeric:tabular-nums; }
+
+
+/* Composer popovers live at the Webview viewport, outside every flex/scroll
+   ancestor. Actual positions/max-height are set by AnchoredPopup. */
+.popup[data-anchored-popup] {
+    position: fixed;
+    left: 0; top: 0; right: auto; bottom: auto;
+    min-width: 0; max-width: none;
+    z-index: 30;
+    overscroll-behavior: contain;
+    visibility: hidden;
+}
+.popup[data-popup-placed=true] { visibility: visible; }
+.composer-more { display:flex; flex-direction:column; gap:3px; padding:6px; overflow-y:auto; overflow-x:hidden; }
+.composer-more > * { flex:none; }
+.composer-more .popup-title { padding:6px 6px 2px; }
+.composer-more .popup-item { min-height:29px; }
+.mcp-row { display:flex; align-items:flex-start; gap:7px; border-radius:5px; min-width:0; padding:5px 6px; cursor:pointer; line-height:1.4; overflow-wrap:anywhere; }
+.mcp-row:hover { background:var(--alma-hover); }
+.mcp-row input { flex:none; margin:2px 0 0; accent-color:var(--vscode-button-background); }
+.attachment-popup[data-anchored-popup] { display:flex; flex-direction:column; overflow:hidden; }
+.attachment-panel-title { flex:none; }
+.attachment-list { min-height:0; flex:1 1 auto; }
+.reasoning-levels { min-height:0; flex:1 1 auto; }
+.reasoning-title,.reasoning-fast { flex:none; }
+.icon-btn.add-action { flex:0 0 26px; min-width:26px; height:26px; }
+.composer-toolbar { flex:0 0 31px; }
+@media (max-height: 420px) {
+    footer { max-height:calc(100dvh - 39px); min-height:0; gap:4px; padding:4px 7px 6px; }
+    .composer { min-height:0; flex:1 1 auto; padding:5px 7px; gap:4px; }
+    .composer textarea { min-height:28px; max-height:min(27vh,140px); flex:1 1 auto; }
+    .draft-chips { flex:0 1 auto; min-height:0; max-height:64px; overflow-y:auto; }
+    .queue-tray { min-height:0; max-height:min(20vh,75px); flex:0 1 auto; }
+}
+
+/* Native slash picker: single mono command line, quiet source badge,
+   regular-font descriptions, selected row expands to three lines. */
+.slash-menu {display:flex;flex-direction:column;gap:1px;padding:4px;overflow:auto;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--vscode-foreground) 20%,transparent) transparent;}
+.slash-section {flex:none;font-size:11px;font-weight:500;color:var(--alma-muted);padding:4px 7px 2px;}
+.slash-section:not(:first-child){border-top:1px solid var(--alma-line);margin:3px 4px 0;padding-left:3px;}
+.slash-row {display:flex;flex:none;align-items:flex-start;text-align:left;gap:6px;min-width:0;width:100%;padding:5px 7px;border-radius:6px;line-height:1.4;}
+.slash-row.selected{background:color-mix(in srgb,var(--vscode-foreground) 10%,transparent);}
+.slash-row:hover:not(:disabled){background:color-mix(in srgb,var(--vscode-foreground) 7%,transparent);}
+.slash-row.selected:hover:not(:disabled){background:color-mix(in srgb,var(--vscode-foreground) 10%,transparent);}
+.slash-glyph{flex:none;width:15px;height:16px;margin-top:1px;color:var(--alma-muted);}
+.slash-glyph.slash-skill{color:#a38bd8;}
+.slash-glyph.slash-command{color:var(--vscode-testing-iconPassed,#58a87e);}
+.slash-glyph.slash-prompt{color:#c29a52;}
+.slash-glyph svg{width:14px;height:14px;}
+.slash-content{display:flex;flex-direction:column;gap:1px;flex:1;min-width:0;}
+.slash-line{display:flex;align-items:center;gap:6px;min-width:0;}
+.slash-label{font:12px var(--vscode-editor-font-family,monospace);color:var(--vscode-textLink-foreground);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;}
+.slash-source,.slash-hint{font-size:11px;color:var(--alma-muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto;}
+.slash-hint{font-style:italic;}
+.slash-description{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1;overflow:hidden;font:11.5px/1.42 var(--vscode-font-family,system-ui);color:color-mix(in srgb,var(--vscode-foreground) 72%,transparent);overflow-wrap:anywhere;}
+.slash-row.selected .slash-description{-webkit-line-clamp:3;}
+.slash-more{color:var(--alma-muted);font-size:11px;align-items:center;justify-content:space-between;}
+.slash-more-chevron{font-size:15px;line-height:1;}
+.slash-empty{padding:10px;font-size:12px;color:var(--alma-muted);text-align:center;}
+/* Atomic skill references share the first text row. The real textarea keeps
+   native selection/IME/typing; only wire serialization gets <name>. */
+.draft-editor{display:flex;flex-direction:column;min-width:0;min-height:0;}
+.draft-editor.has-skills{display:flex;flex-direction:row;align-items:flex-start;flex-wrap:wrap;gap:4px;padding:3px 4px;min-height:42px;}
+.draft-skills{display:flex;flex-wrap:wrap;gap:3px;align-items:center;max-width:100%;min-width:0;padding-top:2px;}
+.skill-chip{display:inline-flex;align-items:center;gap:3px;min-width:0;max-width:100%;height:20px;border:1px solid color-mix(in srgb,var(--vscode-textLink-foreground) 18%,transparent);border-radius:4px;padding:1px 4px;color:var(--vscode-textLink-foreground);background:color-mix(in srgb,var(--vscode-textLink-foreground) 9%,transparent);font-size:12px;line-height:1.2;}
+.skill-chip svg{width:11px;height:11px;flex:none;}
+.skill-chip span:not(.skill-chip-remove){overflow:hidden;white-space:nowrap;text-overflow:ellipsis;min-width:0;}
+.skill-chip-remove{opacity:0;flex:none;font-size:12px;}
+.skill-chip:hover .skill-chip-remove,.skill-chip:focus-visible .skill-chip-remove{opacity:1;}
+.draft-editor.has-skills textarea{flex:1 1 85px;width:auto;min-width:70px;min-height:27px;padding:2px 0;line-height:1.5;}
+@media(max-height:420px){.draft-editor{flex:1 1 auto;}.draft-skills{max-height:46px;overflow:auto;}}
+
+/* Compact disclosures for consecutive protocol tool calls. */
+.tools-group { min-width:0; border:1px solid var(--alma-line); border-radius:7px; overflow:hidden; margin:7px 0; }
+.activity-group-head,.activity-row>summary {display:flex;align-items:center;gap:6px;list-style:none;min-width:0;cursor:pointer;}
+.activity-group-head::-webkit-details-marker,.activity-row>summary::-webkit-details-marker {display:none}
+.activity-group-head {padding:5px 8px;font-size:12px}
+.activity-group-head strong {font-weight:550}
+.activity-count {font-size:11px;color:var(--vscode-descriptionForeground);font-variant-numeric:tabular-nums;}
+.activity-group-head small {margin-left:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.activity-row {margin:0;padding:0;min-width:0;border:0;border-top:1px solid var(--alma-line);}
+.activity-row>summary {padding:5px 7px;font-size:12px;line-height:1.35;}
+.activity-row>summary:hover,.activity-group-head:hover {background:var(--vscode-list-hoverBackground)}
+.activity-kind,.disclosure {display:inline-flex;flex:none;color:var(--vscode-descriptionForeground)}
+.disclosure svg {width:10px;height:10px}
+details[open]>.activity-group-head>.disclosure,details[open]>summary>.disclosure:last-child {transform:rotate(90deg)}
+.activity-title,.activity-row summary code {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.activity-title {max-width:52%}
+.activity-row summary code {flex:1;font:11px var(--vscode-editor-font-family,monospace);color:var(--vscode-descriptionForeground);background:none;padding:0;}
+.activity-row summary small {margin-left:auto;font-size:10px;color:var(--vscode-descriptionForeground);white-space:nowrap;}
+.activity-row small[data-state="Failed"],.activity-row small[data-state="Denied"] {color:var(--vscode-errorForeground)}
+.activity-row small[data-state="Running"],.activity-row small[data-state="Preparing"] {color:var(--vscode-textLink-foreground)}
+.activity-detail {display:grid;gap:7px;min-width:0;padding:2px 8px 8px 25px}
+.activity-field {min-width:0;}
+.activity-field-label,.activity-actions {display:flex;align-items:center;gap:7px;flex-wrap:wrap;}
+.activity-field-label span {font-size:11px;font-weight:550;color:var(--vscode-descriptionForeground)}
+.activity-field-label button {margin-left:auto}
+.activity-detail button {border:0;background:transparent;color:var(--vscode-textLink-foreground);font:inherit;font-size:11px;padding:2px;cursor:pointer;}
+.activity-detail button:hover {text-decoration:underline}
+.activity-field pre {margin:2px 0 0;max-height:12em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--vscode-textCodeBlock-background);padding:5px 7px;border-radius:4px;font:11px/1.5 var(--vscode-editor-font-family,monospace);}

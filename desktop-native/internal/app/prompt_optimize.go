@@ -17,6 +17,7 @@ import (
 
 	"github.com/yetone/alma/desktop-native/internal/api"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
+	"github.com/yetone/alma/desktop-native/internal/lazyre"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -169,7 +170,7 @@ func cmpRefUnmaterializeForDraft(text string, orig []cmpRefToken) (string, []cmp
 
 // poAction renders the Alma Chat prompt-optimize button (and 1-click Undo button
 // right after an optimization) immediately to the left of the voice/mic button.
-func (a *App) poAction(c *ui.Context, p *theme.Palette, key, model string, text *string, busy bool) {
+func (a *App) poAction(c *ui.Context, p *theme.Palette, key, model string, text *string, submitting bool) {
 	slot := "chat:" + key
 	e := a.poEntry(slot)
 	// Clear undo state once the user manually edits or clears the optimized draft.
@@ -181,9 +182,11 @@ func (a *App) poAction(c *ui.Context, p *theme.Palette, key, model string, text 
 	if !loading && e.undo == nil && !a.featOn(featOptimize) { // features_shown.go
 		return
 	}
-	canUndo := !loading && e.undo != nil && !busy
+	// Generation is not a submission: optimizing the next typed draft
+	// only calls the independent tool-model API and never the running agent.
+	canUndo := !loading && e.undo != nil && !submitting
 	hasDraft := strings.TrimSpace(*text) != ""
-	disabled := !loading && (busy || !hasDraft || a.client == nil)
+	disabled := !loading && (submitting || !hasDraft)
 
 	if canUndo {
 		undoLabel := i18n.T("chat.undoOptimizePrompt", "Undo optimization")
@@ -225,6 +228,8 @@ func (a *App) poAction(c *ui.Context, p *theme.Palette, key, model string, text 
 	tip := label
 	if loading {
 		tip = i18n.T("chat.optimizePromptCancel", "Optimizing prompt… Click to cancel")
+	} else if a.client == nil {
+		tip = i18n.T("chat.notConnectedYet", "Not connected to the Alma server yet")
 	}
 	b := cmpAction(c.Key("po-btn-"+key), p, label, disabled).Width(29.3)
 	if !b.Hovered() && !disabled {
@@ -258,8 +263,33 @@ func (a *App) poAction(c *ui.Context, p *theme.Palette, key, model string, text 
 	}
 }
 
+var poImageTokenRE = lazyre.New(`\[#image[1-9][0-9]*\]`)
+
+// An optimizer that drops, renames or adds an image reference could
+// silently direct the agent to a different screenshot. Keep the original
+// draft and let the user retry instead of accepting such a rewrite.
+func poPreservesImageTokens(original, optimized string) bool {
+	counts := map[string]int{}
+	for _, tok := range poImageTokenRE.FindAllString(original, -1) {
+		counts[tok]++
+	}
+	for _, tok := range poImageTokenRE.FindAllString(optimized, -1) {
+		counts[tok]--
+	}
+	for _, n := range counts {
+		if n != 0 {
+			return false
+		}
+	}
+	return true
+}
+
 func (a *App) poStartChat(key, model, raw string) {
-	if a.client == nil || strings.TrimSpace(raw) == "" {
+	if strings.TrimSpace(raw) == "" {
+		return
+	}
+	if a.client == nil {
+		a.showError(i18n.T("chat.notConnectedYet", "Not connected to the Alma server yet"))
 		return
 	}
 	slot := "chat:" + key
@@ -308,11 +338,15 @@ func (a *App) poStartChat(key, model, raw string) {
 				return
 			}
 			// Do not clobber text the user manually edited or submitted mid-flight.
-			if a.draft[key] != raw {
+			if a.client != cl || a.draft[key] != raw {
 				return
 			}
 			plain, nextTokens := cmpRefUnmaterializeForDraft(res.Prompt, origTokens)
 			if strings.TrimSpace(plain) == "" {
+				return
+			}
+			if !poPreservesImageTokens(raw, plain) {
+				a.showError("Prompt optimization changed image references. Original draft preserved.")
 				return
 			}
 			cur.undo = &promptOptUndo{

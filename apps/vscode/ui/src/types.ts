@@ -7,6 +7,7 @@ export interface Part {
     state?: string;
     toolName?: string;
     toolCallId?: string;
+    durationMs?: number;
     input?: Record<string, unknown>;
     output?: unknown;
     errorText?: string;
@@ -36,6 +37,8 @@ export interface Option {
     description?: string;
     updatedAt?: string;
 }
+export interface DraftSkill {id:string;name:string;source?:string}
+export interface SlashItem extends DraftSkill {label:string;description:string;value:string;kind:string;hint?:string}
 export interface Attachment {
     id: string;
     name: string;
@@ -111,7 +114,10 @@ export interface ViewState {
     fast: boolean;
     queue: {id:string; text:string; fileCount:number}[];
     mentions: {name:string;path:string}[];
-    slashes: {id:string;label:string;description:string;value:string;kind:string}[];
+    slashes: SlashItem[];
+    slashPending: boolean;
+    skillOptions: DraftSkill[];
+    draftSkills: DraftSkill[];
     effort: string;
     efforts: Option[];
     effortDisabled: boolean;
@@ -155,6 +161,9 @@ export const initialView: ViewState = {
     queue: [],
     mentions: [],
     slashes: [],
+    slashPending:false,
+    skillOptions:[],
+    draftSkills:[],
     effort: '',
     efforts: [],
     effortDisabled: true,
@@ -179,6 +188,7 @@ export interface Actions {
     rename(id:string):void;
     deleteThread(id:string):void;
     edit(text: string): void;
+    editSkills(text:string,skills:DraftSkill[]):void;
     send(steer?: boolean): void;
     queueAction(id:string, action:"steer"|"restore"|"remove"): void;
     favorite(id:string): void;

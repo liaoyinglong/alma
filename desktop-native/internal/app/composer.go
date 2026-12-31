@@ -90,11 +90,7 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 	dragOver := form.FileDragOver() || (!home && !sideDock && a.cmp.paneDrop)
 	if files := form.DroppedFiles(); len(files) > 0 && !noModel {
 		k := key
-		go func() {
-			for _, f := range files {
-				a.cmpAddPath(k, f)
-			}
-		}()
+		a.cmpAddPaths(k, files)
 	}
 	switch {
 	case dragOver:
@@ -180,7 +176,11 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 		if !home {
 			a.n3aReplyBar(c, p, key) // n3a_reply.go: ComposerReplyBar
 		}
+		beforeAttachments := a.draft[key]
 		a.cmpAttachments(c, p, key)
+		if a.draft[key] != beforeAttachments {
+			text = a.draft[key]
+		}
 		// pk_stage.go: staged element picks
 		a.pkChips(c, p, key)
 		w4Grip := !expanded && a.w4ComposerGrip(c, p, key, form, formR) // w4_grip.go: the h-1.5 resize handle
@@ -195,13 +195,33 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 		ta.Lines(2, 10).Placeholder(placeholder).Label(cmpFieldName(home)).AutoFocus().TextColor(p.Foreground).
 			Margin(4.875, 0, 0, 0).Padding(9.75, taPadR, 9.75, 9.8).FontSize(textSm).LineHeight(lhSm). // textarea top = form top + 5.875 with the 1px border (h-1.5 grip); p1: py 9.75 (was 4.9 / 9.7)
 			Background(ui.Transparent).BorderWidth(0).Disabled(noModel).
-			OnPaste(func(s string) bool { return a.cmpPaste(cmpSvc, key, s) }).
+			OnPaste(func(s string) bool {
+				return a.cmpPaste(cmpSvc, key, s, func(tokens string) {
+					// OnPaste runs between frames; Element handles from the
+					// previous frame are expired. Use the last live selection.
+					sel := a.cmp.pasteSelection[key]
+					next, at := cmpInsertImageTokens(a.draft[key], sel[0], sel[1], tokens)
+					a.draft[key] = next
+					a.cmp.caret, a.cmp.caretKey, a.cmp.caretEnd = at, key, 0
+				})
+			}).
 			OnTextKey(func(k ui.TextKey) bool {
 				if k.Composing() {
 					return false
 				}
 				if a.spTextKey(k) { // toggleWhisper over the editor's paste (speech.go)
 					return true
+				}
+				if k.Key == ui.KeyV && k.Mods == ui.Cmd {
+					if a.cmpPaste(cmpSvc, key, cmpSvc.ReadClipboard(), func(tokens string) {
+						start, end := k.Selection()
+						next, at := cmpInsertImageTokens(k.Text(), start, end, tokens)
+						k.SetText(next)
+						a.draft[key] = next
+						a.cmp.caret, a.cmp.caretKey, a.cmp.caretEnd = at, key, 0
+					}) {
+						return true
+					}
 				}
 				if a.stashListKey(k, key) { // the open stash list (composer_stash.go)
 					return true
@@ -334,6 +354,11 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 			ta.SetTextSelection(a.cmp.caret, max(a.cmp.caret, a.cmp.caretEnd))
 			a.cmp.caret, a.cmp.caretEnd = -1, 0
 		}
+		if a.cmp.pasteSelection == nil {
+			a.cmp.pasteSelection = map[string][2]int{}
+		}
+		pst, pen := ta.TextSelection()
+		a.cmp.pasteSelection[key] = [2]int{pst, pen}
 		if r := a.cmpTokenRanges(text, p); len(r) > 0 {
 			ta.TextRanges(r...)
 		}
@@ -342,6 +367,9 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 		}
 		if b := a.tkChipBoxes(key, text, p); len(b) > 0 {
 			ta.TextBoxes(b...) // skill and reference chips (tk_chips.go)
+		}
+		if ranges, boxes := a.cmpImageTokenDecorations(key, text, p); len(ranges) > 0 {
+			ta.TextRanges(ranges...).TextBoxes(boxes...)
 		}
 		var cmds func(string) [][2]int
 		if strings.HasPrefix(text, "/") {
@@ -431,8 +459,8 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 					a.cmpIncognitoAction(c, p, key, busy) // on: the eye-off says so, and turns it off
 				}
 			}
-			a.poAction(c, p, key, cur, &text, busy) // PromptOptimizeAction (prompt_optimize.go)
-			a.spAction(c, p, key, busy)             // SpeechInputAction (speech.go)
+			a.poAction(c, p, key, cur, &text, submitting) // independent rewrite of the next draft, including while a turn streams
+			a.spAction(c, p, key, busy)                   // SpeechInputAction (speech.go)
 			// QuickChat stops like the main window (its one steer-only button
 			// drew the stop square but was dead with an empty composer —
 			// Discord: foam); typed text still steers (cmpFollowUpSteers).
