@@ -718,6 +718,38 @@ async function run() {
         await chat.tell({ kind: 'testProbe' });
         await until(() => chat.testState.layout.theme.includes('vscode-dark'), 'actual dark theme');
         await resizeSidebar(300);
+        // A real Webview receives recorded-shape tool parts; no shell command or provider runs.
+        const activity=message('tool-activity-fixture','assistant','Inspect repository activity',3);
+        const command='git diff --stat -- src/App.tsx';
+        const longOutput='src/App.tsx | 4 ++--\n'.repeat(180)+'END OF REPORT';
+        activity.message.parts.push(
+            {type:'tool-Bash',toolCallId:'fixture-shell',state:'output-available',input:{command},output:longOutput,durationMs:1520},
+            {type:'tool-Read',state:'output-available',input:{file_path:'src/App.tsx'},output:'export const demo = true;'},
+            {type:'tool-Edit',state:'input-available',input:{file_path:'src/App.tsx'}},
+            {type:'dynamic-tool',toolName:'mcp__tracker__lookup',state:'output-error',input:{key:'DEMO-7'},errorText:'Fixture ticket not found'}
+        );
+        messages.push(activity);publish('message_added',activity);
+        const tapTool=async(value,index=0)=>{await chat.tell({kind:'testClick',target:'toolFixture',value,index});await pause(140);await chat.tell({kind:'testProbe'});};
+        await until(()=>chat.testState?.text.includes('Inspect repository activity'),'activity fixture arrived');
+        await tapTool('open');
+        await until(()=>chat.testState?.text.includes('mcp__tracker__lookup'),'group disclosure opens');
+        assert(chat.testState.text.includes('1 running') && chat.testState.text.includes('1 failed'));
+        await shot('vscode-tools-dark-list-300');
+        await tapTool('row');await until(()=>chat.testState?.text.includes('Copy raw call'),'command details open');
+        assert(!chat.testState.text.includes('END OF REPORT'),'long output starts with bounded preview');
+        await tapTool('Copy Command');await until(async()=>await vscode.env.clipboard.readText()===command,'copies exact original command');
+        await tapTool('Show full result');await until(()=>chat.testState?.text.includes('END OF REPORT'),'full result accessible');
+        await shot('vscode-tools-dark-command-300');
+        await tapTool('row');await tapTool('row',3);
+        await until(()=>chat.testState?.text.includes('Fixture ticket not found'),'failure details open');
+        await resizeSidebar(400);
+        await vscode.workspace.getConfiguration('workbench').update('colorTheme','Light Modern',vscode.ConfigurationTarget.Global);
+        await pause(600);await chat.tell({kind:'testProbe'});await until(()=>chat.testState.layout.theme.includes('vscode-light'),'tool screenshot light theme');
+        await shot('vscode-tools-light-failure-400');
+        await tapTool('close');await until(()=>!chat.testState?.text.includes('Fixture ticket not found'),'group closes');
+        await shot('vscode-tools-light-collapsed-400');
+        messages.splice(messages.indexOf(activity),1);publish('message_deleted',{threadId:thread.id,messageId:activity.id});
+        await vscode.workspace.getConfiguration('workbench').update('colorTheme','Dark Modern',vscode.ConfigurationTarget.Global);await resizeSidebar(300);
         // Long Markdown code/table cells must wrap inside the sole message viewport.
         const stress = message(
             'layout-code',
