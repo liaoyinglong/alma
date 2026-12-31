@@ -21,7 +21,7 @@ try { skillPolicy=require('./media/lite-skill-policy.json'); } catch {
 }
 function configuredPort() {
     const p = vscode.workspace.getConfiguration('alma').get('port', 23001);
-    if (!Number.isInteger(p) || p < 1024 || p > 65535) throw Error('Invalid Alma port');
+    if (!Number.isInteger(p) || p < 1024 || p > 65535) throw Error('Invalid D-Alma port');
     return p;
 }
 function request(method, route, body) {
@@ -50,7 +50,7 @@ function request(method, route, body) {
                     try {
                         const payload=Buffer.concat(chunks).toString();
                         const j = payload ? JSON.parse(payload) : {};
-                        if (res.statusCode >= 400) reject(Error(j.error?.message || j.error || 'Alma HTTP ' + res.statusCode));
+                        if (res.statusCode >= 400) reject(Error(j.error?.message || j.error || 'D-Alma HTTP ' + res.statusCode));
                         else resolve(j);
                     } catch (e) {
                         reject(e);
@@ -59,7 +59,7 @@ function request(method, route, body) {
                 res.on('error', reject);
             }
         );
-        r.setTimeout(10000, () => r.destroy(Error('Alma server unavailable')));
+        r.setTimeout(10000, () => r.destroy(Error('D-Alma server unavailable')));
         r.on('error', reject);
         r.end(data);
     });
@@ -96,7 +96,7 @@ class Chat {
             for (const w of this.waiters.values()) w(false);
             this.waiters.clear();
         });
-        view.webview.onDidReceiveMessage(m => this.receive(m).catch(e => vscode.window.showErrorMessage('Alma: ' + e.message)));
+        view.webview.onDidReceiveMessage(m => this.receive(m).catch(e => vscode.window.showErrorMessage('D-Alma: ' + e.message)));
         try {
             const dir = this.context.extensionPath;
             await fs.access(path.join(dir, 'media', 'chat.js'));
@@ -117,8 +117,8 @@ class Chat {
             await refresh();
         } catch (e) {
             view.webview.html =
-                '<p style="font:13px sans-serif">Alma Webview assets or server are unavailable. Run Alma, then use the build/install instructions in the extension README.</p>';
-            vscode.window.showErrorMessage('Alma: ' + e.message);
+                '<p style="font:13px sans-serif">D-Alma Webview assets or server are unavailable. Start a compatible Alma or D-Alma server, then use the build/install instructions in the extension README.</p>';
+            vscode.window.showErrorMessage('D-Alma: ' + e.message);
         }
     }
     tell(m) {
@@ -264,7 +264,7 @@ class Chat {
         if (!this.view?.visible) await vscode.commands.executeCommand('alma.chat.focus');
         const deadline=Date.now()+10000;
         while ((!this.view?.visible||!this.ready||this.opening) && Date.now()<deadline) await new Promise(r=>setTimeout(r,100));
-        if (!this.ready || !this.view?.visible) throw Error('Open the Alma chat view and try again');
+        if (!this.ready || !this.view?.visible) throw Error('Open the D-Alma chat view and try again');
         await this.refresh();
         if(expectedRoot&&expectedRoot!==this.workspaceRoot)throw Error('Switch to the original VS Code workspace first');
         if (!this.active) await this.newChat(expectedRoot);
@@ -331,14 +331,14 @@ class Chat {
             case 'rename': {
                 if (!this.owns(m.id)) break;
                 const t=this.threads.find(t=>t.id===m.id);
-                const title=await vscode.window.showInputBox({title:'Rename Alma conversation',value:t.title||'',validateInput:v=>v.trim()?'':'Enter a title'});
+                const title=await vscode.window.showInputBox({title:'Rename conversation',value:t.title||'',validateInput:v=>v.trim()?'':'Enter a title'});
                 if (title?.trim() && this.owns(m.id)) {await request('PUT','/api/threads/'+encodeURIComponent(m.id),{title:title.trim()});await this.refresh();}
                 break;
             }
             case 'delete': {
                 if (!this.owns(m.id)) break;
                 const t=this.threads.find(t=>t.id===m.id);
-                const action=await vscode.window.showWarningMessage('Delete "'+t.title+'" from the shared Alma server?',{modal:true},'Delete');
+                const action=await vscode.window.showWarningMessage('Delete "'+t.title+'" from the shared server?',{modal:true},'Delete');
                 if(action==='Delete'&&this.owns(m.id)){await request('DELETE','/api/threads/'+encodeURIComponent(m.id));await this.refresh();}
                 break;
             }
@@ -442,7 +442,7 @@ class Chat {
     }
     openExternal(uri) { return vscode.env.openExternal(uri); }
     async command(kind, threadId, value) {
-        if (!this.view) throw Error('Open Alma first');
+        if (!this.view) throw Error('Open D-Alma first');
         const view = this.view,
             id = crypto.randomUUID();
         let resolve,
@@ -480,7 +480,7 @@ class Chat {
         this.opening = true;
         const root = this.workspaceRoot;
         this.openPromise=(async()=>{
-            if (!(await this.command('open', id, ''))) throw Error('Alma chat did not acknowledge selection');
+            if (!(await this.command('open', id, ''))) throw Error('D-Alma chat did not acknowledge selection');
             if (root !== this.workspaceRoot || !this.owns(id)) throw Error('VS Code workspace changed');
             this.active = id;
             await this.onActive?.();
@@ -490,10 +490,10 @@ class Chat {
         try { await this.openPromise; } finally { this.opening = false; this.openPromise=null; }
     }
     async insert(value, thread = this.active) {
-        if (!thread || thread !== this.active) throw Error('Select the review’s original Alma chat first');
-        if (!this.view) throw Error('Open Alma first');
+        if (!thread || thread !== this.active) throw Error('Select the review’s original D-Alma chat first');
+        if (!this.view) throw Error('Open D-Alma first');
         if (!this.view.visible) this.view.show(true);
-        if (this.active !== thread) throw Error('Selected Alma chat changed');
+        if (this.active !== thread) throw Error('Selected chat changed');
         if (!(await this.command('draft', thread, value)))
             throw Error(
                 'Draft not changed; select the target chat and try again' +
@@ -501,15 +501,15 @@ class Chat {
             );
     }
     async scope() {
-        if (vscode.env.remoteName) throw Error('Editor file operations require local VS Code; SSH/WSL paths cannot be mapped to a local Alma server');
+        if (vscode.env.remoteName) throw Error('Editor file operations require local VS Code; SSH/WSL paths cannot be mapped to a compatible local server');
         const t = this.threads.find(t => t.id === this.active),
             w = this.projects.find(w => w.id === t?.workspaceId && !w.remoteHostId);
-        if (!w) throw Error('The selected Alma chat does not belong to a local project');
+        if (!w) throw Error('The selected D-Alma chat does not belong to a local project');
         const root = await fs.realpath(w.path);
         const current=await this.currentFolder();
         if(!current || await canonical(current.uri.fsPath)!==await canonical(root))throw Error('Switch to the original VS Code workspace first');
         const editorRoots = await Promise.all(localFolders().map(f => canonical(f.uri.fsPath)));
-        if (!editorRoots.includes(await canonical(root))) throw Error('Open the selected Alma worktree as a VS Code workspace first');
+        if (!editorRoots.includes(await canonical(root))) throw Error('Open the selected worktree as a VS Code workspace first');
         return root;
     }
 }
@@ -520,7 +520,7 @@ async function resolveFile(chat, raw) {
     if (!loc) throw Error('Unsupported link');
     const candidate = path.resolve(root, loc.value),
         file = await fs.realpath(candidate);
-    if (!contained(root, file)) throw Error('File is outside the selected Alma worktree');
+    if (!contained(root, file)) throw Error('File is outside the selected worktree');
     return { ...loc, file, root };
 }
 async function openLink(chat, raw, diff) {
@@ -536,7 +536,7 @@ async function openLink(chat, raw, diff) {
         const uri = vscode.Uri.from({ scheme: 'alma-before', path: '/' + path.basename(loc.file), query: id });
         before.set(id, { text: old, file: loc.file, root: loc.root, side: 'before' });
         if (before.size > 64) before.delete(before.keys().next().value);
-        await vscode.commands.executeCommand('vscode.diff', uri, vscode.Uri.file(loc.file), 'Alma: ' + rel);
+        await vscode.commands.executeCommand('vscode.diff', uri, vscode.Uri.file(loc.file), 'D-Alma: ' + rel);
         return;
     }
     const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(loc.file));
@@ -571,7 +571,7 @@ async function openToolChange(chat, m) {
         vscode.window.showInformationMessage('Only the recorded write is available; no previous content was recorded.');
         return;
     }
-    await vscode.commands.executeCommand('vscode.diff', make(m.before, 'before'), next, 'Alma tool change (' + label + '): ' + path.relative(root, file));
+    await vscode.commands.executeCommand('vscode.diff', make(m.before, 'before'), next, 'D-Alma tool change (' + label + '): ' + path.relative(root, file));
 }
 async function selection(chat) {
     const e = vscode.window.activeTextEditor;
@@ -579,7 +579,7 @@ async function selection(chat) {
     const root = await chat.scope(),
         uri = e.document.uri,
         old = uri.scheme === 'alma-before' ? before.get(uri.query) : null;
-    if (uri.scheme !== 'file' && !old) throw Error('Select code in a local editor or Alma diff');
+    if (uri.scheme !== 'file' && !old) throw Error('Select code in a local editor or D-Alma diff');
     const file = old?.file || (await fs.realpath(uri.fsPath));
     if (!contained(root, file)) throw Error('Selected file belongs to a different project');
     const sel = e.selection;
@@ -615,7 +615,7 @@ function activate(ctx) {
                     .then(() => fn(...args))
                     .catch(e => {
                         if (ctx.extensionMode === vscode.ExtensionMode.Test) throw e;
-                        void vscode.window.showErrorMessage('Alma: ' + e.message);
+                        void vscode.window.showErrorMessage('D-Alma: ' + e.message);
                     })
             )
         );
@@ -634,9 +634,9 @@ function activate(ctx) {
         ];
         if (mt) {
             const st = await fs.stat(loc.file);
-            if (st.size > 10 * 1024 * 1024) throw Error('Select an image under 10 MB or paste it inside Alma');
+            if (st.size > 10 * 1024 * 1024) throw Error('Select an image under 10 MB or paste it inside D-Alma');
             const value = JSON.stringify({ Name: path.basename(loc.file), MediaType: mt, Base64: (await fs.readFile(loc.file)).toString('base64') });
-            if (!chat.view) throw Error('Open Alma first');
+            if (!chat.view) throw Error('Open D-Alma first');
             if (!chat.view.visible) chat.view.show(true);
             if (!(await chat.command('image', chat.active, value))) throw Error('Image not attached');
         } else await chat.insert(loc.file.includes(' ') ? '"' + loc.file + '"' : loc.file);

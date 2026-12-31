@@ -1,10 +1,15 @@
 {
   "name": "alma-lite",
-  "displayName": "Alma Lite",
-  "description": "Your existing Alma conversations in VS Code",
+  "displayName": "D-Alma",
+  "description": "Project-scoped D-Alma chat, Agent controls and native code reviews in VS Code.",
   "version": "0.1.0",
   "publisher": "alma-local",
   "license": "MIT",
+  "icon": "icon.png",
+  "repository": { "type": "git", "url": "https://github.com/liaoyinglong/alma.git", "directory": "apps/vscode" },
+  "homepage": "https://github.com/liaoyinglong/alma/tree/lite/apps/vscode",
+  "categories": ["AI", "Other"],
+  "keywords": ["D-Alma", "Alma", "ACP", "chat", "code review"],
   "engines": {
     "vscode": "^1.90.0"
   },
@@ -22,7 +27,7 @@
       "activitybar": [
         {
           "id": "alma",
-          "title": "Alma",
+          "title": "D-Alma",
           "icon": "icon.svg"
         }
       ]
@@ -37,7 +42,7 @@
       ]
     },
     "configuration": {
-      "title": "Alma",
+      "title": "D-Alma",
       "properties": {
         "alma.jiraBaseUrl": {
           "type":"string", "default":"", "scope":"machine",
@@ -48,31 +53,31 @@
           "minimum": 1024,
           "maximum": 65535,
           "default": 23001,
-          "description": "Alma's existing local HTTP server port. No server is started by this extension."
+          "description": "Local D-Alma or compatible Alma HTTP server port. The extension does not start a server."
         }
       }
     },
     "commands": [
       {
         "command": "alma.addSelection",
-        "title": "Alma: Add Selection to Chat"
+        "title": "D-Alma: Add Selection to Chat"
       },
       {
         "command": "alma.addFile",
-        "title": "Alma: Add File to Chat"
+        "title": "D-Alma: Add File to Chat"
       },
       {
         "command": "alma.review.add",
-        "title": "Alma: Add Review Comment"
+        "title": "D-Alma: Add Review Comment"
       },
       {
         "command": "alma.review.insert",
-        "title": "Add review to Alma draft",
+        "title": "Add review to D-Alma draft",
         "icon": "$(add)"
       },
       {
         "command": "alma.review.insertAll",
-        "title": "Alma: Select all pending reviews",
+        "title": "D-Alma: Select all pending reviews",
         "icon": "$(comment-discussion)"
       },
       {
@@ -87,7 +92,7 @@
       },
       {
         "command": "alma.diff",
-        "title": "Alma: Open File Changes"
+        "title": "D-Alma: Open File Changes"
       },
       {
         "command": "alma.review.reply",

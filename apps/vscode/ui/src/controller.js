@@ -30,10 +30,10 @@ export function startChat(mountView) {
     let view;
     const test = document.body.dataset.test === 'true';
     const notice = s => view.update({ notice: s || '' });
-    const error = e => notice(e?.message || 'Alma request failed');
+    const error = e => notice(e?.message || 'D-Alma request failed');
     const read = async (path, options) => {
         const r = await request(path, options);
-        if (!r.ok) {const data=await r.json().catch(()=>null);throw Error(data?.error?.message || data?.error || 'Alma HTTP '+r.status);}
+        if (!r.ok) {const data=await r.json().catch(()=>null);throw Error(data?.error?.message || data?.error || 'D-Alma HTTP '+r.status);}
         return r.json();
     };
     const post = (path, body, method = 'POST') => read(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -264,7 +264,7 @@ export function startChat(mountView) {
     }
     function editSkills(value,skills){const d=draftOf();d.text=value;d.skills=mergeSkills([],skills);drawDraft();}
     async function upload(blob, name, target = active, options = {}) {
-        if (!target) throw Error('Choose an Alma conversation');
+        if (!target) throw Error('Choose a D-Alma conversation');
         if (!blob.size || blob.size > 16 * 1024 * 1024) throw Error('Attachment must be under 16 MB');
         const d = draftOf(target),
             image = /^image\/(png|jpeg|webp|gif|bmp)$/i.test(blob.type),
@@ -285,12 +285,12 @@ export function startChat(mountView) {
                 body: blob,
             });
             if (!image) {
-                if (!r.filePath) throw Error('Alma did not return a file path');
+                if (!r.filePath) throw Error('D-Alma did not return a file path');
                 d.files = d.files.filter(x => x !== f);
                 d.text = draftAppend(d.text, r.filePath.includes(' ') ? '"' + r.filePath + '"' : r.filePath);
                 return;
             }
-            if (!r.url) throw Error('Alma did not return an attachment');
+            if (!r.url) throw Error('D-Alma did not return an attachment');
             Object.assign(f, { url: r.url, mediaType: r.mediaType || blob.type || 'application/octet-stream', name: r.filename || name, uploading: false });
         } catch (e) {
             d.files = d.files.filter(x => x !== f);
@@ -336,7 +336,7 @@ export function startChat(mountView) {
             view.timeline([]);
             drawDraft();
             render();
-            notice('Conversation was removed on Alma. Its local draft is retained in this window.');
+            notice('Conversation was removed on the shared server. Its local draft is retained in this window.');
         }
         if (frame.type === 'catalog_changed' || frame.type === 'thread_created' || frame.type === 'thread_deleted' || frame.type === 'thread_updated') {
             emit({ kind: 'refresh' });
@@ -353,7 +353,7 @@ export function startChat(mountView) {
         if (['generation_completed', 'generation_stopped', 'generation_error'].includes(frame.type) && id === active) {
             if (thread) thread.isGenerating = false;
             resnapshot();
-            if (frame.type !== 'generation_completed') { notice(frame.type === 'generation_error' ? 'Generation failed on Alma. Queued messages were retained.' : 'Generation stopped. Queued messages were retained.'); draftOf().queuePaused = true; }
+            if (frame.type !== 'generation_completed') { notice(frame.type === 'generation_error' ? 'Generation failed on D-Alma. Queued messages were retained.' : 'Generation stopped. Queued messages were retained.'); draftOf().queuePaused = true; }
             status();
             return;
         }
@@ -438,7 +438,7 @@ export function startChat(mountView) {
                 try {
                     onMessage(JSON.parse(e.data));
                 } catch {
-                    notice('Invalid response from Alma');
+                    notice('Invalid response from the server');
                 }
             });
             s.addEventListener('close', () => {
@@ -490,7 +490,7 @@ export function startChat(mountView) {
         drawDraft();
     }
     async function send(retry = false, messageId = null, forceSteer = false, queuedItem = null) {
-        if (!active || !thread || !connected || ws?.readyState !== 1) throw Error('Connect to Alma first');
+        if (!active || !thread || !connected || ws?.readyState !== 1) throw Error('Connect to the server first');
         if (pendingTurns.has(active)) throw Error('Previous send has not been confirmed; inspect the conversation first');
         const d = draftOf(), item = queuedItem || captureDraft();
         const plain=serializeSkills(item.text,item.skills);
@@ -536,7 +536,7 @@ export function startChat(mountView) {
             drawDraft();
             setTimeout(() => {
                 if (pendingTurns.get(data.threadId)?.id === id && active === data.threadId) {
-                    notice('Send not yet confirmed by Alma. Check the conversation or restore the draft.');
+                    notice('Send not yet confirmed by the server. Check the conversation or restore the draft.');
                     view.update({ recover: true }); resnapshot();
                 }
             }, 5000);
@@ -581,7 +581,7 @@ export function startChat(mountView) {
         pendingTurns.delete(active);
         drawDraft();
         view.update({ recover: false });
-        notice('Draft restored. Verify Alma did not already receive the prior message before sending again.');
+        notice('Draft restored. Verify the server did not already receive the prior message before sending again.');
     }
     async function loadChanges() {
         if (!active) return;
@@ -658,7 +658,7 @@ export function startChat(mountView) {
             d.reviews = { count: m.count || 0, selected: Array.isArray(m.selected) ? m.selected : [], text: typeof m.text === 'string' ? m.text : '' };
             if (m.threadId === active) drawDraft();
         } else if (m.kind === 'bridge') mailbox.receive(m.payload);
-        else if (m.kind === 'offline') notice('Start Alma then refresh.');
+        else if (m.kind === 'offline') notice('Start a compatible Alma or D-Alma server, then refresh.');
         else if (test && m.kind === 'testProbe') {
             snapshotState();
         } else if (test && m.kind === 'testClick') {

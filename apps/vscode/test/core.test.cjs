@@ -184,3 +184,27 @@ test('VS Code inline image references allocate stably and sync deletions both wa
  // Image without an inline token in prev text stays attached.
  assert.deepEqual(removedImageFiles([{id:'drop',imageNumber:3}],'hello','world'),[]);
 });
+
+// Branding is deliberately separate from extension IDs and persisted settings.
+test('D-Alma branding retains the installed extension identity and both icon assets',async()=>{
+ const p=path.resolve(__dirname,'..');
+ const manifest=JSON.parse(await fs.readFile(path.join(p,'package.json'),'utf8'));
+ assert.equal(manifest.name,'alma-lite');
+ assert.equal(manifest.publisher,'alma-local');
+ assert.equal(manifest.displayName,'D-Alma');
+ assert.equal(manifest.contributes.configuration.properties['alma.port'].default,23001);
+ const activity=manifest.contributes.viewsContainers.activitybar[0];
+ assert.equal(activity.id,'alma');
+ assert.equal(activity.title,'D-Alma');
+ assert.equal(manifest.contributes.views.alma[0].id,'alma.chat');
+ const png=await fs.readFile(path.join(p,manifest.icon));
+ assert.deepEqual([...png.subarray(0,8)],[137,80,78,71,13,10,26,10]);
+ assert.equal(png.readUInt32BE(16),png.readUInt32BE(20));
+ assert(png.readUInt32BE(16)>=128);
+ const svg=await fs.readFile(path.join(p,activity.icon),'utf8');
+ assert.match(svg,/currentColor/);
+ const readme=await fs.readFile(path.join(p,'README.md'),'utf8');
+ assert.match(readme,/# D-Alma for VS Code/);
+ assert.match(readme,/https:\/\/github\.com\/yetone\/alma/);
+ assert.match(readme,/alma-local\.alma-lite/);
+});

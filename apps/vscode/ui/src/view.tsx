@@ -97,9 +97,9 @@ function ChatHeader(props: { state: ViewState; actions: Actions }) {
     return (
         <header class="toolbar">
             <div class="bar toolbar-row">
-                <span class={['connection-dot', { online: props.state.connected }]} title={props.state.connected ? 'Alma connected' : 'Reconnecting to Alma'} />
-                <div class="header-title" title={props.state.workspaceName + ' · ' + (props.state.activeTitle || 'Alma')}>
-                    <span class="thread-title">{props.state.activeTitle || 'Alma'}</span>
+                <span class={['connection-dot', { online: props.state.connected }]} title={props.state.connected ? 'D-Alma connected' : 'Reconnecting to D-Alma'} />
+                <div class="header-title" title={props.state.workspaceName + ' · ' + (props.state.activeTitle || 'D-Alma')}>
+                    <span class="thread-title">{props.state.activeTitle || 'D-Alma'}</span>
                     <Show when={props.state.workspaceName}><span class="workspace-tag">{props.state.workspaceName}</span></Show>
                 </div>
                 <button
@@ -476,7 +476,7 @@ function ChatRow(props: { entry: Entry; last: boolean; generating: boolean; acti
     const showFooter = () => isAssistant() && !(props.generating && props.last) && (hasUsage() || props.last || !!msgTime());
     return (
         <article class={'message ' + (isAssistant() ? 'assistant' : 'user')}>
-            <div class="label">{isAssistant() ? 'Alma' : 'You'}</div>
+            <div class="label">{isAssistant() ? 'D-Alma' : 'You'}</div>
             <div class="content">
                 <For each={groups()}>
                     {i => (
@@ -551,7 +551,7 @@ function ChatTimeline(props: { state: ViewState; rows: Entry[]; actions: Actions
                         when={props.rows.length > 0}
                         fallback={<div class="empty chat-empty">
                             <strong>{props.state.active ? 'What can I help with?' : props.state.workspaceReady ? 'Start a conversation' : 'Open a VS Code folder'}</strong>
-                            <p>{props.state.active ? 'Ask about your code, attach a file, or use @ to reference the workspace.' : props.state.remote ? 'A local Alma server cannot use remote workspace paths.' : props.state.workspaceReady ? 'Chats and history are tied to the current project.' : 'Open a local project to use its Alma history.'}</p>
+                            <p>{props.state.active ? 'Ask about your code, attach a file, or use @ to reference the workspace.' : props.state.remote ? 'A compatible local server cannot use remote workspace paths.' : props.state.workspaceReady ? 'Chats and history are tied to the current project.' : 'Open a local project to use its D-Alma history.'}</p>
                             <Show when={!props.state.active && props.state.workspaceReady && props.state.connected}><button class="primary empty-new" onClick={() => props.actions.newThread()}>New chat</button></Show>
                         </div>}
                     >
@@ -1122,7 +1122,7 @@ function Composer(props: { state: ViewState; actions: Actions }) {
                         </div>
                     </Show>
                     <textarea
-                        id="draft" ref={input} aria-label="Message Alma" rows="1" disabled={!props.state.active}
+                        id="draft" ref={input} aria-label="Message D-Alma" rows="1" disabled={!props.state.active}
                         aria-autocomplete="list" aria-controls={mention()?.kind==='slash'?'slashPopup':mention()?.kind==='file'?'mentionPopup':undefined}
                         aria-activedescendant={mention()?.kind==='slash'&&selectedSlash()?.rowId?slashDomId(selectedSlash()!.rowId!):mention()?.kind==='file'&&props.state.mentions.length?'mention-choice-'+fileChoice():undefined}
                         placeholder={props.state.active?(props.state.draftSkills.length?'':'Ask anything — @ for files, / for commands'):'Open or start a chat…'}
