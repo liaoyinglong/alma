@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"runtime"
 	"strconv"
 	"strings"
@@ -178,6 +179,9 @@ func parseAPIError(data []byte) (msg, code string) {
 // per-message bookkeeping (activePath, savedTails), which Thread fetches.
 func (c *Client) Threads(ctx context.Context, showExternal bool) ([]Thread, error) {
 	p := "/api/threads?fields=list"
+	if os.Getenv("ALMA_LITE") != "0" && !c.Remote {
+		p += "&blankChatEligibility=1"
+	}
 	if showExternal {
 		p += "&showExternal=true"
 	}
@@ -250,7 +254,7 @@ func (c *Client) CreateThread(ctx context.Context, body map[string]any) (*Thread
 	}
 	var out Thread
 	err := c.do(ctx, http.MethodPost, "/api/threads", body, &out)
-	if err == nil && Gb1OnThreadCreated != nil {
+	if err == nil && Gb1OnThreadCreated != nil && body["reuseBlankThreadId"] != out.ID {
 		Gb1OnThreadCreated(c, body, &out)
 	}
 	return &out, err

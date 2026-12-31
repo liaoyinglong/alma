@@ -14,6 +14,7 @@ import (
 // synchronous removal mid-frame shifts every later row/header index and leaves
 // the tail index nil.
 func TestSbGroupHeaderFreshThreadSwitchNoPanic(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0")
 	strPtr := func(v string) *string { return &v }
 	for _, tc := range []struct {
 		name       string

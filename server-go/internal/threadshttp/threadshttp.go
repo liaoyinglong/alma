@@ -553,6 +553,12 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 				return err
 			}
 		}
+		var blanks map[string]bool
+		if q["blankChatEligibility"] == "1" {
+			if blanks, err = blankChatIDs(tx, ""); err != nil {
+				return err
+			}
+		}
 		out = []any{}
 		for _, v := range rows {
 			t := v.(*jsonx.Object)
@@ -570,6 +576,9 @@ func (s *Service) list(w http.ResponseWriter, r *http.Request, _ []byte, _ bool)
 			// too, so a plugin can find their ids (Discord: Lutra.x). A run
 			// the person wrote in is a chat of theirs: always listed.
 			if !cron || q["includeCron"] == "true" || jsonx.Truthy(metaField(t, "cronFollowUp")) {
+				if id, _ := t.Val("id").(string); blanks[id] && (s.Busy == nil || !s.Busy(id)) {
+					t.Set("blankChat", true)
+				}
 				out = append(out, t)
 			}
 		}
@@ -1334,6 +1343,13 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 
 	var row *jsonx.Object
 	var createdID string
+	// Only a regular explicit blank creation may ask for reuse. Do not
+	// change existing clients, headless calls, or ordinary create-and-send.
+	blankOptIn := in.Val("blankChatEligibility") == true && title == "New Chat" &&
+		!artifacts && in.Val("headless") != true && in.Val("threadGroup") == nil &&
+		in.Val(sidechat.Key) == nil && in.Val("fromThreadId") == nil &&
+		in.Val("model") == nil && in.Val("reasoningEffort") == nil
+	var reused bool
 	if err := writeTx(r.Context(), db, func(tx *sql.Tx) error {
 		wsID, _ := in.Val("workspaceId").(string)
 		if wsID != "" {
@@ -1358,6 +1374,27 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 		}
 		if model == "" {
 			model = pModel
+		}
+		if blankOptIn {
+			candidate, _ := in.Val("reuseBlankThreadId").(string)
+			if candidate != "" && (s.Busy == nil || !s.Busy(candidate)) {
+				ids, err := blankChatIDs(tx, candidate)
+				if err != nil {
+					return err
+				}
+				if ids[candidate] {
+					existing, err := threadsTable.One(tx, `WHERE id = ? AND COALESCE(workspace_id, '') = ?`, candidate, wsID)
+					if err != nil {
+						return err
+					}
+					if existing != nil {
+						row = existing
+						row.Set("blankChat", true)
+						reused = true
+						return nil
+					}
+				}
+			}
 		}
 		id := dbrow.NewID()
 		createdID = id
@@ -1405,7 +1442,7 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 			if pFast {
 				u.Set("fastMode", true)
 			}
-			if row, err = updateRow(tx, id, u, false); err != nil {
+			if row, err = updateRow(tx, id, u, blankOptIn); err != nil {
 				return err
 			}
 		} else if row, err = threadsTable.One(tx, `WHERE "id" = ?`, id); err != nil {
@@ -1448,6 +1485,10 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 	}); err != nil {
 		return err
 	}
+	if reused {
+		httpx.JSON(w, r, 200, row)
+		return nil
+	}
 	if fromLeadID != "" && createdID != "" && fromLeadID != createdID && s.AttachLeadChild != nil {
 		s.AttachLeadChild(r.Context(), fromLeadID, createdID)
 	}
@@ -1455,6 +1496,9 @@ func (s *Service) create(w http.ResponseWriter, r *http.Request, body []byte, ov
 		s.SideChatCreated(createdID) // before its thread_created: no client lists it
 	}
 	s.broadcast(r.Context(), "thread_created", row)
+	if blankOptIn {
+		row.Set("blankChat", true)
+	}
 	httpx.JSON(w, r, 201, row)
 	return nil
 }

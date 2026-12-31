@@ -30,7 +30,7 @@ const Group = "prompt"
 const MaxChars = 24_000
 
 const (
-	noModelMessage = "No model configured. Please configure a model in settings."
+	noModelMessage = "Prompt optimization needs an API tool model. Add or select a non-ACP model in Settings → General → Tool model."
 	timeoutMessage = "The operation was aborted due to timeout"
 )
 
@@ -50,7 +50,7 @@ const baseInstructions = `You are a prompt optimizer. Rewrite the user's draft p
 Rules:
 - Always output in the EXACT SAME LANGUAGE as the user's input (Chinese in → Chinese out, English in → English out; preserve mixed-language phrasing where natural).
 - Preserve ALL special tokens, references, commands, code, and identifiers VERBATIM — never alter, translate, drop, or escape:
-  - Alma inline reference tokens: @[label](alma://...)
+  - Alma inline reference tokens: @[label](alma://...) and image references such as [#image1], [#image2] (never renumber or change their occurrences)
   - Mentions and skills: @file, @path, @agent, $skill
   - Slash commands: /command and their arguments
   - File paths, URLs, code blocks, inline code, error messages, variable and symbol names

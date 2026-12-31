@@ -1126,6 +1126,12 @@ func (a *App) mergeThreadMeta(t api.Thread) {
 	}
 	for i := range a.threads {
 		if a.threads[i].ID == t.ID {
+			// List hints are absent on old WS and detail responses. Keep
+			// only the same unchanged, locally pristine server-proven row.
+			if a.liteUnifiedChats() && a.threads[i].BlankChat && t.UpdatedAt == a.threads[i].UpdatedAt &&
+				sbBlankWorkspace(&t) == sbBlankWorkspace(&a.threads[i]) && a.sbBlankLocal(&t) {
+				t.BlankChat = true
+			}
 			newer := sbParseTime(t.UpdatedAt).After(sbParseTime(a.threads[i].UpdatedAt))
 			a.threads[i] = t
 			if newer {

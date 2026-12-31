@@ -29,6 +29,7 @@ type sbState struct {
 	footIn *sbFootFit
 	quota     quotaGlance     // quota_glance.go: what is left on each account, in the foot
 	fresh     map[string]bool // sb_fresh.go: chats made by a project's +, untouched so far
+	blankPending map[string]*api.Client // in-flight project +, keyed by exact workspace id
 	freshGone []string        // sb_fresh.go: untouched chats left mid-list, removed right after the list builds
 	inited    bool
 
@@ -292,7 +293,7 @@ func (a *App) sbVisKeyNow() sbVisKey {
 		arc: a.ux38Hides(), sc: a.ux39ScopeKey(), po: a.persCardOff(),
 		botsN: len(a.bots.bots), roomsN: len(a.bots.rooms),
 	}
-	if k.sc != "" {
+	if k.sc != "" || a.liteUnifiedChats() {
 		k.cur = a.current
 	}
 	if len(a.threads) > 0 {
@@ -338,6 +339,9 @@ func (a *App) sbVisible() []int {
 		}
 		if t.ID == a.sb.pers.id && t.ID != "" && !k.po {
 			a.sb.pers.ti = i // the card on top shows it (sidebar_personal.go)
+			continue
+		}
+		if a.sbHideBlank(t) {
 			continue
 		}
 		if a.sbBotCardThread(t.ID) {

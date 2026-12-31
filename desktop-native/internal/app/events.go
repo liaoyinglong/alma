@@ -188,6 +188,9 @@ func (a *App) handleEvent(ev api.Event) {
 			log.Printf("%s: %v", ev.Type, err)
 			return
 		}
+		if a.liteUnifiedChats() {
+			a.sbBlankUsed(m.ThreadID)
+		}
 		if m.ParentToolCallID == nil {
 			ts := m.UpdatedAt
 			if ts == "" {
@@ -963,6 +966,17 @@ func (a *App) newChat() {
 		// from inside a project's chat belongs to that project.
 		if proj := a.ux53OpenProject(); proj != "" {
 			scope = proj
+		}
+	}
+	if a.liteUnifiedChats() {
+		// A worktree shares a displayed root but is a distinct chat scope.
+		if t := a.threadByID(a.current); t != nil && sbBlankWorkspace(t) != "" &&
+			(scope == "" || a.ux39Root(sbBlankWorkspace(t)) == scope) {
+			scope = sbBlankWorkspace(t)
+		}
+		if candidate := a.sbBlankCandidate(scope); candidate != nil {
+			a.sbNewThreadIn(scope)
+			return
 		}
 	}
 	a.navigate("")

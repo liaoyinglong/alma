@@ -3,6 +3,7 @@ package promptopt
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/yetone/alma/server-go/ai"
+	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/mockllm"
 	"github.com/yetone/alma/server-go/internal/providers"
 	"github.com/yetone/alma/server-go/internal/router"
@@ -194,5 +196,21 @@ func TestOutputSanitization(t *testing.T) {
 	}
 	if got := Output("   ", "keep original"); got != "keep original" {
 		t.Fatalf("failed fallback: %q", got)
+	}
+}
+
+// The Go direct-model route must defer an ACP candidate to Node's filtered
+// tool-model resolver, never try an external Agent session itself.
+func TestPromptOptimizeACPCandidateDefers(t *testing.T) {
+	f := setup(t, "", nil)
+	if _, err := f.db.Exec(`INSERT INTO providers (id, name, type, api_key, models, created_at, updated_at) VALUES ('agent', 'Agent', 'acp', 'dummy', '["helium"]', 'c', 'u')`); err != nil {
+		t.Fatal(err)
+	}
+	_, err := routetest.Do(t, f.reg, "POST", routePath, `{"prompt":"rewrite this","model":"agent:helium"}`)
+	if !errors.Is(err, httpx.ErrDefer) {
+		t.Fatalf("ACP model should defer to safe Node tool-model resolver: %v", err)
+	}
+	if len(f.llm.RequestsOf(mockllm.KindChat)) != 0 {
+		t.Fatal("unexpected direct chat call for ACP")
 	}
 }
