@@ -10,7 +10,12 @@ const { directHTML } = require('./direct.cjs');
 const { retry } = require('./bridge-mailbox.js');
 const { splitLocation, contained } = require('./review.cjs');
 const { Reviews } = require('./native-review.cjs');
+const { canonical, bindWorkspace, threadEvent, offeredSkills } = require('./workspace-scope.cjs');
 const git = promisify(execFile);
+let skillPolicy;
+try { skillPolicy=require('./media/lite-skill-policy.json'); } catch {
+    try { skillPolicy={excluded:require('../../server-go/internal/liteprofile/excluded-skills.json'),optional:require('../../server-go/internal/liteprofile/optional-skills.json')}; } catch {}
+}
 function configuredPort() {
     const p = vscode.workspace.getConfiguration('alma').get('port', 23001);
     if (!Number.isInteger(p) || p < 1024 || p > 65535) throw Error('Invalid Alma port');
@@ -40,7 +45,8 @@ function request(method, route, body) {
                 });
                 res.on('end', () => {
                     try {
-                        const j = JSON.parse(Buffer.concat(chunks).toString());
+                        const payload=Buffer.concat(chunks).toString();
+                        const j = payload ? JSON.parse(payload) : {};
                         if (res.statusCode >= 400) reject(Error(j.error?.message || j.error || 'Alma HTTP ' + res.statusCode));
                         else resolve(j);
                     } catch (e) {
@@ -69,6 +75,12 @@ class Chat {
         this.transport = null;
         this.refreshTimer = null;
         this.stages = [];
+        this.workspaceRoot = '';
+        this.workspaceName = '';
+        this.refreshSeq = 0;
+        this.opening = false;
+        this.handoffIDs = new Map();
+        this.modelSettings = {};
     }
     async resolveWebviewView(view) {
         this.view = view;
@@ -85,7 +97,7 @@ class Chat {
         try {
             const dir = this.context.extensionPath;
             await fs.access(path.join(dir, 'media', 'chat.js'));
-            this.transport = new HostTransport(configuredPort(), m => this.tell(m));
+            this.transport = new HostTransport(configuredPort(), m => this.tell(m), this.transportPolicy());
             view.webview.html = directHTML(
                 view.webview,
                 dir,
@@ -109,32 +121,179 @@ class Chat {
     tell(m) {
         return this.view?.webview.postMessage(m);
     }
+    async currentFolder() {
+        const folders = localFolders();
+        if (!folders.length) return null;
+        const uri = vscode.window.activeTextEditor?.document.uri;
+        const editor = uri?.scheme === 'file' ? vscode.workspace.getWorkspaceFolder(uri) : null;
+        if (editor && folders.some(f => f.uri.toString() === editor.uri.toString())) return editor;
+        // Webview/diff focus has no ordinary file; retain its current root only
+        // if it is still one of this window's opened workspace folders.
+        for (const f of folders) if (await canonical(f.uri.fsPath) === this.workspaceRoot) return f;
+        return folders[0];
+    }
+    owns(id) { return typeof id === 'string' && this.threads.some(t => t.id === id); }
+    transportPolicy() {
+        return {
+            request: (route, method, body) => {
+                const p = decodeURIComponent(route.split('?')[0]);
+                const m = p.match(/^\/api\/threads\/([^/]+)/);
+                if (m && !this.owns(m[1])) return false;
+                if (p === '/api/threads') return false; // global index is host-only
+                if (method === 'POST' && p.startsWith('/api/handoff/')) {
+                    const id = JSON.parse(body.toString()).requestId;
+                    return this.handoffIDs.get(id) === this.active && this.owns(this.active);
+                }
+                return true;
+            },
+            response: (route, value) => {
+                if (/^\/api\/handoff\/(tool-approvals|user-questions)$/.test(route.split('?')[0])) {
+                    const rows = Array.isArray(value) ? value.filter(r => this.owns(r.threadId)) : [];
+                    for (const r of rows) this.handoffIDs.set(r.requestId, r.threadId);
+                    return rows;
+                }
+                return value;
+            },
+            event: (route, raw) => {
+                if (route !== '/ws/threads') return JSON.stringify({ type: 'changed' });
+                const frame = threadEvent(JSON.parse(raw), id => this.owns(id), new Set(this.projects.map(p => p.id)));
+                return frame ? JSON.stringify(frame) : null;
+            },
+            send: raw => {
+                const frame = JSON.parse(raw);
+                return ['generate_response', 'steer_generation', 'stop_generation'].includes(frame.type) &&
+                    frame.data?.threadId === this.active && this.owns(this.active);
+            },
+        };
+    }
     async refresh() {
-        const [projects, threads] = await Promise.all([request('GET', '/api/workspaces?includeWorktrees=true'), request('GET', '/api/threads?fields=list')]);
-        this.projects = Array.isArray(projects) ? projects : [];
-        this.threads = Array.isArray(threads) ? threads : [];
-        const roots = await Promise.all(localFolders().map(w => fs.realpath(w.uri.fsPath).catch(() => '')));
-        const matched = [];
-        for (const w of this.projects) {
-            if (w.remoteHostId || !w.path) continue;
-            const real = await fs.realpath(w.path).catch(() => null);
-            if (real && roots.includes(real)) matched.push(w.id);
+        const seq = ++this.refreshSeq;
+        const folder = await this.currentFolder();
+        const root = folder ? await canonical(folder.uri.fsPath) : '';
+        if (seq !== this.refreshSeq) return;
+        // Clear a different workspace before doing network I/O, never keep
+        // showing an old project's history on an unsuccessful refresh.
+        if (root !== this.workspaceRoot) {
+            this.workspaceRoot = root;
+            this.workspaceName = folder?.name || '';
+            this.active = ''; this.project = ''; this.projects = []; this.threads = [];
+            this.handoffIDs.clear();
+            await this.onActive?.();
+            this.sendCatalog();
         }
-        if (!this.projects.some(w => w.id === this.project)) this.project = matched[0] || '';
-        if (this.active && !this.threads.some(t => t.id === this.active)) {
+        if (!root) { this.sendCatalog(); return; }
+        const [projects, threads] = await Promise.all([request('GET', '/api/workspaces?includeWorktrees=true'), request('GET', '/api/threads?fields=list')]);
+        const scoped = await bindWorkspace(root, Array.isArray(projects) ? projects : [], Array.isArray(threads) ? threads : []);
+        if (seq !== this.refreshSeq || root !== this.workspaceRoot) return;
+        this.projects = scoped.projects;
+        this.threads = scoped.threads;
+        this.project = scoped.projects[0]?.id || '';
+        if (this.active && !this.owns(this.active)) {
             this.active = '';
             await this.onActive?.();
         }
+        this.sendCatalog();
+        if (this.ready && this.view?.visible && !this.active && this.threads.length && !this.opening) {
+            await this.open(this.threads[0].id);
+        }
+    }
+    sendCatalog() {
         this.tell({
-            kind: 'catalog',
-            projects: this.projects
-                .filter(w => !w.remoteHostId)
-                .map(w => ({ id: w.id, name: w.name, path: w.path, branch: w.worktreeBranch, parent: w.parentWorkspaceId })),
-            threads: this.threads.map(t => ({ id: t.id, title: t.title, workspaceId: t.workspaceId || '', busy: !!t.isGenerating })),
-            project: this.project,
-            active: this.active,
-            remote: !!vscode.env.remoteName,
+            kind: 'catalog', workspaceName: this.workspaceName, workspaceReady: !!this.workspaceRoot,
+            threads: this.threads.map(t => ({ id: t.id, title: t.title, busy: !!t.isGenerating, updatedAt: t.updatedAt })),
+            project: this.project, active: this.active, remote: !!vscode.env.remoteName,
         });
+    }
+    async capabilities(id = this.active) {
+        const [settings, mcp, grants] = await Promise.all([
+            request('GET', '/api/settings').catch(() => null),
+            request('GET', '/api/mcp-servers').catch(() => null),
+            id && this.owns(id) ? request('GET', '/api/handoff/tool-approvals/grants?threadId=' + encodeURIComponent(id)).catch(() => null) : null
+        ]);
+        if (id !== this.active) return;
+        this.modelSettings = { favorites: Array.isArray(settings?.favoriteModels) ? settings.favoriteModels.filter(v => typeof v === 'string') : [], defaultModel: typeof settings?.chat?.defaultModel === 'string' ? settings.chat.defaultModel : '' };
+        this.tell({ kind: 'capabilities', threadId: id, ...this.modelSettings,
+            mcp: Array.isArray(mcp) ? mcp.filter(s => s.enabled).map(s => ({ id: s.id, title: s.name || s.id })) : [],
+            permission: grants?.modes && grants.asks ? (grants.modes[id] || grants.defaultMode || 'ask') : '',
+        });
+    }
+    async ensureProject() {
+        await this.refresh();
+        const root = this.workspaceRoot;
+        if (!root) throw Error('Open a local VS Code workspace first');
+        if (this.project) return this.project;
+        const folder = await this.currentFolder();
+        if (!folder || await canonical(folder.uri.fsPath) !== root) throw Error('VS Code workspace changed');
+        try { await request('POST', '/api/workspaces', { path: await fs.realpath(folder.uri.fsPath), name: folder.name }); }
+        catch(e) { await this.refresh(); if(!this.project || root!==this.workspaceRoot)throw e; }
+        await this.refresh();
+        if (!this.project || root !== this.workspaceRoot) throw Error('Could not bind the current VS Code workspace');
+        return this.project;
+    }
+    async newChat() {
+        const project = await this.ensureProject();
+        await this.capabilities();
+        const t = await request('POST', '/api/threads', { title: 'New Chat', workspaceId: project, ...(this.modelSettings.defaultModel ? { model: this.modelSettings.defaultModel } : {}) });
+        await this.refresh();
+        if (!this.owns(t.id)) throw Error('VS Code workspace changed');
+        await this.open(t.id);
+    }
+    async ensureInputChat() {
+        if (!this.view?.visible) await vscode.commands.executeCommand('alma.chat.focus');
+        const deadline=Date.now()+10000;
+        while ((!this.view?.visible||!this.ready||this.opening) && Date.now()<deadline) await new Promise(r=>setTimeout(r,100));
+        if (!this.ready || !this.view?.visible) throw Error('Open the Alma chat view and try again');
+        await this.refresh();
+        if (!this.active) await this.newChat();
+        if (!this.owns(this.active)) throw Error('Open a local workspace chat first');
+    }
+    async openComments() {
+        const commands = new Set(await vscode.commands.getCommands(false));
+        for (const id of ['workbench.action.focusCommentsPanel', 'workbench.panel.comments.focus', 'workbench.action.comments.focus']) {
+            if (!commands.has(id)) continue;
+            try { await vscode.commands.executeCommand(id); return; } catch { /* older host: use next supported command */ }
+        }
+        // The native review QuickPick is still available, without depending
+        // on an internal command that may not exist in this VS Code build.
+        if (this.active) await this.reviews?.pick();
+        else void vscode.window.showInformationMessage('Open a chat before selecting native review comments.');
+    }
+    async searchFiles(query, requestId) {
+        const root = this.workspaceRoot;
+        if (!root) return;
+        const folder = await this.currentFolder();
+        if (!folder || await canonical(folder.uri.fsPath) !== root) return;
+        const files = await vscode.workspace.findFiles(new vscode.RelativePattern(folder, '**/*'), '**/{.git,node_modules,dist,build}/**', 5000);
+        if (root !== this.workspaceRoot) return;
+        const q = String(query || '').toLowerCase();
+        const candidates = files.map(f => ({ path: f.fsPath, name: path.relative(folder.uri.fsPath, f.fsPath).split(path.sep).join('/') })).filter(f => f.name.toLowerCase().includes(q)).slice(0, 80);
+        const found = (await Promise.all(candidates.map(async f => {
+            const real=await fs.realpath(f.path).catch(()=>null);
+            return real && contained(root, await canonical(real)) ? {...f,path:real} : null;
+        }))).filter(Boolean).slice(0,30);
+        if(root!==this.workspaceRoot)return;
+        this.tell({ kind: 'mentionResults', requestId, files: found });
+    }
+    async searchCommands(query, requestId) {
+        const id=this.active, root=this.workspaceRoot;
+        if (!this.owns(id)||!root) return;
+        const folder=await this.currentFolder();
+        if (!folder || await canonical(folder.uri.fsPath)!==root) return;
+        const provider=String(this.threads.find(t=>t.id===id)?.model||'').split(':')[0];
+        const [skillReply,prompts,agent]=await Promise.all([
+            request('GET','/api/skills?workspacePath='+encodeURIComponent(await fs.realpath(folder.uri.fsPath))).catch(()=>null),
+            request('GET','/api/prompts').catch(()=>[]),
+            provider?request('GET','/api/threads/'+encodeURIComponent(id)+'/providers/'+encodeURIComponent(provider)+'/acp-commands').catch(()=>null):null
+        ]);
+        if(id!==this.active || root!==this.workspaceRoot)return;
+        const skills=offeredSkills(skillReply?.skills,skillPolicy).map(sk=>({id:sk.id,name:sk.name,label:'/skills:'+sk.name,description:sk.description||'',value:'<'+sk.name+'>',kind:'skill'}));
+        const items=[{id:'compact',name:'compact',label:'/compact',description:'Compress conversation history',value:'/compact',kind:'command'},
+            ...skills,
+            ...(Array.isArray(agent?.commands)?agent.commands:[]).filter(c=>typeof c.name==='string').map(c=>({id:c.name,name:c.name,label:'/'+c.name.replace(/^\//,''),description:c.description||'',value:'/'+c.name.replace(/^\//,''),kind:'agent'})),
+            ...(Array.isArray(prompts)?prompts:[]).filter(p=>typeof p.name==='string'&&typeof p.content==='string').map(p=>({id:p.id,name:p.name,label:'/prompts:'+p.name,description:'Saved Alma prompt',value:p.content,kind:'prompt'}))
+        ];
+        const q=String(query||'').toLowerCase();
+        this.tell({kind:'slashResults',requestId,items:items.filter(c=>c.label.toLowerCase().includes(q)||c.description.toLowerCase().includes(q)).slice(0,40),skills});
     }
     async receive(m) {
         if (!m || typeof m !== 'object') return;
@@ -145,44 +304,59 @@ class Chat {
             case 'refresh':
                 await this.refresh();
                 break;
-            case 'project':
-                if (m.id === '' || this.projects.some(w => w.id === m.id && !w.remoteHostId)) {
-                    this.project = m.id;
-                    await this.refresh();
-                }
-                break;
             case 'open':
-                if (typeof m.id === 'string' && this.threads.some(t => t.id === m.id)) await this.open(m.id);
+                await this.refresh();
+                if (this.owns(m.id)) await this.open(m.id);
                 break;
-            case 'addProject': {
-                const roots = localFolders();
-                if (!roots.length) throw Error('Open a local workspace first');
-                const choice = await vscode.window.showQuickPick(
-                    roots.map(r => ({ label: r.name, description: r.uri.fsPath, uri: r.uri })),
-                    { placeHolder: 'Add this VS Code folder to Alma' }
-                );
-                if (choice) {
-                    const real = await fs.realpath(choice.uri.fsPath);
-                    let w = this.projects.find(i => !i.remoteHostId && i.path === real);
-                    if (!w) w = await request('POST', '/api/workspaces', { path: real, name: choice.label });
-                    this.project = w.id;
-                    await this.refresh();
+            case 'new':
+                await this.newChat();
+                break;
+            case 'rename': {
+                if (!this.owns(m.id)) break;
+                const t=this.threads.find(t=>t.id===m.id);
+                const title=await vscode.window.showInputBox({title:'Rename Alma conversation',value:t.title||'',validateInput:v=>v.trim()?'':'Enter a title'});
+                if (title?.trim() && this.owns(m.id)) {await request('PUT','/api/threads/'+encodeURIComponent(m.id),{title:title.trim()});await this.refresh();}
+                break;
+            }
+            case 'delete': {
+                if (!this.owns(m.id)) break;
+                const t=this.threads.find(t=>t.id===m.id);
+                const action=await vscode.window.showWarningMessage('Delete "'+t.title+'" from the shared Alma server?',{modal:true},'Delete');
+                if(action==='Delete'&&this.owns(m.id)){await request('DELETE','/api/threads/'+encodeURIComponent(m.id));await this.refresh();}
+                break;
+            }
+            case 'refreshCapabilities':
+                await this.capabilities();
+                break;
+            case 'favorite': {
+                if (!this.owns(this.active) || typeof m.id !== 'string' || m.id.length > 1024) break;
+                await this.capabilities();
+                const values = this.modelSettings.favorites || [];
+                const favorites = values.includes(m.id) ? values.filter(v => v !== m.id) : [...values, m.id];
+                await request('PUT', '/api/settings', { favoriteModels: favorites });
+                await this.capabilities();
+                break;
+            }
+            case 'permission':
+                if (this.owns(m.threadId) && m.threadId === this.active && ['ask', 'auto', 'bypass'].includes(m.mode)) {
+                    await request('PUT', '/api/handoff/tool-approvals/grants', { threadId: this.active, mode: m.mode });
+                    await this.capabilities();
                 }
                 break;
-            }
-            case 'new': {
-                const w = this.projects.find(w => w.id === this.project && !w.remoteHostId);
-                if (!w) throw Error('Choose a local Alma project first');
-                const t = await request('POST', '/api/threads', { title: 'New Chat', workspaceId: w.id });
-                await this.refresh();
-                await this.open(t.id);
+            case 'slash':
+                if(typeof m.requestId==='string'&&typeof m.query==='string')await this.searchCommands(m.query.slice(0,512),m.requestId);
                 break;
-            }
+            case 'mention':
+                if (typeof m.requestId === 'string' && typeof m.query === 'string') await this.searchFiles(m.query.slice(0, 512), m.requestId);
+                break;
+            case 'copyText':
+                if (m.threadId === this.active && this.owns(this.active) && typeof m.value === 'string' && m.value.length <= 200000) await vscode.env.clipboard.writeText(m.value);
+                break;
             case 'copySession':
                 if (m.threadId === this.active && this.active) await vscode.env.clipboard.writeText(this.active);
                 break;
             case 'openComments':
-                await vscode.commands.executeCommand('workbench.action.focusCommentsPanel');
+                await this.openComments();
                 break;
             case 'reviewPick':
                 if (m.threadId === this.active) await this.reviews?.pick();
@@ -203,7 +377,8 @@ class Chat {
                 this.ready = true;
                 try {
                     await this.refresh();
-                    if (this.active) await this.open(this.active);
+                    if (this.active) { const id=this.active; this.active=''; await this.open(id); }
+                    else await this.capabilities();
                     await this.reviews?.sync();
                 } catch {
                     this.tell({ kind: 'offline' });
@@ -227,7 +402,10 @@ class Chat {
                 break;
             case 'file':
             case 'diff':
-                if (m.threadId === this.active && typeof m.value === 'string' && m.value.length < 4096) await openLink(this, m.value, m.kind === 'diff');
+                if (m.threadId === this.active && this.owns(this.active) && typeof m.value === 'string' && m.value.length < 4096) {
+                    if (m.kind === 'file' && /^https?:\/\//i.test(m.value)) await vscode.env.openExternal(vscode.Uri.parse(m.value));
+                    else await openLink(this, m.value, m.kind === 'diff');
+                }
                 break;
         }
     }
@@ -259,13 +437,25 @@ class Chat {
         }
     }
     async open(id) {
-        const t = this.threads.find(t => t.id === id);
-        if (!t || this.projects.find(w => w.id === t.workspaceId)?.remoteHostId) throw Error('Remote Alma projects are not supported in this version');
-        if (!(await this.command('open', id, ''))) throw Error('Alma chat did not acknowledge selection');
-        this.active = id;
-        this.project = t.workspaceId || '';
-        await this.onActive?.();
-        this.tell({ kind: 'active', id, project: this.project });
+        if (!this.owns(id)) throw Error('Conversation is not in the current VS Code workspace');
+        if (this.opening && this.openPromise) {
+            await this.openPromise.catch(()=>{});
+            if (this.active===id) return;
+            if (!this.owns(id)) throw Error('VS Code workspace changed');
+            return this.open(id);
+        }
+        if (this.active===id && this.ready) return;
+        this.opening = true;
+        const root = this.workspaceRoot;
+        this.openPromise=(async()=>{
+            if (!(await this.command('open', id, ''))) throw Error('Alma chat did not acknowledge selection');
+            if (root !== this.workspaceRoot || !this.owns(id)) throw Error('VS Code workspace changed');
+            this.active = id;
+            await this.onActive?.();
+            this.tell({ kind: 'active', id, project: this.project });
+            await this.capabilities(id);
+        })();
+        try { await this.openPromise; } finally { this.opening = false; this.openPromise=null; }
     }
     async insert(value, thread = this.active) {
         if (!thread || thread !== this.active) throw Error('Select the review’s original Alma chat first');
@@ -284,8 +474,10 @@ class Chat {
             w = this.projects.find(w => w.id === t?.workspaceId && !w.remoteHostId);
         if (!w) throw Error('The selected Alma chat does not belong to a local project');
         const root = await fs.realpath(w.path);
-        const editorRoots = await Promise.all(localFolders().map(f => fs.realpath(f.uri.fsPath).catch(() => '')));
-        if (!editorRoots.includes(root)) throw Error('Open the selected Alma worktree as a VS Code workspace first');
+        const current=await this.currentFolder();
+        if(!current || await canonical(current.uri.fsPath)!==await canonical(root))throw Error('Switch to the original VS Code workspace first');
+        const editorRoots = await Promise.all(localFolders().map(f => canonical(f.uri.fsPath)));
+        if (!editorRoots.includes(await canonical(root))) throw Error('Open the selected Alma worktree as a VS Code workspace first');
         return root;
     }
 }
@@ -375,7 +567,10 @@ function activate(ctx) {
         reviews = new Reviews(ctx, chat, before);
     chat.reviews = reviews;
     chat.onActive = () => reviews.restore();
+    const updateScope = () => { if (chat.view?.visible) void chat.refresh().catch(() => chat.tell({ kind: 'offline' })); };
     ctx.subscriptions.push(
+        vscode.window.onDidChangeActiveTextEditor(updateScope),
+        vscode.workspace.onDidChangeWorkspaceFolders(updateScope),
         vscode.window.registerWebviewViewProvider('alma.chat', chat, { webviewOptions: { retainContextWhenHidden: true } }),
         vscode.workspace.registerTextDocumentContentProvider('alma-before', { provideTextDocumentContent: uri => before.get(uri.query)?.text || '' })
     );
@@ -391,11 +586,13 @@ function activate(ctx) {
             )
         );
     cmd('alma.addSelection', async () => {
+        await chat.ensureInputChat();
         const c = await selection(chat);
         await chat.insert(c.path + ':' + c.line + '-' + c.endLine + ' (' + c.side + ')\n\n' + c.code);
     });
     cmd('alma.addFile', async uri => {
         uri = uri || vscode.window.activeTextEditor?.document.uri;
+        await chat.ensureInputChat();
         if (!uri || uri.scheme !== 'file') throw Error('Select a local file');
         const loc = await resolveFile(chat, uri.fsPath);
         const mt = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.gif': 'image/gif' }[

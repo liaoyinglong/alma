@@ -13,6 +13,8 @@ export function startChat(mountView) {
         active = '',
         thread = null,
         models = [],
+        modelSettings = {favorites: [], defaultModel: '', mcp: [], permission: ''},
+        mentionRequest = '', slashRequest = '', skillCatalog = [], mentionTimer = 0, slashTimer = 0,
         connected = false,
         ws = null,
         loadVersion = 0,
@@ -29,13 +31,13 @@ export function startChat(mountView) {
     const error = e => notice(e?.message || 'Alma request failed');
     const read = async (path, options) => {
         const r = await request(path, options);
-        if (!r.ok) throw Error('Alma HTTP ' + r.status);
+        if (!r.ok) {const data=await r.json().catch(()=>null);throw Error(data?.error?.message || data?.error || 'Alma HTTP '+r.status);}
         return r.json();
     };
     const post = (path, body, method = 'POST') => read(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const threadPath = () => '/api/threads/' + encodeURIComponent(active);
     const draftOf = (id = active) => {
-        if (!drafts.has(id)) drafts.set(id, { text: '', files: [], reviews: { count: 0, selected: [], text: '' } });
+        if (!drafts.has(id)) drafts.set(id, { text: '', files: [], reviews: { count: 0, selected: [], text: '' }, queue: [], toolMode: 'auto', mcp: null, fast: null });
         return drafts.get(id);
     };
     const status = () => {
@@ -48,6 +50,7 @@ export function startChat(mountView) {
             awaiting: pending,
             activity: thread?.isGenerating ? 'Generating…' : pending ? 'Waiting for server…' : '',
             threadReady: !!thread,
+            queue: d.queue.map(q => ({id:q.id,text:q.text,fileCount:q.files.length})),
             sendDisabled:
                 !active ||
                 !connected ||
@@ -62,26 +65,37 @@ export function startChat(mountView) {
         view.update({
             activeTitle: (catalog.threads || []).find(t => t.id === active)?.title || '',
             project: catalog.project || '',
-            projects: (catalog.projects || []).map(w => ({ id: w.id, title: (w.parent ? '↳ ' : '') + w.name + (w.branch ? ' · ' + w.branch : '') })),
-            threads: (catalog.threads || [])
-                .filter(t => !catalog.project || t.workspaceId === catalog.project)
-                .map(t => ({ id: t.id, title: (t.busy ? '• ' : '') + t.title })),
+            workspaceName: catalog.workspaceName || '',
+            workspaceReady: !!catalog.workspaceReady,
+            threads: (catalog.threads || []).map(t => ({ id: t.id, title: (t.busy ? '• ' : '') + t.title, updatedAt: t.updatedAt })),
             remote: !!catalog.remote,
         });
     }
     function modelDraw() {
-        const model = thread?.model || '';
-        const opts = models.map(m => ({ id: m.providerId + ':' + m.id, title: m.name || m.id }));
-        if (model && !opts.some(o => o.id === model)) opts.push({ id: model, title: model });
-        const current = models.find(m => m.providerId + ':' + m.id === model),
-            levels = current?.capabilities?.reasoningLevels || [],
-            efforts = levels.map(l => ({
-                id: typeof l === 'string' ? l : l.value || l.id,
-                title: typeof l === 'string' ? l : l.label || l.name || l.value || l.id,
-            }));
+        const model = thread?.model || modelSettings.defaultModel || '';
+        const unique = new Map();
+        for (const m of models) {
+            const id = m.providerId + ':' + m.id;
+            if (!unique.has(id)) unique.set(id, { id, title: m.name || m.id, provider: m.providerName || m.providerId, providerId: m.providerId, providerType: m.providerType, description: typeof m.description === 'string' ? m.description : '' });
+        }
+        const opts = [...unique.values()];
+        if (model && !unique.has(model)) opts.push({ id: model, title: model, provider: 'Current model' });
+        const current = models.find(m => m.providerId + ':' + m.id === model), caps = current?.capabilities || {};
+        const levels = current?.providerType === 'acp' ? (caps.acpEffortLevels || []) : (caps.reasoningLevels || []);
+        const efforts = levels.map(l => ({ id: typeof l === 'string' ? l : l.value || l.id, title: typeof l === 'string' ? l : l.label || l.name || l.value || l.id })).filter(l => l.id);
         const effort = thread?.reasoningEffort || '';
         if (effort && !efforts.some(o => o.id === effort)) efforts.push({ id: effort, title: effort });
-        view.update({ model, models: opts, effort, efforts, effortDisabled: !active || (!levels.length && !current?.capabilities?.reasoning) });
+        const supportsFast = !!(caps.acpFastMode || caps.serviceTiers?.includes('priority'));
+        view.update({ model, models: opts, effort, efforts, effortDisabled: !active || !levels.length, favorites: modelSettings.favorites || [], permission: modelSettings.permission || '',
+            mcp: modelSettings.mcp || [], enabledMcp: draftOf().mcp || (modelSettings.mcp || []).map(s => s.id), toolMode: draftOf().toolMode, supportsFast, fast: !!(draftOf().fast ?? thread?.fastMode) });
+    }
+    async function refreshUsage() {
+        const id=active, model=thread?.model||modelSettings.defaultModel;
+        if(!id||!model){view.update({contextUsage:null});return;}
+        try {
+            const r=await read('/api/threads/'+encodeURIComponent(id)+'/context-usage?model='+encodeURIComponent(model));
+            if(id===active && model===(thread?.model||modelSettings.defaultModel) && Number.isFinite(r.usagePercent)&&Number.isFinite(r.contextWindow)&&r.contextWindow>0&&Number.isFinite(r.totalTokens))view.update({contextUsage:r});
+        } catch { if(id===active)view.update({contextUsage:null}); }
     }
     const box = e => (e ? { w: e.clientWidth, sw: e.scrollWidth, h: e.clientHeight, sh: e.scrollHeight, right: e.getBoundingClientRect().right } : null);
     function layoutState() {
@@ -143,6 +157,12 @@ export function startChat(mountView) {
                             },
                             layout: layoutState(),
                             historyOpen: !!$('historyPopup'),
+                            historyTitles: [...document.querySelectorAll('#historyPopup .popup-item')].map(x=>x.textContent),
+                            projectSelectorPresent: !!$('projects'),
+                            workspaceName: catalog.workspaceName,
+                            modelGroups: [...document.querySelectorAll('.model-group-title')].map(x=>x.textContent),
+                            permission:modelSettings.permission, favorites:modelSettings.favorites,
+                            queue: draftOf().queue.map(q=>q.text),
                             modelOpen: !!$('modelPopup'),
                             attachments: draftOf().files.map(f => ({ id: f.id, name: f.name, uploaded: !!f.url })),
                             text: $('messages').innerText,
@@ -277,7 +297,7 @@ export function startChat(mountView) {
             render();
             notice('Conversation was removed on Alma. Its local draft is retained in this window.');
         }
-        if (frame.type === 'thread_created' || frame.type === 'thread_deleted' || frame.type === 'thread_updated') {
+        if (frame.type === 'catalog_changed' || frame.type === 'thread_created' || frame.type === 'thread_deleted' || frame.type === 'thread_updated') {
             emit({ kind: 'refresh' });
             if (d.id === active && frame.type === 'thread_updated') {
                 thread = { ...thread, ...d };
@@ -292,7 +312,7 @@ export function startChat(mountView) {
         if (['generation_completed', 'generation_stopped', 'generation_error'].includes(frame.type) && id === active) {
             if (thread) thread.isGenerating = false;
             resnapshot();
-            if (frame.type === 'generation_error') notice('Generation failed on Alma.');
+            if (frame.type === 'generation_error') { notice('Generation failed on Alma. Queued messages were retained.'); draftOf().queuePaused = true; }
             status();
             return;
         }
@@ -345,6 +365,8 @@ export function startChat(mountView) {
             view.update({ older: t.messagesOffset > 0 });
             modelDraw();
             render();
+            void refreshUsage();
+            flushQueue();
             if (changesOpen) loadChanges().catch(error);
             if (pendingTurns.has(target) && !thread.isGenerating && connected) {
                 notice('Previous send not confirmed. It will not be resent automatically.');
@@ -395,9 +417,10 @@ export function startChat(mountView) {
     async function openThread(id) {
         if (id === active && thread) return;
         active = id;
+        skillCatalog=[];view.update({slashes:[],mentions:[]});
         thread = null;
         olderCount = 80;
-        view.update({ recover: pendingTurns.has(id), changes: [] });
+        view.update({ recover: pendingTurns.has(id), changes: [], contextUsage:null });
         store.reset([]);
         view.timeline([]);
         catalogDraw();
@@ -410,47 +433,97 @@ export function startChat(mountView) {
             $('scroll').scrollTop = $('scroll').scrollHeight;
         });
     }
-    function send(retry = false, messageId = null) {
+    function captureDraft() {
+        const d = draftOf();
+        return { id: crypto.randomUUID(), text: d.text, files: d.files.slice(),
+            references: d.reviews.selected.map(r => ({ id: r.id, revision: r.revision })),
+            reviewText: d.reviews.text || '', reviews: d.reviews.selected.slice() };
+    }
+    function clearDraft(d) {
+        d.text = ''; d.files = [];
+        if (d.reviews.selected.length) {
+            d.reviewSyncPending = true;
+            d.reviews.selected = []; d.reviews.text = '';
+            emit({ kind: 'reviewClear', threadId: active });
+        }
+        drawDraft();
+    }
+    async function send(retry = false, messageId = null, forceSteer = false, queuedItem = null) {
         if (!active || !thread || !connected || ws?.readyState !== 1) throw Error('Connect to Alma first');
-        if (pendingTurns.has(active)) throw Error('Previous send has not been confirmed; reconnect or inspect the conversation first');
-        const d = draftOf(),
-            text = d.text,
-            references = d.reviews.selected.map(r => ({ id: r.id, revision: r.revision })),
-            outgoing = d.reviews.text ? draftAppend(text, d.reviews.text) : text,
-            parts = d.files.filter(f => f.url).map(f => ({ type: 'file', url: f.url, mediaType: f.mediaType, filename: f.name }));
+        if (pendingTurns.has(active)) throw Error('Previous send has not been confirmed; inspect the conversation first');
+        const d = draftOf(), item = queuedItem || captureDraft();
+        const outgoing = item.reviewText ? draftAppend(item.text, item.reviewText) : item.text;
+        if(!retry&&!queuedItem&&outgoing.trim()==='/compact'&&!item.files.length) {
+            const target=active;
+            if(thread.isGenerating)throw Error('Wait for the active response before compacting');
+            notice('Compacting conversation…');
+            const result=await post(threadPath()+'/compact',thread.model?{model:thread.model}:{});
+            if(result.success===false)throw Error(result.error||'Compaction failed');
+            if(target===active){d.text='';drawDraft();notice('Conversation compacted');await loadSnapshot(target);}
+            return;
+        }
+        const selectedSkills=[...new Set(Array.from(outgoing.matchAll(/<([^>\n]+)>/g),x=>x[1].trim()))].map(name=>skillCatalog.find(s=>s.name===name)).filter(Boolean).map(s=>({id:s.id,name:s.name}));
+        const parts = item.files.filter(f => f.url).map(f => ({ type: 'file', url: f.url, mediaType: f.mediaType, filename: f.name }));
         if (!retry) {
-            if (d.files.some(f => f.uploading)) throw Error('Wait for attachments');
+            if (item.files.some(f => f.uploading)) throw Error('Wait for attachments');
             if (!outgoing.trim() && !parts.length) return;
+            if (thread.isGenerating && !forceSteer && !queuedItem) {
+                d.queue.push(item); d.queuePaused = false; clearDraft(d); return;
+            }
             parts.push({ type: 'text', text: outgoing });
         }
         const id = crypto.randomUUID();
         const data = {
-            threadId: active,
-            model: thread.model || undefined,
-            tools: ['__auto__'],
-            enabledMCPServerIds: [],
+            threadId: active, model: thread.model || modelSettings.defaultModel || undefined,
+            tools: d.toolMode === 'none' ? [] : ['__auto__'],
+            enabledMCPServerIds: d.toolMode === 'none' ? [] : (d.mcp || (modelSettings.mcp || []).map(s => s.id)),
             userMessage: retry ? null : { role: 'user', parts },
-            retryOfMessageId: retry ? messageId : null,
-            replaceMessageId: null,
+            retryOfMessageId: retry ? messageId : null, replaceMessageId: null,
             reasoningEffort: thread.reasoningEffort || undefined,
-            userMessageMetadata: { ...(retry ? {} : { optimisticId: id }), sentAtTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone },
+            ...(typeof (d.fast ?? thread.fastMode) === 'boolean' ? {fastMode: d.fast ?? thread.fastMode} : {}),
+            userMessageMetadata: { ...(retry ? {} : { optimisticId: id }), sentAtTimeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, ...(selectedSkills.length?{slashSelectedSkills:selectedSkills}:{}) },
             fromQuickChat: false,
         };
+        // Keep a queued row unless transmission reached the socket. Like
+        // other pending turns, never automatically repeat an unconfirmed send.
         ws.send(JSON.stringify({ type: !retry && thread.isGenerating ? 'steer_generation' : 'generate_response', data }));
         if (!retry) {
-            pendingTurns.set(active, { id, text, files: d.files, references });
-            d.text = '';
-            d.files = [];
+            pendingTurns.set(active, { ...item, id });
+            if (queuedItem) d.queue = d.queue.filter(q => q.id !== queuedItem.id);
+            else { d.text = ''; d.files = []; }
             drawDraft();
             setTimeout(() => {
                 if (pendingTurns.get(data.threadId)?.id === id && active === data.threadId) {
                     notice('Send not yet confirmed by Alma. Check the conversation or restore the draft.');
-                    view.update({ recover: true });
-                    resnapshot();
+                    view.update({ recover: true }); resnapshot();
                 }
             }, 5000);
         }
         status();
+    }
+    function flushQueue() {
+        const d = draftOf();
+        if (!active || !thread || thread.isGenerating || !connected || pendingTurns.has(active) || d.queuePaused || !d.queue.length) return;
+        void send(false, null, false, d.queue[0]).catch(e=>{d.queuePaused=true;error(e);});
+    }
+    function queueAction(id, action) {
+        const d = draftOf(), item = d.queue.find(q => q.id === id);
+        if (!item) return;
+        if (action === 'steer') return send(false, null, true, item);
+        d.queue = d.queue.filter(q => q.id !== id);
+        if (action === 'restore') {
+            d.text = draftAppend(d.text, item.text);
+            d.files.push(...item.files);
+            if (item.reviewText) {
+                // Restored references carry exact original id/revision even
+                // though their native selection was cleared at enqueue.
+                d.reviews.selected.push(...(item.reviews || []));
+                d.reviews.text = draftAppend(d.reviews.text, item.reviewText);
+            }
+        }
+        if (action === 'remove') for (const f of item.files) if(f.preview) URL.revokeObjectURL(f.preview);
+        d.queuePaused = false;
+        drawDraft();
     }
     function recoverDraft() {
         const p = pendingTurns.get(active);
@@ -458,6 +531,7 @@ export function startChat(mountView) {
         const d = draftOf();
         d.text = draftAppend(d.text, p.text);
         d.files.push(...p.files);
+        if (p.reviewText && !d.reviews.text) { d.reviews.text = p.reviewText; d.reviews.selected = p.reviews || []; }
         pendingTurns.delete(active);
         drawDraft();
         view.update({ recover: false });
@@ -517,7 +591,17 @@ export function startChat(mountView) {
     AlmaBridge.listen = m => {
         if (m.kind === 'catalog') {
             catalog = m;
+            if (active && !(m.threads || []).some(t => t.id === active)) {
+                active = ''; thread = null; loadVersion++; loading = false; queued = [];
+                modelSettings.permission = ''; skillCatalog=[];view.update({slashes:[],mentions:[],contextUsage:null});store.reset([]); view.timeline([]); drawDraft(); modelDraw(); drawHandoffs();
+            }
             catalogDraw();
+        } else if (m.kind === 'capabilities' && (!m.threadId || m.threadId === active)) {
+            modelSettings = m; modelDraw(); snapshotState();
+        } else if (m.kind === 'mentionResults' && m.requestId === mentionRequest) {
+            view.update({mentions:m.files || []});
+        } else if (m.kind === 'slashResults' && m.requestId === slashRequest) {
+            skillCatalog = m.skills || []; view.update({slashes:m.items||[]});
         } else if (m.kind === 'active') {
             catalog.active = m.id;
             catalog.project = m.project;
@@ -540,6 +624,12 @@ export function startChat(mountView) {
             } else if (target === 'recorded') $('changes').querySelector('button')?.click();
             else if (target === 'send') $('send').click();
             else if (target === 'history') $('historyButton').click();
+            else if (target === 'newChat') $('new').click();
+            else if (target === 'nativeComments') { $('moreButton').click();setTimeout(()=>$('nativeComments')?.click(),70); }
+            else if (target === 'modelSearch') {const el=$('modelPopup')?.querySelector('input');if(el){el.value=m.value;el.dispatchEvent(new InputEvent('input',{bubbles:true}));}}
+            else if (target === 'favorite') [...document.querySelectorAll('.model-star')].find(x=>x.getAttribute('aria-label')==='Favorite '+m.value)?.click();
+            else if (target === 'toolsMenu') $('composerAdd')?.click();
+            else if (target === 'permission') [...document.querySelectorAll('.composer-more button')].find(x=>x.textContent===m.value)?.click();
             else if (target === 'modelOpen') $('modelButton').click();
             else if (target === 'modelDone') $('modelDone')?.click();
             else if (target === 'copySession') $('copySession').click();
@@ -588,10 +678,8 @@ export function startChat(mountView) {
                 dt.items.add(new File([bytes], 'dropped.png', { type: 'image/png' }));
                 document.body.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true }));
             } else if (target === 'model' || target === 'effort') {
-                const select = $(target);
-                if (!select) return;
-                select.value = m.value;
-                select.dispatchEvent(new Event('change', { bubbles: true }));
+                const choice = [...document.querySelectorAll('[data-' + target + '-id]')].find(n => n.dataset[target+'Id'] === m.value);
+                choice?.click();
             }
             snapshotState();
         }
@@ -611,6 +699,7 @@ export function startChat(mountView) {
             refreshHandoffs();
         },
         copySession: () => emit({ kind: 'copySession', threadId: active }),
+        copy: value=>emit({kind:'copyText',threadId:active,value}),
         reviewPick: () => emit({ kind: 'reviewPick', threadId: active }),
         reviewClear: () => {
             draftOf().reviewSyncPending = true;
@@ -618,18 +707,28 @@ export function startChat(mountView) {
             emit({ kind: 'reviewClear', threadId: active });
         },
         openComments: () => emit({ kind: 'openComments' }),
-        project: id => emit({ kind: 'project', id }),
         open: id => {
             if (id) emit({ kind: 'open', id });
         },
         newThread: () => emit({ kind: 'new' }),
-        addProject: () => emit({ kind: 'addProject' }),
+        rename: id=>emit({kind:'rename',id}),
+        deleteThread: id=>emit({kind:'delete',id}),
         edit: updateDraft,
-        send: act(() => send()),
+        send: act(steer => send(false, null, !!steer)),
+        queueAction: act(queueAction),
+        favorite: id => emit({kind:'favorite',id}),
+        refreshModels: act(async()=>{const r=await read('/api/models');models=r.data||[];modelDraw();emit({kind:'refreshCapabilities'});}),
+        permission: mode => emit({kind:'permission',mode,threadId:active}),
+        toolMode: mode => {draftOf().toolMode=mode; modelDraw();},
+        toggleMcp: id => {const d=draftOf(),v=d.mcp || (modelSettings.mcp||[]).map(s=>s.id); d.mcp=v.includes(id)?v.filter(x=>x!==id):[...v,id]; modelDraw();},
+        fast: act(async()=>{if(!active)return; const v=!(draftOf().fast ?? thread?.fastMode); await post(threadPath(),{fastMode:v},'PUT');draftOf().fast=v;await loadSnapshot();}),
+        mention: query => {clearTimeout(mentionTimer);mentionRequest=crypto.randomUUID();view.update({mentions:[]});mentionTimer=setTimeout(()=>emit({kind:'mention',requestId:mentionRequest,query}),120);},
+        slash: query => {clearTimeout(slashTimer);slashRequest=crypto.randomUUID();view.update({slashes:[]});slashTimer=setTimeout(()=>emit({kind:'slash',requestId:slashRequest,query}),120);},
         retry: act(id => send(true, id)),
         recover: recoverDraft,
         stop: act(() => {
             if (!connected) throw Error('Not connected');
+            draftOf().queuePaused = true;
             ws.send(JSON.stringify({ type: 'stop_generation', data: { threadId: active } }));
         }),
         model: act(async id => {
@@ -668,7 +767,7 @@ export function startChat(mountView) {
         },
         file: nativeLink,
         imageURL,
-        approve: act((id, action) => respond('approvals', id, { action })),
+        approve: act((id, action, reason) => respond('approvals', id, { action, ...(reason?{reason}:{}) })),
         answer: act((id, action, answers) => respond('questions', id, { action, answers })),
         quote: () => {
             if (selectedText)

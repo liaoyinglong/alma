@@ -76,3 +76,32 @@ test('Alma delta watermark, duplicate, gap, epoch and streamed tool tail',()=>{
  assert.deepEqual(fileChange({type:'edit',filePath:'a.ts',oldString:'old',newString:'new'}),{path:'a.ts',before:'old',after:'new',excerpt:true});
  assert.equal(fileChange({type:'write',filePath:'a.ts',content:'new'}).before,null);
 });
+
+test('exact VS Code folder and worktree scope never admits global, remote or sibling histories', async () => {
+ const {bindWorkspace,threadEvent,offeredSkills}=require('../workspace-scope.cjs');
+ const tmp=await fs.mkdtemp(path.join(os.tmpdir(),'alma-vscode-scope-'));
+ try {
+   const root=path.join(tmp,'repo'),worktree=path.join(tmp,'other');
+   await fs.mkdir(root);await fs.mkdir(worktree);
+   const projects=[{id:'p',path:root},{id:'remote',path:root,remoteHostId:'other'},{id:'w',path:worktree,parentWorkspaceId:'p'}];
+   const threads=[{id:'inside',workspaceId:'p'},{id:'remote-thread',workspaceId:'remote'},{id:'other-thread',workspaceId:'w'},{id:'global'}];
+   const a=await bindWorkspace(root,projects,threads);
+   assert.deepEqual(a.threads.map(t=>t.id),['inside']);
+   assert.deepEqual((await bindWorkspace(worktree,projects,threads)).threads.map(t=>t.id),['other-thread']);
+   assert.deepEqual((await bindWorkspace('',projects,threads)).threads,[]);
+   const allowed=id=>a.threads.some(t=>t.id===id);
+   assert.equal(threadEvent({type:'message_added',data:{threadId:'global'}},allowed,new Set(['p'])),null);
+   assert.deepEqual(threadEvent({type:'thread_created',data:{id:'secret',workspaceId:'w',title:'Elsewhere'}},allowed,new Set(['p'])),{type:'catalog_changed',data:{}});
+   assert.deepEqual(threadEvent({type:'generating_snapshot',data:{ids:['inside','global'],compacting:['other-thread']}},allowed,new Set(['p'])).data,{ids:['inside'],compacting:[]});
+   const policy={excluded:['memory-management'],optional:['scheduler']};
+   const skills=[{name:'memory-management',id:'b',source:'bundled',enabled:true},{name:'memory-management',id:'u',source:'project',enabled:true},{name:'scheduler',id:'s',source:'bundled',enabled:true},{name:'scheduler',id:'e',source:'bundled',enabled:true,enabledExplicit:true}];
+   assert.deepEqual(offeredSkills(skills,policy).map(x=>x.id),['u','e']);
+ } finally {await fs.rm(tmp,{recursive:true,force:true})}
+});
+
+test('older extension hosts use the pinned local WebSocket fallback',()=>{
+ const {hostWebSocket}=require('../transport.cjs');
+ const prior=globalThis.WebSocket;
+ try {globalThis.WebSocket=undefined;assert.equal(typeof hostWebSocket(),'function');}
+ finally {globalThis.WebSocket=prior}
+});

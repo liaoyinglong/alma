@@ -69,7 +69,7 @@ function Icon(props: { name: 'history' | 'copy' | 'plus' | 'more' | 'chevron' | 
         </svg>
     );
 }
-function ProjectPicker(props: { state: ViewState; actions: Actions }) {
+function ChatHeader(props: { state: ViewState; actions: Actions }) {
     const [panel, setPanel] = createSignal<'history' | 'more' | null>(null),
         [query, setQuery] = createSignal('');
     const toggle = (p: 'history' | 'more') => setPanel(panel() === p ? null : p);
@@ -90,9 +90,10 @@ function ProjectPicker(props: { state: ViewState; actions: Actions }) {
         <header class="toolbar">
             <div class="bar toolbar-row">
                 <span class={['connection-dot', { online: props.state.connected }]} title={props.state.connected ? 'Alma connected' : 'Reconnecting to Alma'} />
-                <span class="thread-title" title={props.state.activeTitle || 'Alma'}>
-                    {props.state.activeTitle || 'Alma'}
-                </span>
+                <div class="header-title" title={props.state.workspaceName + ' · ' + (props.state.activeTitle || 'Alma')}>
+                    <span class="thread-title">{props.state.activeTitle || 'Alma'}</span>
+                    <Show when={props.state.workspaceName}><span class="workspace-tag">{props.state.workspaceName}</span></Show>
+                </div>
                 <button
                     id="copySession"
                     class="icon-btn"
@@ -118,7 +119,7 @@ function ProjectPicker(props: { state: ViewState; actions: Actions }) {
                     class="icon-btn"
                     title="New chat"
                     aria-label="New chat"
-                    disabled={!props.state.project}
+                    disabled={!props.state.workspaceReady || !props.state.connected}
                     onClick={() => {
                         close();
                         props.actions.newThread();
@@ -145,15 +146,7 @@ function ProjectPicker(props: { state: ViewState; actions: Actions }) {
                         if (e.key === 'Escape') close();
                     }}
                 >
-                    <div class="popup-title">Session history</div>
-                    <Select
-                        id="projects"
-                        label="Alma project or worktree"
-                        placeholder="Choose project"
-                        value={props.state.project}
-                        options={props.state.projects}
-                        onChange={props.actions.project}
-                    />
+                    <div class="popup-title">{props.state.workspaceName || 'Current workspace'} · History</div>
                     <input
                         class="search"
                         aria-label="Search conversations"
@@ -164,15 +157,13 @@ function ProjectPicker(props: { state: ViewState; actions: Actions }) {
                     <div class="popup-list">
                         <For each={items()} fallback={<div class="muted">No matching conversations</div>}>
                             {t => (
-                                <button
-                                    class={'popup-item ' + (props.state.active === t.id ? 'chosen' : '')}
-                                    onClick={() => {
-                                        props.actions.open(t.id);
-                                        close();
-                                    }}
-                                >
-                                    {t.title}
-                                </button>
+                                <div class="history-row">
+                                    <button class={'popup-item history-open ' + (props.state.active === t.id ? 'chosen' : '')} onClick={() => {props.actions.open(t.id);close();}}>
+                                        {t.title}
+                                    </button>
+                                    <button class="history-action" title="Rename conversation" aria-label={'Rename '+t.title} onClick={()=>props.actions.rename(t.id)}>✎</button>
+                                    <button class="history-action" title="Delete conversation" aria-label={'Delete '+t.title} onClick={()=>props.actions.deleteThread(t.id)}>×</button>
+                                </div>
                             )}
                         </For>
                     </div>
@@ -197,17 +188,6 @@ function ProjectPicker(props: { state: ViewState; actions: Actions }) {
                         Recorded changes
                     </button>
                     <button
-                        id="addProject"
-                        class="popup-item"
-                        disabled={props.state.remote}
-                        onClick={() => {
-                            close();
-                            props.actions.addProject();
-                        }}
-                    >
-                        Add VS Code workspace
-                    </button>
-                    <button
                         id="refresh"
                         class="popup-item"
                         onClick={() => {
@@ -218,6 +198,7 @@ function ProjectPicker(props: { state: ViewState; actions: Actions }) {
                         Refresh connection
                     </button>
                     <button
+                        id="nativeComments"
                         class="popup-item"
                         onClick={() => {
                             close();
@@ -280,6 +261,7 @@ function ToolPart(props: { part: Part; actions: Actions }) {
             <Show when={props.part.errorText}>
                 <p>{props.part.errorText}</p>
             </Show>
+            <button class="message-action" onClick={()=>props.actions.copy(JSON.stringify(props.part,null,2))}>Copy details</button>
             <Show when={props.part.stream}>
                 <pre>
                     {props.part.stream?.stdout || ''}
@@ -301,12 +283,12 @@ function MessagePart(props: { part: Part; actions: Actions }) {
     return (
         <Switch>
             <Match when={props.part.type === 'text'}>
-                <Markdown text={props.part.text || ''} open={open} />
+                <Markdown text={props.part.text || ''} open={open} copy={props.actions.copy} />
             </Match>
             <Match when={props.part.type === 'reasoning'}>
                 <details class="thinking">
                     <summary>Thinking{props.part.state === 'streaming' ? '…' : ''}</summary>
-                    <Markdown text={props.part.text || ''} open={open} />
+                    <Markdown text={props.part.text || ''} open={open} copy={props.actions.copy} />
                 </details>
             </Match>
             <Match when={props.part.type === 'file'}>
@@ -316,7 +298,7 @@ function MessagePart(props: { part: Part; actions: Actions }) {
                 <ToolPart part={props.part} actions={props.actions} />
             </Match>
             <Match when={props.part.type === 'source-url' || props.part.type === 'source-document'}>
-                <small>{props.part.title || props.part.url || props.part.sourceId}</small>
+                <Show when={props.part.url && /^https?:\/\//i.test(props.part.url)} fallback={<small>{props.part.title || props.part.url || props.part.sourceId}</small>}><button class="filelink" onClick={()=>props.actions.file(props.part.url!)}>{props.part.title || props.part.url}</button></Show>
             </Match>
             <Match when={props.part.type.startsWith('data-')}>
                 <details>
@@ -329,12 +311,17 @@ function MessagePart(props: { part: Part; actions: Actions }) {
 }
 function ChatRow(props: { entry: Entry; last: boolean; generating: boolean; actions: Actions }) {
     const row = props.entry.row;
-    const indexes = createMemo(() => Array.from({ length: row().message.parts.length }, (_, i) => i));
+    const isTool=(i:number)=>{const p=row().message.parts[i];return !!p&&(p.type==='dynamic-tool'||p.type.startsWith('tool-'));};
+    const groups=createMemo(()=>row().message.parts.map((_,i)=>i).filter(i=>!isTool(i)||i===0||!isTool(i-1)));
+    const groupItems=(start:number)=>{const indexes=[start];for(let i=start+1;i<row().message.parts.length&&isTool(i);i++)indexes.push(i);return indexes;};
     return (
         <article class={'message ' + (row().message.role === 'user' ? 'user' : 'assistant')}>
             <div class="label">{row().message.role === 'user' ? 'You' : 'Alma'}</div>
             <div class="content">
-                <For each={indexes()}>{i => <MessagePart part={row().message.parts[i]} actions={props.actions} />}</For>
+                <For each={groups()}>{i=><Show when={isTool(i)} fallback={<MessagePart part={row().message.parts[i]} actions={props.actions}/>}><details class="tools-group" open={props.generating&&props.last}>
+                    <summary>Used {groupItems(i).length} {groupItems(i).length===1?'tool':'tools'} <span class="tool-count">{props.generating&&props.last?'Working…':''}</span></summary>
+                    <For each={groupItems(i)}>{j=><MessagePart part={row().message.parts[j]} actions={props.actions}/>}</For>
+                </details></Show>}</For>
             </div>
             <Show when={props.last && !props.generating && row().message.role === 'assistant'}>
                 <button class="message-action" onClick={() => props.actions.retry(row().id)}>
@@ -367,7 +354,11 @@ function ChatTimeline(props: { state: ViewState; rows: Entry[]; actions: Actions
                 <div id="messages">
                     <Show
                         when={props.rows.length > 0}
-                        fallback={<div class="empty">{props.state.active ? 'No messages yet.' : 'Select an existing Alma conversation.'}</div>}
+                        fallback={<div class="empty chat-empty">
+                            <strong>{props.state.active ? 'What can I help with?' : props.state.workspaceReady ? 'Start a conversation' : 'Open a VS Code folder'}</strong>
+                            <p>{props.state.active ? 'Ask about your code, attach a file, or use @ to reference the workspace.' : props.state.remote ? 'A local Alma server cannot use remote workspace paths.' : props.state.workspaceReady ? 'Chats and history are tied to the current project.' : 'Open a local project to use its Alma history.'}</p>
+                            <Show when={!props.state.active && props.state.workspaceReady && props.state.connected}><button class="primary empty-new" onClick={() => props.actions.newThread()}>New chat</button></Show>
+                        </div>}
                     >
                         <For each={props.rows}>
                             {entry => <ChatRow entry={entry} last={props.rows.at(-1) === entry} generating={props.state.generating} actions={props.actions} />}
@@ -407,15 +398,18 @@ function ChatTimeline(props: { state: ViewState; rows: Entry[]; actions: Actions
     );
 }
 function ApprovalCard(props: { request: Approval; actions: Actions }) {
+    const [showReason,setShowReason]=createSignal(false),[reason,setReason]=createSignal('');
     return (
-        <div class="card">
+        <div class={'card approval-card '+(props.request.type==='danger'?'danger':'')}>
             <strong>{props.request.title || 'Tool approval needed'}</strong>
             <p>{props.request.message}</p>
             <div class="bar approval-buttons">
-                <button onClick={() => props.actions.approve(props.request.requestId, 'allow_once')}>Allow once</button>
-                <button onClick={() => props.actions.approve(props.request.requestId, 'allow_always')}>Allow always</button>
-                <button onClick={() => props.actions.approve(props.request.requestId, 'deny')}>Deny</button>
+                <button onClick={() => props.actions.approve(props.request.requestId, 'allow_once')}>{props.request.confirmLabel || 'Allow once'}</button>
+                <button onClick={() => props.actions.approve(props.request.requestId, 'allow_always')}>Allow in this chat</button>
+                <button onClick={() => props.actions.approve(props.request.requestId, 'deny')}>{props.request.cancelLabel || 'Deny'}</button>
+                <button onClick={()=>setShowReason(!showReason())}>Deny with reason</button>
             </div>
+            <Show when={showReason()}><input aria-label="Denial reason" value={reason()} onInput={e=>setReason(e.currentTarget.value)}/><button disabled={!reason().trim()} onClick={()=>props.actions.approve(props.request.requestId,'deny_with_reason',reason().trim())}>Send denial</button></Show>
         </div>
     );
 }
@@ -700,16 +694,64 @@ function AttachmentTray(props: { state: ViewState; actions: Actions }) {
         </>
     );
 }
+function ModelPicker(props: { state: ViewState; actions: Actions; close():void }) {
+    const [query,setQuery]=createSignal(''), [folded,setFolded]=createSignal<Set<string>>(new Set());
+    const matches = () => {
+        const q=query().trim().toLowerCase();
+        return props.state.models.filter(m=>[m.title,m.id,m.provider,m.description].some(v=>v?.toLowerCase().includes(q)));
+    };
+    const groups=createMemo(()=>{
+        const result = new Map<string,{name:string;models:Option[]}>();
+        for (const m of matches()) {
+            const key=m.providerId || m.provider || 'other';
+            if(!result.has(key))result.set(key,{name:m.provider || 'Models',models:[]});
+            result.get(key)!.models.push(m);
+        }
+        return [...result.entries()].sort((a,b)=>Number(b[1].models.some(m=>m.id===props.state.model))-Number(a[1].models.some(m=>m.id===props.state.model)));
+    });
+    const favorites=()=>matches().filter(m=>props.state.favorites.includes(m.id));
+    function Row(p:{model:Option}) {
+        return <div class={'model-option '+(p.model.id===props.state.model?'chosen':'')}>
+            <button class="model-select" data-model-id={p.model.id} title={p.model.description || p.model.id}
+                onClick={()=>props.actions.model(p.model.id)}>
+                <span class="model-name">{p.model.title}</span>
+                <Show when={p.model.id===props.state.model}><span class="model-check" aria-label="Selected">✓</span></Show>
+            </button>
+            <button class="model-star" title={props.state.favorites.includes(p.model.id)?'Remove favorite':'Favorite model'} aria-label={'Favorite '+p.model.title}
+                onClick={()=>props.actions.favorite(p.model.id)}>{props.state.favorites.includes(p.model.id)?'★':'☆'}</button>
+        </div>;
+    }
+    return <div id="modelPopup" class="popup model-popup" onKeyDown={e=>{if(e.key==='Escape')props.close()}}>
+        <div class="model-search-row"><input type="search" aria-label="Search models" placeholder="Search models…" value={query()} onInput={e=>setQuery(e.currentTarget.value)} ref={el=>queueMicrotask(()=>el.focus())}/></div>
+        <div class="model-results">
+            <Show when={favorites().length}><div class="model-group-title">Favorites</div><For each={favorites()}>{m=><Row model={m}/>}</For></Show>
+            <For each={groups()} fallback={<div class="muted">No matching models. Configure a model in Alma.</div>}>{([key,g])=>
+                <section class="model-group">
+                    <button class="model-group-title" aria-expanded={!folded().has(key)||!!query()?"true":"false"} onClick={()=>{const n=new Set(folded());n.has(key)?n.delete(key):n.add(key);setFolded(n)}}><span>{g.name}</span><span class="model-count">{g.models.length} {folded().has(key)?'›':'⌄'}</span></button>
+                    <Show when={!folded().has(key)||!!query()}><For each={g.models}>{m=><Row model={m}/>}</For></Show>
+                </section>
+            }</For>
+        </div>
+        <Show when={!props.state.effortDisabled}>
+            <div class="reasoning-row"><span>Reasoning</span><div class="reasoning-options"><For each={props.state.efforts}>{e=>
+                <button class={e.id===props.state.effort?'chosen':''} data-effort-id={e.id} onClick={()=>props.actions.effort(e.id)}>{e.title}</button>
+            }</For></div></div>
+        </Show>
+        <Show when={props.state.supportsFast}><button class="popup-item" onClick={()=>props.actions.fast()}>Fast mode <span class="right">{props.state.fast?'On':'Off'}</span></button></Show>
+        <button class="model-done" id="modelDone" onClick={props.close}>Done</button>
+    </div>;
+}
 function Composer(props: { state: ViewState; actions: Actions }) {
     let input!: HTMLTextAreaElement;
     let composing = false;
-    const [modelOpen, setModelOpen] = createSignal(false);
+    const [modelOpen, setModelOpen] = createSignal(false), [moreOpen,setMoreOpen]=createSignal(false), [mention,setMention]=createSignal<{start:number;end:number;query:string;kind:"file"|"slash"}|null>(null);
+    let filesInput!: HTMLInputElement;
     createEffect(
-        () => modelOpen(),
+        () => modelOpen() || moreOpen(),
         open => {
             if (!open) return;
             const closeOutside = (e: PointerEvent) => {
-                if (e.target instanceof Node && !document.querySelector('.composer-toolbar')?.contains(e.target)) setModelOpen(false);
+                if (e.target instanceof Node && !document.querySelector('.composer-toolbar')?.contains(e.target)) {setModelOpen(false);setMoreOpen(false);}
             };
             document.addEventListener('pointerdown', closeOutside);
             return () => document.removeEventListener('pointerdown', closeOutside);
@@ -737,6 +779,20 @@ function Composer(props: { state: ViewState; actions: Actions }) {
             return () => window.removeEventListener('resize', growFallback);
         }
     );
+    function detectMention() {
+        const pos=input.selectionStart, match=input.value.slice(0,pos).match(/(?:^|\s)([@/])([^\s@/]*)$/);
+        if (!match) {setMention(null);return;}
+        const q=match[2],kind=match[1]==='@'?'file':'slash';setMention({start:pos-q.length-1,end:pos,query:q,kind});kind==='file'?props.actions.mention(q):props.actions.slash(q);
+    }
+    function chooseMention(file:{path:string;name:string}) {
+        const found=mention(); if(!found)return;
+        const v=file.path.includes(' ') ? '"'+file.path+'"' : file.path;
+        insertCompletion(v,found);
+    }
+    function insertCompletion(v:string,found: {start:number;end:number}) {
+        const next=input.value.slice(0,found.start)+v+' '+input.value.slice(found.end);
+        props.actions.edit(next);setMention(null);queueMicrotask(()=>{input.focus();input.setSelectionRange(found.start+v.length+1,found.start+v.length+1)});
+    }
     function paste(e: ClipboardEvent) {
         const files = Array.from(e.clipboardData?.files || []);
         if (!files.length) return;
@@ -747,7 +803,21 @@ function Composer(props: { state: ViewState; actions: Actions }) {
     }
     return (
         <footer>
+            <Show when={props.state.queue.length}>
+                <div class="queue-tray"><div class="queue-title">{props.state.queue.length} queued {props.state.queue.length===1?'message':'messages'}</div>
+                    <For each={props.state.queue}>{q=><div class="queue-row"><span title={q.text}>{q.text || q.fileCount+' attachment(s)'}</span>
+                        <button title="Send now / steer" onClick={()=>props.actions.queueAction(q.id,'steer')}>↗</button>
+                        <button title="Restore draft" onClick={()=>props.actions.queueAction(q.id,'restore')}>↩</button>
+                        <button title="Remove from queue" onClick={()=>props.actions.queueAction(q.id,'remove')}>×</button></div>}</For>
+                </div>
+            </Show>
             <div class="composer">
+                <Show when={mention()?.kind==='file' && props.state.mentions.length}>
+                    <div class="popup mention-popup" role="listbox" aria-label="Workspace files"><For each={props.state.mentions}>{f=><button class="popup-item" onMouseDown={e=>e.preventDefault()} onClick={()=>chooseMention(f)}>{f.name}</button>}</For></div>
+                </Show>
+                <Show when={mention()?.kind==='slash' && props.state.slashes.length}>
+                    <div class="popup mention-popup slash-popup" role="listbox" aria-label="Alma slash commands"><For each={props.state.slashes}>{c=><button class="popup-item slash-option" onMouseDown={e=>e.preventDefault()} onClick={()=>{const at=mention();if(at)insertCompletion(c.value,at)}}><strong>{c.label}</strong><small>{c.kind==='agent'?'Agent command':c.description}</small></button>}</For></div>
+                </Show>
                 <AttachmentTray state={props.state} actions={props.actions} />
                 <textarea
                     id="draft"
@@ -755,10 +825,11 @@ function Composer(props: { state: ViewState; actions: Actions }) {
                     aria-label="Message Alma"
                     rows="1"
                     disabled={!props.state.active}
-                    placeholder="Message Alma…"
+                    placeholder={props.state.active ? 'Ask anything — @ for files, / for commands' : 'Open or start a chat…'}
                     onInput={e => {
                         props.actions.edit(e.currentTarget.value);
                         growFallback();
+                        detectMention();
                     }}
                     onCompositionStart={() => {
                         composing = true;
@@ -768,33 +839,45 @@ function Composer(props: { state: ViewState; actions: Actions }) {
                     }}
                     onPaste={paste}
                     onKeyDown={e => {
+                        if(e.key==='Escape') {setMention(null);setModelOpen(false);setMoreOpen(false);}
+                        if(e.key==='Enter' && !e.isComposing && !composing) {
+                            const at=mention();
+                            if(at?.kind==='file' && props.state.mentions.length){e.preventDefault();chooseMention(props.state.mentions[0]);return;}
+                            if(at?.kind==='slash' && props.state.slashes.length){e.preventDefault();insertCompletion(props.state.slashes[0].value,at);return;}
+                        }
                         if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !composing && !props.state.sendDisabled) {
                             e.preventDefault();
-                            props.actions.send();
+                            props.actions.send(e.ctrlKey || e.metaKey);
                         }
                     }}
                 />
                 <div class="bar composer-toolbar">
-                    <label class="attach icon-btn" title="Attach files">
-                        <Icon name="plus" />
-                        <input
-                            id="files"
-                            type="file"
-                            multiple
-                            aria-label="Attach files"
-                            onChange={e => {
-                                for (const f of Array.from(e.currentTarget.files || [])) props.actions.upload(f);
-                                e.currentTarget.value = '';
-                            }}
-                        />
-                    </label>
+                    <button class="icon-btn add-action" id="composerAdd" title="Add attachments or choose tools" aria-label="Add attachments or choose tools" disabled={!props.state.active} onClick={()=>{setMoreOpen(!moreOpen());setModelOpen(false);}}><Icon name="plus"/></button>
+                    <input id="files" ref={filesInput} type="file" multiple aria-label="Attach files" hidden onChange={e=>{for(const f of Array.from(e.currentTarget.files||[]))props.actions.upload(f);e.currentTarget.value='';}}/>
+                    <Show when={moreOpen()}>
+                        <div class="popup composer-more">
+                            <button class="popup-item" onClick={()=>{setMoreOpen(false);filesInput.click()}}>Attach files or images</button>
+                            <button class="popup-item" onClick={()=>{setMoreOpen(false);props.actions.reviewPick()}}>Native review comments</button>
+                            <div class="popup-title">Tools</div>
+                            <button class={'popup-item '+(props.state.toolMode==='auto'?'chosen':'')} onClick={()=>props.actions.toolMode('auto')}>Auto tools</button>
+                            <button class={'popup-item '+(props.state.toolMode==='none'?'chosen':'')} onClick={()=>props.actions.toolMode('none')}>No tools</button>
+                            <Show when={props.state.toolMode==='auto'&&props.state.mcp.length}>
+                                <div class="popup-title">MCP servers</div><For each={props.state.mcp}>{m=><label class="mcp-row"><input type="checkbox" checked={props.state.enabledMcp.includes(m.id)} onChange={()=>props.actions.toggleMcp(m.id)}/>{m.title}</label>}</For>
+                            </Show>
+                            <Show when={props.state.permission}>
+                                <div class="popup-title">Permission mode</div>
+                                <For each={['ask','auto','bypass']}>{mode=><button class={'popup-item '+(props.state.permission===mode?'chosen':'')} onClick={()=>{props.actions.permission(mode);setMoreOpen(false)}}>{mode==='ask'?'Ask before running':mode==='auto'?'Auto: dangerous commands ask':'Bypass: no tool approval'}</button>}</For>
+                            </Show>
+                        </div>
+                    </Show>
                     <button
                         id="modelButton"
                         class="model-trigger"
                         title={modelLabel() + (effortLabel() ? ' · ' + effortLabel() : '') + ' · Model and reasoning'}
                         aria-label="Model and reasoning"
                         aria-expanded={modelOpen() ? 'true' : 'false'}
-                        onClick={() => setModelOpen(!modelOpen())}
+                        disabled={!props.state.active}
+                        onClick={() => {if(!modelOpen())props.actions.refreshModels();setModelOpen(!modelOpen());setMoreOpen(false);}}
                     >
                         <span>
                             {modelLabel()}
@@ -802,39 +885,10 @@ function Composer(props: { state: ViewState; actions: Actions }) {
                         </span>
                         <Icon name="chevron" />
                     </button>
-                    <Show when={modelOpen()}>
-                        <div
-                            id="modelPopup"
-                            class="popup model-popup"
-                            onKeyDown={e => {
-                                if (e.key === 'Escape') setModelOpen(false);
-                            }}
-                        >
-                            <div class="popup-title">Model</div>
-                            <Select
-                                id="model"
-                                label="Model"
-                                placeholder="Current model"
-                                value={props.state.model}
-                                options={props.state.models}
-                                onChange={props.actions.model}
-                            />
-                            <div class="popup-title">Reasoning</div>
-                            <Select
-                                id="effort"
-                                label="Reasoning"
-                                placeholder="Default"
-                                value={props.state.effort}
-                                options={props.state.efforts}
-                                disabled={props.state.effortDisabled}
-                                onChange={props.actions.effort}
-                            />
-                            <button class="popup-item" id="modelDone" onClick={() => setModelOpen(false)}>
-                                Done
-                            </button>
-                        </div>
-                    </Show>
+                    <Show when={modelOpen()}><ModelPicker state={props.state} actions={props.actions} close={()=>setModelOpen(false)}/></Show>
+                    <Show when={props.state.permission && props.state.permission!=='ask'}><button class="permission-badge" title="Permission mode" onClick={()=>setMoreOpen(!moreOpen())}>{props.state.permission}</button></Show>
                     <span class="toolbar-spacer" />
+                    <Show when={props.state.contextUsage}><span class="context-usage" title={props.state.contextUsage!.totalTokens.toLocaleString()+' / '+props.state.contextUsage!.contextWindow.toLocaleString()+' context tokens'} aria-label="Context usage">{Math.round(props.state.contextUsage!.usagePercent)}%</span></Show>
                     <Show when={props.state.recover}>
                         <button id="restoreDraft" class="subtle" onClick={() => props.actions.recover()}>
                             Restore
@@ -849,8 +903,8 @@ function Composer(props: { state: ViewState; actions: Actions }) {
                     <button
                         id="send"
                         class="send-icon primary"
-                        title={props.state.generating ? 'Steer' : 'Send'}
-                        aria-label={props.state.generating ? 'Steer' : 'Send'}
+                        title={props.state.generating ? 'Queue follow-up (Ctrl/⌘+Enter to steer)' : 'Send'}
+                        aria-label={props.state.generating ? 'Queue follow-up' : 'Send'}
                         disabled={props.state.sendDisabled}
                         onClick={() => {
                             setModelOpen(false);
@@ -858,7 +912,7 @@ function Composer(props: { state: ViewState; actions: Actions }) {
                         }}
                     >
                         <Icon name="send" />
-                        <span>{props.state.generating ? 'Steer' : 'Send'}</span>
+                        <span>{props.state.generating ? 'Queue' : 'Send'}</span>
                     </button>
                 </div>
             </div>
@@ -901,7 +955,7 @@ export function mountView(actions: Actions) {
     render(
         () => (
             <>
-                <ProjectPicker state={state()} actions={actions} />
+                <ChatHeader state={state()} actions={actions} />
                 <div id="notice" role="status" hidden={!state().notice}>
                     {state().notice}
                 </div>

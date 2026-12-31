@@ -29,7 +29,11 @@ async function run() {
         isGenerating: false,
     };
     const blankThread = { ...thread, id: 'fixture-blank', title: 'New conversation' };
-    let sentEcho;
+    const foreign = { ...thread, id: 'foreign-thread', title: 'Foreign project secret', workspaceId: 'other-project' };
+    const global = { ...thread, id: 'global-thread', title: 'Global history secret', workspaceId: '' };
+    const createdThreads=[];
+    let favorites=[],permission='ask';
+    let sentEcho, queueEcho;
     const message = (id, role, content, depth) => ({
         id,
         threadId: thread.id,
@@ -40,7 +44,9 @@ async function run() {
         message('m1', 'user', 'Review this change in src/App.tsx.', 0),
         message('m2', 'assistant', 'The implementation is in [src/App.tsx:2](src/App.tsx:2).\n\nUse the existing shared type.', 1),
     ];
-    const workspaces = [{ id: 'fixture-project', name: 'Alma demo checkout', path: root, showInList: true }];
+    await fs.mkdir(path.join(root,'other-worktree'));
+    const workspaces = [{ id: 'fixture-project', name: 'Alma demo checkout', path: root, showInList: true },
+      {id:'other-project',name:'Other worktree',path:path.join(root,'other-worktree'),parentWorkspaceId:'fixture-project'}];
     const requests = [],
         approvals = [],
         questions = [];
@@ -51,8 +57,15 @@ async function run() {
         res.setHeader('Content-Type', 'application/json');
         const u = new URL(req.url, 'http://localhost');
         if (u.pathname === '/api/workspaces') res.end(JSON.stringify(workspaces));
-        else if (u.pathname === '/api/threads') res.end(JSON.stringify([thread, blankThread]));
+        else if (u.pathname === '/api/threads' && req.method==='POST') {
+            let body='';req.on('data',c=>body+=c);req.on('end',()=>{const v=JSON.parse(body);assert.equal(v.workspaceId,thread.workspaceId);const t={...thread,...v,id:'new-fixture-'+createdThreads.length};createdThreads.push(t);res.statusCode=201;res.end(JSON.stringify(t));});
+        }
+        else if (u.pathname === '/api/threads') res.end(JSON.stringify([thread, blankThread, foreign, global,...createdThreads]));
+        else if (createdThreads.some(t=>u.pathname==='/api/threads/'+t.id)) res.end(JSON.stringify({...createdThreads.find(t=>u.pathname==='/api/threads/'+t.id),messages:[]}));
+        else if (u.pathname.includes('foreign-thread')||u.pathname.includes('global-thread')) {res.statusCode=418;res.end(JSON.stringify({error:'foreign thread must never be requested'}));}
+
         else if (u.pathname === '/api/threads/' + blankThread.id) res.end(JSON.stringify({ ...blankThread, messages: [] }));
+        else if (u.pathname.endsWith('/context-usage')) res.end(JSON.stringify({usagePercent:7,totalTokens:7000,contextWindow:100000}));
         else if (u.pathname === '/api/threads/' + thread.id + '/file-writes')
             res.end(
                 JSON.stringify({ fileWrites: [{ type: 'edit', filePath: 'src/App.tsx', oldString: 'const count = 0;\n', newString: 'const count = 1;\n' }] })
@@ -87,7 +100,15 @@ async function run() {
                     ],
                 })
             );
-        else if (u.pathname === '/api/settings') res.end('{}');
+        else if (u.pathname === '/api/settings' && req.method==='PUT') {
+            let body='';req.on('data',c=>body+=c);req.on('end',()=>{favorites=JSON.parse(body).favoriteModels;res.end('{}')});
+        }
+        else if (u.pathname === '/api/settings') res.end(JSON.stringify({favoriteModels:favorites,chat:{defaultModel:'fixture:model'}}));
+        else if (u.pathname === '/api/mcp-servers') res.end(JSON.stringify([{id:'fixture-mcp',name:'Fixture MCP',enabled:true},{id:'off',name:'Disabled',enabled:false}]));
+        else if (u.pathname === '/api/handoff/tool-approvals/grants' && req.method==='PUT') {
+            let body='';req.on('data',c=>body+=c);req.on('end',()=>{const v=JSON.parse(body);assert.equal(v.threadId,thread.id);permission=v.mode;res.end('{}')});
+        }
+        else if (u.pathname === '/api/handoff/tool-approvals/grants') res.end(JSON.stringify({modes:{[thread.id]:permission},defaultMode:'ask',asks:true}));
         else if (u.pathname === '/api/workspaces/' + workspaces[0].id) res.end(JSON.stringify(workspaces[0]));
         else if (u.pathname === '/api/attachments/image' && req.method === 'POST') {
             const chunks = [];
@@ -152,9 +173,15 @@ async function run() {
                 const frame = JSON.parse(raw);
                 if (frame.type === 'generate_response') {
                     const d = frame.data;
+                    if(d.userMessage?.parts?.some(p=>p.type==='text'&&p.text==='Queued after current response')){
+                        assert.equal(d.threadId,thread.id);
+                        queueEcho={id:'queued-fixture',threadId:thread.id,metadata:{optimisticId:d.userMessageMetadata.optimisticId},message:{...d.userMessage,id:'queued'}};
+                        return;
+                    }
                     assert.equal(d.threadId, thread.id);
                     assert.equal(d.model, 'fixture:model2');
                     assert.equal(d.reasoningEffort, 'high');
+                    assert.deepEqual(d.enabledMCPServerIds,['fixture-mcp']);
                     assert.equal(d.userMessage.parts.filter(p => p.type === 'file').length, 2);
                     const m = {
                         id: 'sent-fixture',
@@ -311,6 +338,11 @@ async function run() {
         await resizeSidebar(400);
         await chat.tell({ kind: 'testClick', target: 'history' });
         await until(() => chat.testState?.historyOpen, 'native-size history popup');
+        assert.deepEqual(chat.threads.map(t=>t.id).sort(),[blankThread.id,thread.id].sort());
+        assert(!chat.testState.projectSelectorPresent);
+        assert(chat.testState.historyTitles.some(t=>t.includes('Review checkout')));
+        assert(!chat.testState.historyTitles.some(t=>t.includes('Foreign')||t.includes('Global')));
+        await assert.rejects(chat.open(foreign.id),/current VS Code workspace/);
         await shot('vscode-history');
         await chat.tell({ kind: 'testClick', target: 'history' });
         console.log('Alma phase: open thread');
@@ -353,7 +385,8 @@ async function run() {
         assert.equal(comment.mode, vscode.CommentMode.Preview);
         assert.equal(reviews.items[0].comment, 'Use the existing shared type as proposed.');
         await until(() => chat.testState?.reviewCount === 1, 'one native pending review');
-        await vscode.commands.executeCommand('workbench.action.focusCommentsPanel');
+        await chat.tell({kind:'testClick',target:'nativeComments'});
+        await pause(450);
         await shot('vscode-native-comments');
         await vscode.commands.executeCommand('alma.chat.focus');
         await chat.tell({ kind: 'testClick', target: 'reviewPick' });
@@ -498,7 +531,14 @@ async function run() {
         await chat.tell({ kind: 'testClick', target: 'pasteFile' });
         await until(() => chat.testState?.draft.includes('review notes.txt'), 'pasted nonimage becomes persisted path');
         await chat.tell({ kind: 'testClick', target: 'modelOpen' });
-        await until(() => chat.testState?.modelOpen, 'single model/reasoning popup');
+        await until(() => chat.testState?.modelOpen, 'searchable Alma model/reasoning popup');
+        await until(()=>chat.testState?.modelGroups.some(t=>t.includes('Fixture')),'provider group in actual DOM');
+        await chat.tell({kind:'testClick',target:'modelSearch',value:'Second'});
+        await pause(120);
+        await shot('vscode-alma-model-search');
+        await chat.tell({kind:'testClick',target:'favorite',value:'Second Model'});
+        await until(()=>favorites.includes('fixture:model2'),'favorite is persisted to Alma settings');
+        await chat.tell({kind:'testClick',target:'modelSearch',value:''});
         const geometry = chat.testState.viewport;
         assert(
             geometry.composerRight <= geometry.width &&
@@ -513,6 +553,11 @@ async function run() {
         await chat.tell({ kind: 'testClick', target: 'effort', value: 'high' });
         await until(() => thread.reasoningEffort === 'high', 'reasoning level persisted');
         await chat.tell({ kind: 'testClick', target: 'modelDone' });
+        await chat.tell({kind:'testClick',target:'toolsMenu'});
+        await pause(120);
+        await shot('vscode-alma-composer-tools');
+        await chat.tell({kind:'testClick',target:'permission',value:'Auto: dangerous commands ask'});
+        await until(()=>permission==='auto'&&chat.testState.permission==='auto','actual scoped permission API');
         await chat.tell({ kind: 'testClick', target: 'changes' }); // close recorded history after verifying its native Diff
         await shot('vscode-attachment');
         console.log('Alma phase: synthetic streaming message');
@@ -655,6 +700,25 @@ async function run() {
         );
         assert(reviews.items.every(i => i.sent && !i.selected));
         await shot('vscode-sent-fixture');
+        const priorSends=requests.filter(r=>r[0]==='WS'&&r[1].includes('generate_response')).length;
+        thread.isGenerating=true;
+        publish('thread_generating',{id:thread.id,isGenerating:true});
+        await until(()=>chat.testState?.viewport.stopRight,'running state for queue');
+        await setDraft('Queued after current response');
+        await chat.tell({kind:'testClick',target:'send'});
+        await until(()=>chat.testState?.queue.includes('Queued after current response'),'real queue row');
+        assert.equal(requests.filter(r=>r[0]==='WS'&&r[1].includes('generate_response')).length,priorSends);
+        await shot('vscode-alma-queued');
+        thread.isGenerating=false;
+        publish('generation_completed',{threadId:thread.id});
+        await until(()=>!!queueEcho,'queued message sent only after authoritative idle');
+        messages.push(queueEcho);
+        publish('message_added',queueEcho);
+        await until(()=>chat.testState?.queue.length===0&&chat.testState?.text.includes('Queued after current response'),'queued message acknowledged');
+
+        await chat.tell({kind:'testClick',target:'newChat'});
+        await until(()=>createdThreads.length===1&&chat.testState?.active===createdThreads[0].id,'actual new chat bound to current VS Code workspace');
+        assert(!requests.some(r=>typeof r[1]==='string'&&(r[1].includes('/foreign-thread')||r[1].includes('/global-thread'))));
     } finally {
         for (const ws of wss.clients) ws.terminate();
         wss.close();

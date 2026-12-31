@@ -11,7 +11,7 @@ function targetAllowed(route,method){
   try { p=decodeURIComponent(route.split('?')[0]); } catch { return false }
   if(/%(?:2e|2f|5c)|[\x00-\x1f\x7f]/i.test(p)||p.includes('//')||p.split('/').some(v=>v==='.'||v==='..'))return false;
   const reads=[
-    /^\/api\/threads\/[^/]+(?:\/file-writes)?$/,
+    /^\/api\/threads\/[^/]+(?:\/(?:file-writes|context-usage))?$/,
     /^\/api\/(?:threads|models)$/,
     /^\/api\/(?:attachments|gallery)\/[^/]+(?:\/[^/]+)*$/,
     /^\/api\/handoff\/(?:tool-approvals|user-questions)$/,
@@ -20,6 +20,7 @@ function targetAllowed(route,method){
   const write=[
     /^PUT \/api\/threads\/[^/]+$/,
     /^POST \/api\/attachments\/(?:image|file)$/,
+    /^POST \/api\/threads\/[^/]+\/compact$/,
     /^POST \/api\/handoff\/(?:tool-approvals|user-questions)$/,
   ];
   return write.some(r=>r.test(method+' '+p));

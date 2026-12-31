@@ -1,30 +1,50 @@
 # Alma Lite for VS Code
 
-Local, lightweight client of the Alma server already running. Uses the same project/worktree IDs, conversation IDs, REST and WebSocket protocol as native desktop and Android. No new agent, daemon, ACP adapter, chat database or server.
+A JS/Solid 2 client of the running Alma server. Your desktop and VS Code use the same workspace records, conversation IDs, model/ACP configuration, SQLite history and HTTP/WebSocket protocol. No separate Agent, harness, daemon, local chat database or model API.
 
 ## Build and install
 
 From the repository root:
 
-    node apps/vscode/package.cjs
-    code --install-extension apps/vscode/alma-lite.vsix
+```sh
+pnpm link:vscode           # link development extension (installs UI deps if missing)
+pnpm build:vscode          # rebuild the linked webview after source changes
+# Reload VS Code with Developer: Reload Window
+pnpm package:vscode        # or build a standalone VSIX
+code --install-extension apps/vscode/alma-lite.vsix
+```
 
-Requires Node 22+, npm and pnpm. The build uses the lockfile-pinned Solid 2.0.6 / @solidjs/web 2.0.6, Vite 8.4.2 and marked 16.4.2. It type-checks and bundles a single browser entry, includes runtime licenses and packages the extension with vsce. No Go, WASM, Electron renderer or native Alma build is needed. For extension development, run the package build once, then set apps/vscode as your Extension Development Host extension path.
+The package build uses pinned Solid 2, marked, Vite and the small ws fallback for older supported extension hosts. No native renderer or WASM bundle. Starts no server itself: open the compatible Alma desktop/server, default port 23001, or set `alma.port` to its actual loopback port.
 
-1. Start Alma Lite normally (`pnpm dev:lite`); default port 23001. Adjust alma.port only if your existing server uses another local port.
-2. Open the matching exact Git checkout as a VS Code folder. Open Alma in the Activity Bar. The compact toolbar contains session history (including project/worktree selection), copy session ID, new chat, and a more menu. Add VS Code workspace registers the current VS Code folder explicitly.
-3. Use the chat normally: select model/reasoning from the single composer popup, compose, paste/drop images or files. The input grows with normal text; only a deliberately long draft scrolls inside the field. At most two attachment thumbnails are shown; +N opens the full editable attachment list and every image can be previewed and removed. Quote selected message text or use send, steer, stop and retry. Images upload to Alma as file parts; ordinary uploaded files insert the persisted server path, while files chosen from the local Explorer insert their path directly. Markdown including code blocks, lists, tables and local file links is rendered in DOM; reasoning/tool output can be expanded. The approval and question controls act only on pending requests in your selected conversation.
-4. A local file link opens the native VS Code editor. Right-click code to Add Selection to Chat. For review, use the editor's native comment gutter or Alma: Add Review Comment; notes are normal native VS Code CommentThreads shown in its built-in Comments panel. There is **no custom Review Center view**. Edit/delete notes directly in native comment widgets. Add a native comment to the draft with its action, select all pending notes from the Command Palette, or click the small Reviews chip in the composer to choose notes in a native multiselect QuickPick. Selected notes stay as references; the existing editable text is untouched. On explicit Send, the exact code locations, snippets and comments are included once. A note becomes Sent only after Alma returns the acknowledged message; removing selected references never deletes comments.
-5. Git HEAD diff opens native VS Code diff for the current file against HEAD. The chat's Diff button lists actual recorded tool changes returned by Alma. Recorded old/new edit excerpts (or previous/current writes) open as read-only virtual documents. Excerpt line numbers are excerpt-relative; a write with no recorded previous content opens read-only, not a fabricated before side.
+## Your workspace, not another project picker
 
-## Security and boundaries
+Open the folder or Git worktree you are developing in VS Code, then click Alma in the Activity Bar. The extension matches only its canonical local path against Alma's workspace/worktree records. If that folder has no Alma record, **New chat** registers that folder and creates its chat, not some other project. History contains only sessions associated with that opened folder, never unassigned/global, sibling-worktree or remote project sessions. In multi-root VS Code windows, the active local editor's folder is used; if focus leaves the editor, the last valid folder is retained (or the first folder on initial open). The title shows the active workspace; no independent Alma project chooser.
 
-- The server is the source of truth; drafts are retained in memory per chat within one VS Code window. The extension loads a bounded message tail, follows versioned incremental deltas, requests a fresh server snapshot on sequence gaps and reconnects. Sends use optimistic IDs; ambiguous sends are not retried automatically. A restore-draft action allows deliberate recovery after checking the server conversation.
-- Local UI extension host only; no automatic server launch, Relay pairing, port exposure, arbitrary CORS settings or proxy listener. The Webview CSP permits only packaged script/assets and safe local image blobs; no network connections. A bounded, allowlisted host HTTP/WS transport connects only to configured 127.0.0.1. Markdown is tokenized into DOM nodes without raw HTML or executable links. Local file commands use canonical paths constrained to the active Alma checkout and exact VS Code folder. SSH/WSL file mapping is deliberately disabled.
-- The desktop and standalone Web modes are unchanged. Per-desktop Herdr view/archive state is not duplicated by the extension; it uses server workspace records.
-- This first version focuses on the chat/review workflow; no terminal, sidebar workbench or desktop-specific widgets. Unsupported rich message types are shown as ordinary data, not silently executed. Full historical subagent tree/preview and Relay are not supported here.
-- Initial experiment reused Alma's full 103 MB Go/MyGo WASM renderer (31.9 MiB VSIX). Actual VS Code runner hit recurring focus/resize freezes even after CSP and event fixes. The Solid 2 DOM renderer avoids that native runtime while keeping the same backend and native editor integrations. It separates the protocol controller from typed reactive ProjectPicker, ChatTimeline, Markdown, ToolPart, Handoffs and Composer components.
+## What works
+
+| Area | Interaction and actual backend |
+| --- | --- |
+| History | Current-workspace search, switch, new, rename, copy ID and explicitly confirmed delete. Native Comments remain scoped to their original conversation. |
+| Composer | Alma-style rounded input, grouped searchable provider/model picker with backend-persisted favorites, advertised reasoning/ACP effort levels, server-reported context usage and Fast switch when supported. Attach image/file, paste/drag, @ search in the current workspace, / skills/external ACP commands/saved prompts and /compact. |
+| Tools and approvals | Auto or no tools, actual enabled MCP server selection, server-reported permission mode, tool approvals and user questions. No assumption that an unavailable model capability is supported. |
+| Follow-up | Send / queue / steer (Ctrl/⌘+Enter) / stop / retry. Queued items can be restored, removed or sent now; queues in this VS Code window wait for an authoritative idle state. Unconfirmed sends are never automatically repeated. |
+| Conversation | Streaming rich Markdown, code and tables, copy code/tool details, grouped collapsible thinking/tool output, image previews, attachment overflow, selected-text quote, local file links and recorded native VS Code diff. HTTP(S) links open explicitly via VS Code; no executable command URI or raw HTML rendering. |
+| Review | VS Code native CommentController for regular files and historical diff documents. Add/edit/delete native comments and queue references to the active composer; exactly-once reference acknowledgement. No second Review Center or project-specific review panel. |
+
+The layout/interaction reference is the owner's [VSCode Chat](https://github.com/liaoyinglong/vscode-chat) (`3bc6f287`, compact header, timeline/tool groups, composer and history); the provider-grouped model selector, settings and wire semantics follow Alma's actual native composer. The source implementation uses the existing Solid 2 view/controller split and Alma backend instead of copying the other Agent daemon or introducing a second schema.
+
+## Intentional limits and safety
+
+- Local VS Code UI host + local Alma server only; do not map remote SSH/WSL/containers to an unrelated local directory. Canonical file paths, history, REST thread reads/writes, WebSocket messages and handoff responses remain scoped to current workspace IDs. No arbitrary webview network, model credential transfer, proxy listener or auto-starting/configuring another server.
+- The backend is authoritative. Drafts/queued sends are this window's in-memory state, not a second persisted queue/database. Closing the window does not stop the server. Automatic follow-ups run only for the active conversation with confirmed idle state; stop/error pauses them rather than silently sending the next message.
+- The desktop's dedicated Project tree, side-chat/workbench, Relay pairing, terminal, voice, browser, unsupported widgets, deep subagent trees and provider-account management are not duplicated in the plugin. Full per-tool custom catalog editor, provider-specific quota popovers and desktop multi-pane arrangements are not exposed as fake buttons; use Alma for those. Lite built-in slash policy is generated from the shared profile; disabled/excluded bundled skills cannot be reintroduced by an old server.
+- External ACP commands are supplied by the real agent/backend, not guessed. Local file insertion is always an actual path and review references remain native. Non-image clipboard files that have no OS path are uploaded to the backend and insert its persisted path.
 
 ## Verification
 
-Run `node --test apps/vscode/test/core.test.cjs`. The PR-only workflow runs the official VS Code binary with Xvfb, a synthetic Alma protocol server and disposable Git checkout. Its screenshots and tests distinguish actual VS Code rendering and native editor interactions from synthetic model/provider responses. No real provider/account is used.
+After building the VSIX or installing the UI dependencies, `node --test apps/vscode/test/core.test.cjs` covers protocol, project isolation, Markdown/link security and streaming dedupe. `pnpm build:vscode` runs Solid 2 typecheck and bundle generation. PR-only CI also runs:
+
+1. Actual VS Code/Xvfb + an isolated synthetic Alma protocol fixture, real Editor/Comments/QuickPick interactions, grouped model changes, permission API, current-project history and New chat, streamed deltas, attachments, narrow/wide layouts and screenshots.
+2. Actual VS Code/Xvfb + Alma's own temporary Go/SQLite fixture in a loopback-only CI network namespace: real persisted history/model catalog, workspace mapping and newly written thread. The backend deliberately has an unavailable Node and no provider/agent prompt; these are real Go/SQLite/HTTP/WS operations, not live model/account testing.
+
+Actual CI artifacts distinguish synthetic model responses from the shared-server smoke. No publish/release step.
