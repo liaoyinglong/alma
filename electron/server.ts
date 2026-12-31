@@ -41537,6 +41537,9 @@ ${memoryList}`;
                 threadId: input.threadId,
                 getToolModel: async () => (await getEffectiveToolModel()).model,
                 getFallbackModel: (threadId, preferred) => this.resolveAutomatedTurnModel(threadId, 'PromptOptimize', preferred),
+                getProviderType: getProviderTypeById,
+                getFallbackModels: async () =>
+                    (await this.listEnabledModelStrings()).filter(model => checkModelAgainstBoundary(input.threadId ?? '', model) === null),
                 loadModel: (providerId, modelId) =>
                     getAIModelByProviderId(providerId, modelId, {
                         minimalReasoning: true,
