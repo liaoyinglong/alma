@@ -62,6 +62,71 @@ func AttachShared(ctx context.Context, port int, version string) (*Server, error
 	return &Server{BaseURL: base, Port: port, Owned: false, Daemon: h.Daemon, SharedHost: h.DAlmaShared, settled: true}, nil
 }
 
+// AttachOrStartShared attaches to a compatible running server on port. When
+// no server is listening on port (it is completely free), it spawns the
+// bundled Lite backend owned by this process so OnQuit stops it cleanly.
+// When port is occupied by an incompatible or foreign server, it returns the
+// attach error without killing or replacing that server.
+func AttachOrStartShared(ctx context.Context, port int, version string, opts Options) (*Server, error) {
+	if port == 0 {
+		port = Port()
+	}
+	attachCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	s, attachErr := AttachShared(attachCtx, port, version)
+	cancel()
+	if attachErr == nil {
+		return s, nil
+	}
+	if fa6Held(port) {
+		return nil, attachErr
+	}
+	resolved, err := Resolve()
+	if err != nil {
+		return nil, attachErr
+	}
+	if version == "" || !resolved.Bundled || !resolved.GoServer || BundleVersion(resolved.BundleDir) != version || ServerScriptVersion(resolved.BundleDir) != version {
+		return nil, attachErr
+	}
+	dir := Gd1DataDir()
+	if port != DefaultPort && (os.Getenv("ALMA_DATA_DIR") == "" || fa6SamePath(dir, defaultDesktopDataDir())) {
+		return nil, fmt.Errorf("A non-default port requires an explicit isolated ALMA_DATA_DIR")
+	}
+	vctx, vcancel := context.WithTimeout(ctx, 3*time.Second)
+	versionCmd := exec.CommandContext(vctx, resolved.Name, "--build-version")
+	versionCmd.Env = sidecarEnv(os.Environ())
+	built, err := versionCmd.Output()
+	vcancel()
+	if err != nil || strings.TrimSpace(string(built)) != version {
+		return nil, fmt.Errorf("bundled Go server version mismatch; refusing to open data")
+	}
+	l := &Launch{
+		Source:    resolved.Source,
+		Name:      resolved.Name,
+		Args:      []string{"serve", "--daemon", "--port", strconv.Itoa(port), "--data-dir", dir},
+		Env:       append(append([]string(nil), resolved.Env...), "ALMA_LITE=1", "D_ALMA_SERVER=1", "ALMA_VERSION="+version, "ALMA_KEYCHAIN_SERVICE=com.yetone.alma", "ALMA_TOOL_APPROVAL=ask"),
+		Bundled:   resolved.Bundled,
+		BundleDir: resolved.BundleDir,
+		GoServer:  resolved.GoServer,
+	}
+	base := fmt.Sprintf("http://127.0.0.1:%d", port)
+	srv := &Server{BaseURL: base, Port: port, Owned: true, SharedHost: true}
+	opts.DataDir = dir
+	exited, err := srv.fa6Spawn(l, opts)
+	if err != nil {
+		return nil, err
+	}
+	if opts.OnSpawn != nil {
+		opts.OnSpawn(srv)
+	}
+	if err := srv.fa6WaitHealthy(ctx, exited); err != nil {
+		return nil, err
+	}
+	srv.mu.Lock()
+	srv.settled = true
+	srv.mu.Unlock()
+	return srv, nil
+}
+
 // RunSharedBackend is an explicit foreground CLI command for the bundled
 // Lite backend, not used as a fallback by the UI. --daemon is the existing
 // server's strict-port mode; it binds before loading keys/opening SQLite.

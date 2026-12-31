@@ -139,10 +139,13 @@ func main() {
 				if version == "" {
 					version = os.Getenv("D_ALMA_SERVER_VERSION")
 				}
-				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				defer cancel()
-				s, err := sidecar.AttachShared(ctx, sidecar.Port(), version)
+				s, err := sidecar.AttachOrStartShared(context.Background(), sidecar.Port(), version, sidecar.Options{
+					Output:     app.Fa6LogOutput(),
+					AppVersion: version,
+					OnSpawn:    func(s *sidecar.Server) { server.Store(s) },
+				})
 				if err != nil {
+					log.Printf("shared backend: %v", err)
 					win.Update(func() { a.SetBackendError(err) })
 					a.Gd1ShowLocal()
 					return
