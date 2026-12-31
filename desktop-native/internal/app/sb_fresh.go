@@ -130,6 +130,12 @@ func (a *App) sbBlankLocal(t *api.Thread) bool {
 		}
 		for k, v := range m {
 			switch k {
+			case "_activePathRebuilt":
+				// The real Go and Node detail readers normalize old paths
+				// even for a chat that has no message rows.
+				if string(v) != "true" && string(v) != "false" {
+					return false
+				}
 			case "activePath":
 				var path []string
 				if json.Unmarshal(v, &path) != nil || len(path) > 0 || string(v) == "null" {

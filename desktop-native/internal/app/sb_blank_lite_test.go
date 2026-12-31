@@ -17,8 +17,9 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/api"
 )
 
-func TestLiteBlankChatReuseNative(t *testing.T) {
+func TestLiteCollaborationBlankChatReuseNative(t *testing.T) {
 	t.Setenv("ALMA_LITE", "1")
+	t.Setenv("ALMA_TEST_AUTH_BASE", "http://127.0.0.1:9")
 	a, _ := liveApp()
 	a.nw.scope = &nwScope{}
 	a.sidebarMode = "project"
@@ -74,6 +75,11 @@ func TestLiteBlankChatReuseNative(t *testing.T) {
 		case r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/api/threads/"):
 			id := strings.TrimPrefix(r.URL.Path, "/api/threads/")
 			if row, ok := rows[id]; ok {
+				// Actual Node detail read normalizes even an empty path,
+				// and its legacy WS/detail payload omits the opt-in hint.
+				row.Metadata = json.RawMessage(`{"activePath":[],"_activePathRebuilt":true,"chronology":{"firstUserMessageAt":null,"lastUserMessageAt":null,"coverage":"active-path"}}`)
+				rows[id] = row
+				row.BlankChat = false
 				out = api.ThreadWithMessages{Thread: row, Messages: []api.Message{}}
 			} else {
 				status = 404
@@ -103,7 +109,11 @@ func TestLiteBlankChatReuseNative(t *testing.T) {
 	}
 	count := func() int { mu.Lock(); defer mu.Unlock(); return len(calls) }
 	shot := func(name string) {
-		if dir := os.Getenv("ALMA_BLANK_CHAT_SHOTS"); dir != "" {
+		dir := os.Getenv("ALMA_BLANK_CHAT_SHOTS")
+		if dir == "" {
+			dir = os.Getenv("ALMA_LITE_UI_SHOTS")
+		}
+		if dir != "" {
 			tt.SetRendering(true)
 			tt.Frame()
 			f, e := os.Create(filepath.Join(dir, name+".png"))
@@ -180,6 +190,16 @@ func TestLiteBlankChatReuseNative(t *testing.T) {
 	if calls[4].ReuseBlankThreadID != "fresh2" {
 		t.Fatal("did not return to owned empty worktree chat")
 	}
+	await(func() bool { return a.state("fresh2").fetching == 0 })
+	if got := a.sbBlankCandidate(child); got == nil || got.ID != "fresh2" || !got.BlankChat {
+		t.Fatalf("real empty-detail bookkeeping lost the list eligibility: %+v", got)
+	}
+	a.sbNewThreadIn(child)
+	await(func() bool { return a.sb.blankPending[child] == nil })
+	if count() != 6 || calls[5].ReuseBlankThreadID != "fresh2" || a.current != "fresh2" {
+		t.Fatal("read blank did not reuse")
+	}
+
 	// Real event makes an unopened row visible, not a fresh candidate.
 	a.handleEvent(ev("message_added", api.Message{ID: "u", ThreadID: "old1", Message: api.UIMessage{ID: "u", Role: "user"}}))
 	if a.sbHideBlank(a.threadByID("old1")) {

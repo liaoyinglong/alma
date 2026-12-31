@@ -24,7 +24,7 @@ test('SQLite proves every persisted message absent, not merely an empty path or 
     const add = (id: string, meta = '{}', title = 'New Chat') => db.prepare('INSERT INTO chat_threads (id,title,metadata,created_at,updated_at) VALUES (?,?,?,?,?)').run(id,title,meta,'a','a');
     try {
         add('blank');
-        add('read', '{"activePath":[],"savedTails":{},"chronology":{"firstUserMessageAt":null,"lastUserMessageAt":null,"coverage":"active-path"}}');
+        add('read', '{"activePath":[],"_activePathRebuilt":true,"savedTails":{},"chronology":{"firstUserMessageAt":null,"lastUserMessageAt":null,"coverage":"active-path"}}');
         add('old','{"activePath":[]}');
         add('broken','{"chronology":"non-json"}');
         add('invalid','not-json');

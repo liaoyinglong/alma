@@ -15,7 +15,7 @@ func TestBlankChatOptIn(t *testing.T) {
 			db, reg, log := setup(t)
 			exec(t, db, `INSERT INTO workspaces (id,name,project_config) VALUES ('repo','Repo','{"defaultModel":"p:m","defaultReasoningEffort":"high","defaultFastMode":true}'), ('worktree','Worktree',NULL)`)
 			thread(t, db, "blank", "New Chat", `{}`)
-			thread(t, db, "emptyRead", "New Chat", `{"activePath":[],"savedTails":{},"chronology":{"firstUserMessageAt":null,"lastUserMessageAt":null,"coverage":"active-path"}}`)
+			thread(t, db, "emptyRead", "New Chat", `{"activePath":[],"_activePathRebuilt":true,"savedTails":{},"chronology":{"firstUserMessageAt":null,"lastUserMessageAt":null,"coverage":"active-path"}}`)
 			for id, meta := range map[string]string{"message": `{"activePath":[]}`, "archived": `{"archivedAt":"2026-01-01"}`, "bad": `{"chronology":"not-json"}`, "custom": `{"projectNote":"keep"}`, "pin": `{}`, "busy": `{}`, "changed": `{}`, "linked": `{}`, "parent": `{}`, "child": `{}`, "renamed": `{}`} {
 				thread(t, db, id, "New Chat", meta)
 			}
@@ -55,6 +55,10 @@ func TestBlankChatOptIn(t *testing.T) {
 			if a.Val("blankChat") != true || a.Val("reasoningEffort") != "high" || a.Val("fastMode") != true || a.Val("model") != "p:m" || a.Val("createdAt") != a.Val("updatedAt") {
 				t.Fatalf("created=%s", jsonx.Marshal(a))
 			}
+			// A GET detail may stamp path migration metadata even before
+			// the user speaks. That must not make a previously empty
+			// chat permanently fail eligibility.
+			exec(t, db, `UPDATE chat_threads SET metadata = '{"activePath":[],"_activePathRebuilt":true,"chronology":{"firstUserMessageAt":null,"lastUserMessageAt":null,"coverage":"active-path"}}' WHERE id = ?`, id)
 			lenBefore := len(*log)
 			b := create("repo", id, 200)
 			if b.Val("id") != id || len(*log) != lenBefore {

@@ -20,12 +20,13 @@ WHERE t.title = 'New Chat'
   AND CASE WHEN t.metadata IS NULL THEN 1 WHEN NOT json_valid(t.metadata) THEN 0
     ELSE json_type(t.metadata) = 'object'
       AND NOT EXISTS (SELECT 1 FROM json_each(t.metadata) j WHERE NOT (
-        (j.key = 'activePath' AND j.type = 'array' AND json_array_length(t.metadata, '$.activePath') = 0)
+        (j.key = '_activePathRebuilt' AND j.type IN ('true', 'false'))
+        OR (j.key = 'activePath' AND j.type = 'array' AND json_array_length(t.metadata, '$.activePath') = 0)
         OR (j.key = 'savedTails' AND j.type = 'object' AND NOT EXISTS (SELECT 1 FROM json_each(t.metadata, '$.savedTails')))
         OR (j.key = 'chronology' AND j.type = 'object' AND NOT EXISTS (
           SELECT 1 FROM json_each(t.metadata, '$.chronology') k WHERE NOT (
             (k.key IN ('firstUserMessageAt', 'lastUserMessageAt') AND k.type = 'null')
-            OR (k.key = 'coverage' AND k.value = 'active-path')
+            OR (k.key = 'coverage' AND k.type = 'text' AND k.value = 'active-path')
           )
         ))
       )) END`
