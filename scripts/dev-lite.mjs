@@ -307,6 +307,7 @@ async function main() {
   baseEnv.D_ALMA_SERVER_VERSION = version;
   baseEnv.ALMA_VERSION = version;
   baseEnv.ALMA_LITE = opts.full ? '0' : '1';
+  baseEnv.ALMA_BUILD_PROFILE = opts.full ? 'full' : 'lite';
   baseEnv.ALMA_PORT = String(opts.port);
   baseEnv.ALMA_DATA_DIR = dataDir;
 

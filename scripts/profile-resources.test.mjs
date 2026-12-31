@@ -32,6 +32,7 @@ for (const product of ['server', 'desktop']) test(product + ' stages the real re
         assert.equal(has('chrome-extension/manifest.json'), full);
         assert.equal(has('tts/main.py'), full);
         assert.equal(has('AppIcons/alma.png'), product === 'desktop');
+        assert.equal(has('cli/tui.mjs'), product === 'desktop' && full && fs.existsSync(path.join(repo, 'bin/tui.mjs')));
         assert.equal(has('cli/alma-computer-use-mcp.mjs'), product === 'desktop' && full && fs.existsSync(path.join(repo, 'bin/alma-computer-use-mcp.mjs')));
         assert.throws(() => stageProfileResources(repo, dest, product, 'lite'), /stale/);
     }
@@ -56,3 +57,20 @@ for (const product of ['server', 'desktop']) test(product + ' stages the real re
     assert.match(leaked.stderr,/Wrong lite skill inventory/);
 });
 test('invalid profiles never fall back to a bigger build', () => assert.throws(() => packageProfile('lire'), /lite or full/));
+
+test('existing Full TUI bundle is never staged into Lite', t => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'alma-optional-clients-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const fixture = path.join(root, 'repo');
+    for (const p of ['electron/skills/bundled', 'electron/tts', 'electron/chrome-extension', 'bin']) {
+        fs.mkdirSync(path.join(fixture, p), { recursive: true });
+    }
+    fs.writeFileSync(path.join(fixture, 'bin/alma'), 'shared CLI');
+    fs.writeFileSync(path.join(fixture, 'bin/tui.mjs'), 'stale Full output');
+    for (const profile of ['full','lite']) {
+        const dest = path.join(root, profile);
+        stageProfileResources(fixture, dest, 'desktop', profile);
+        assert.equal(fs.existsSync(path.join(dest, 'cli/tui.mjs')), profile === 'full');
+        assert.ok(fs.existsSync(path.join(dest, 'cli/alma')));
+    }
+});

@@ -109,10 +109,10 @@ function copy(from: string, to: string) {
 }
 
 const serverBundle = requireFile('bin/server.mjs', 'pnpm build:server');
-const tuiBundle = requireFile('bin/tui.mjs', 'pnpm build:tui');
+const tuiBundle = profile === 'full' ? requireFile('bin/tui.mjs', 'pnpm build:tui') : null;
 const workers = SERVER_WORKERS.filter(worker => profile !== 'lite' || worker.outfile !== 'bin/whisper.worker.js')
     .map(worker => requireFile(worker.outfile, 'pnpm build:server'));
-const webDist = requireFile('desktop-native/build/web/index.html', 'pnpm build:web');
+const webDist = profile === 'full' ? requireFile('desktop-native/build/web/index.html', 'pnpm build:web') : null;
 const vendorTools = ['bun', 'uv', 'rtk', 'lark-cli'].map(tool => ({
     tool,
     dir: requireFile(`vendor/${tool}/linux-${arch}`, 'pnpm download-vendors'),
@@ -130,7 +130,7 @@ fs.chmodSync(path.join(stage, 'runtime', 'node'), 0o755);
 // Bundles + native modules.
 const lib = path.join(stage, 'lib');
 copy(serverBundle, path.join(lib, 'server.mjs'));
-copy(tuiBundle, path.join(lib, 'tui.mjs'));
+if (tuiBundle) copy(tuiBundle, path.join(lib, 'tui.mjs'));
 for (const worker of workers) copy(worker, path.join(lib, path.basename(worker)));
 const dependencies = Object.fromEntries(RUNTIME_PACKAGES.filter(pkg => profile !== 'lite' || pkg !== 'discord.js').map(pkg => [pkg, installedVersion(pkg)]));
 fs.writeFileSync(path.join(lib, 'package.json'), JSON.stringify({ name: 'alma-server-runtime', version, private: true, dependencies }, null, 2) + '\n');
@@ -186,7 +186,7 @@ for (const worker of workers) {
 const resources = path.join(stage, 'resources');
 stageProfileResources(root, resources, 'server', profile);
 for (const { tool, dir } of vendorTools) copy(dir, path.join(resources, tool));
-copy(path.dirname(webDist), path.join(resources, 'web'));
+if (webDist) copy(path.dirname(webDist), path.join(resources, 'web'));
 
 // The Go server (server-go's cmd/alma-server) in front of Node, which it
 // runs as its child. Pure Go (SQLite through WebAssembly): CGO_ENABLED=0.

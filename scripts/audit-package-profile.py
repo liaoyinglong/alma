@@ -61,10 +61,18 @@ def main():
         full = profile == 'full'
         if not a.resources_only:
             server=resources.parent
-            required=[server/'lib/server.mjs',server/'lib/jpegEncoder.worker.js',server/'lib/presentationRenderer.worker.js',server/'go/alma-server',resources/'web/index.html']
+            required=[server/'lib/server.mjs',server/'lib/jpegEncoder.worker.js',server/'lib/presentationRenderer.worker.js',server/'go/alma-server']
+            if full:
+                required += [resources/'web/index.html', server/'lib/tui.mjs']
+            elif (resources/'web').exists() or (server/'lib/tui.mjs').exists():
+                raise SystemExit('Unexpected standalone Web/TUI in Lite package')
             required += [root/'bin/alma-server' if a.product=='server' else root/('alma' if full else 'd-alma')]
             for p in ['lib/whisper.worker.js', 'lib/node_modules/discord.js/package.json']:
                 if (server/p).is_file()!=full: raise SystemExit('Wrong server package dependency: '+p)
+            if not full:
+                fugood = server/'lib/node_modules/@fugood'
+                if (fugood/'whisper.node').exists() or any(fugood.glob('node-whisper-*')):
+                    raise SystemExit('Unexpected Whisper binary in Lite package')
             if a.product=='desktop':
                 for p in ['lib/node_modules/@fugood/whisper.node/package.json','lib/node_modules/@fugood/node-whisper-linux-x64/package.json']:
                     if (server/p).is_file()!=full: raise SystemExit('Wrong desktop speech runtime: '+p)
@@ -83,6 +91,10 @@ def main():
             raise SystemExit('Wrong '+profile+' skill payload: missing='+str(sorted(expected_skill_files.keys()-actual_skill_files.keys()))+' unexpected='+str(sorted(actual_skill_files.keys()-expected_skill_files.keys()))+' changed='+str(sorted(k for k in actual_skill_files.keys()&expected_skill_files.keys() if actual_skill_files[k]!=expected_skill_files[k])))
         for p in ['tts/main.py','chrome-extension/manifest.json']:
             if (resources/p).exists()!=full: raise SystemExit('Unexpected resource: '+p)
+        if not full and ((resources/'web').exists() or (resources/'cli/tui.mjs').exists()):
+            raise SystemExit('Unexpected standalone Web/TUI in Lite resources')
+        if not a.resources_only and a.product=='desktop' and (resources/'cli/tui.mjs').is_file()!=full:
+            raise SystemExit('Wrong desktop TUI resource')
         if not a.resources_only and a.product=='desktop' and (resources/'cli/alma-computer-use-mcp.mjs').is_file()!=full:
             raise SystemExit('Wrong desktop managed MCP resource')
         if not (resources/'cli/alma').is_file(): raise SystemExit('Missing shared CLI')

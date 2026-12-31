@@ -438,16 +438,13 @@ func k2Unpack(archive, url, dir string, keep func(string) string) (int, error) {
 // packaging (pnpm build:tui, pnpm build:computer-use-mcp) when the repo
 // lacks them; -vendor repo or none ships what the checkout has.
 func (p *packer) k2EnsureCLI() error {
-	if p.k2.vendor != "fetch" {
+	if p.profile == "lite" || p.k2.vendor != "fetch" {
 		return nil
 	}
 	for _, b := range []struct{ out, script string }{
 		{"bin/tui.mjs", "build:tui"},
 		{"bin/alma-computer-use-mcp.mjs", "build:computer-use-mcp"},
 	} {
-		if p.profile == "lite" && b.script == "build:computer-use-mcp" {
-			continue
-		}
 		if exists(filepath.Join(p.repo, b.out)) {
 			continue
 		}
