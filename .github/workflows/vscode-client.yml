@@ -3,6 +3,11 @@ on:
   pull_request:
     paths:
       - 'apps/vscode/**'
+      # The extension is a client of the shared backend; verify it alongside
+      # backend API or native server-attachment changes as well.
+      - 'server-go/**'
+      - 'electron/**'
+      - 'desktop-native/internal/sidecar/**'
       - '.github/workflows/vscode-client.yml'
 permissions:
   contents: read
