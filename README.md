@@ -56,7 +56,7 @@ export D_ALMA_SERVER_VERSION="$(node -p "require('./package.json').version")"
 cd desktop-native && go run .
 ```
 
-Windows: in two PowerShell terminals use `scripts/dev-lite.ps1 -ServerOnly` and `scripts/dev-lite.ps1 -DesktopOnly`; set a fresh common `$env:ALMA_DATA_DIR` and pass `-Port 23011` for an isolated test. The script never terminates existing listeners. `-Full` chooses a Full runtime comparison without changing D-Alma's client identity.
+Cross-platform (macOS / Linux / Windows): run `pnpm dev:lite` to build and start both server and desktop together (`Ctrl+C` or closing the desktop stops the server). To run them separately in two terminals, use `pnpm dev:lite:server` and `pnpm dev:lite:desktop`; set a fresh common `ALMA_DATA_DIR` and pass `-- --port 23011` for an isolated test. When starting the server, the script stops any existing listener on that port first. Pass `-- --full` to compare the Full runtime without changing D-Alma's client identity.
 
 For local installable packages, from `desktop-native`:
 
