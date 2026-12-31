@@ -11,6 +11,7 @@ package app
 
 import (
 	"encoding/json"
+	"github.com/yetone/alma/desktop-native/internal/clientidentity"
 	"os"
 	"path/filepath"
 	"time"
@@ -48,7 +49,10 @@ type bzPipSaved struct {
 }
 
 func bzPipStatePath() string {
-	dir := sidecar.DataDir()
+	dir := clientidentity.LocalDir()
+	if dir == "" {
+		dir = sidecar.DataDir()
+	}
 	if dir == "" {
 		d, err := os.UserConfigDir()
 		if err != nil {

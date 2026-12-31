@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"errors"
+	"github.com/yetone/alma/desktop-native/internal/clientidentity"
 	"math"
 	"net/http"
 	"os"
@@ -173,7 +174,10 @@ func (a *App) persRetryLater() {
 // persMainCachePath keeps the main thread last read from each server. A
 // var: tests point it elsewhere.
 var persMainCachePath = func() string {
-	dir := sidecar.DataDir()
+	dir := clientidentity.LocalDir()
+	if dir == "" {
+		dir = sidecar.DataDir()
+	}
 	if dir == "" {
 		d, err := os.UserConfigDir()
 		if err != nil {

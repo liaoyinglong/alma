@@ -7,9 +7,11 @@ package main
 
 import (
 	"context"
+	"github.com/yetone/alma/desktop-native/internal/clientidentity"
 	"log"
 	"os"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -44,15 +46,33 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "--self-test" {
 		os.Exit(selfTest(os.Args[2:])) // selftest.go
 	}
-	if app.Z1AppImageExitAfterInstall() {
+	// Raw source and the independently packaged D-Alma client always attach.
+	clientidentity.Activate(!mygo.App.IsPackaged() || strings.HasPrefix(mygo.App.Name(), clientidentity.Name))
+	if clientidentity.Shared() {
+		mygo.App.SetName(clientidentity.Name) // before the singleton lock
+		if clientidentity.LocalDir() == "" {
+			log.Print("D-Alma client configuration directory is unavailable")
+			return
+		}
+		if len(os.Args) > 1 && os.Args[1] == "--serve-shared" {
+			if err := sidecar.RunSharedBackend(mygo.App.Version()); err != nil {
+				log.Print(err)
+				os.Exit(1)
+			}
+			return
+		}
+	}
+	if !clientidentity.Shared() && app.Z1AppImageExitAfterInstall() {
 		return // z1_electron_migrate.go: electron-updater only installed this AppImage
 	}
 	if !mygo.App.RequestSingleInstanceLock() {
 		return // the first instance takes our arguments (OnSecondInstance)
 	}
-	app.Fa6Logs()            // fa6_logs.go: userData/logs/native.log, main-crash.log
-	app.LcInstall()          // lc_lifecycle.go: userData/lifecycle.log
-	app.Z1MigrateElectron()  // z1_electron_migrate.go
+	app.Fa6Logs()   // fa6_logs.go: userData/logs/native.log, main-crash.log
+	app.LcInstall() // lc_lifecycle.go: userData/lifecycle.log
+	if !clientidentity.Shared() {
+		app.Z1MigrateElectron()
+	}
 	app.Fa6WindowsIdentity() // fa6_aumid_windows.go: com.yetone.alma, before any window
 	app.InitMemoryPolicy()   // mem_cache.go: default GOMEMLIMIT + periodic heap release (Discord: xiaoyumuxi)
 	// A frame that stalls goes to native.log with what it did — how long
@@ -69,7 +89,7 @@ func main() {
 		app.N1ProbeWindowRadius()             // n1_wincorners.go: the system's corners on macOS 26+
 		app.N1LaunchCorners(launchSettings()) // n1_wincorners.go: or the large ones the user keeps
 		opts := mygo.WindowOptions{
-			Title:                "Alma",
+			Title:                clientidentity.DisplayName(),
 			Width:                1200,
 			Height:               800,
 			MinWidth:             500, // a third of the screen in Split View; the sidebar steps aside (sidebar_narrow.go)
@@ -83,7 +103,7 @@ func main() {
 			Vibrancy:             app.VbMainVibrancy(),       // Mica on Windows 11 (vb_window.go)
 			Content:              ui.View(a.View),
 		}
-		if !a.Gd1ClientOnly(launchSettings()) { // gd1_launch.go: no backend, no ports, no local database writes
+		if !a.Gd1ClientOnly(launchSettings()) && !clientidentity.Shared() { // gd1_launch.go: no backend, no ports, no local database writes
 			sidecar.PrewarmPath() // fa6_path.go: the login shell's PATH, looked up while the window is built
 		}
 		a.Gd1LaunchTheme(launchSettings()) // gd1_launch_theme.go: open in Alma's theme, not the system's
@@ -111,6 +131,28 @@ func main() {
 			win.ShowInactive()
 		}
 		a.SetupSystem()
+		if clientidentity.Shared() {
+			a.BackendDeadline()
+			go func() {
+				version := mygo.App.Version()
+				if version == "" {
+					version = os.Getenv("D_ALMA_SERVER_VERSION")
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				s, err := sidecar.AttachShared(ctx, sidecar.Port(), version)
+				if err != nil {
+					win.Update(func() { a.SetBackendError(err) })
+					a.Gd1ShowLocal()
+					return
+				}
+				server.Store(s)
+				clientidentity.SetCaptureFallback(s.SharedHost)
+				a.Connect(s.BaseURL)
+				a.Gd1Launch()
+			}()
+			return // no CLI takeover, migration, shared daemon or updater
+		}
 		app.Z1AfterReady() // z1_electron_migrate.go: Electron's login item
 		app.Gb1Start(a)    // gb1_posthog.go: PostHog analytics (no build key: off)
 		// The alma command (internal/sidecar/fa6_cli.go).

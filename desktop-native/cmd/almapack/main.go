@@ -15,6 +15,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/yetone/alma/desktop-native/internal/clientidentity"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -85,6 +86,11 @@ func run() error {
 	flag.Parse()
 	if p.profile != "lite" && p.profile != "full" {
 		return fmt.Errorf("unknown build profile %q: expected lite or full", p.profile)
+	}
+	if p.profile == "lite" {
+		p.z1.takeover = false
+		p.k2.winInstallDir = clientidentity.Name
+		p.skipFeed = true // D-Alma never produces official Alma update feed/archives
 	}
 	if done, err := p.k2Parsed(); done {
 		return err
@@ -293,6 +299,18 @@ func exists(p string) bool {
 
 // build runs mygo on the generated project and returns the app: the .app
 // bundle on macOS, the directory of the executable elsewhere.
+func (p *packer) productName() string {
+	if p.profile == "lite" {
+		return clientidentity.Name
+	}
+	return "Alma"
+}
+func (p *packer) slug() string {
+	if p.profile == "lite" {
+		return clientidentity.Slug
+	}
+	return "alma"
+}
 func (p *packer) build() (string, error) {
 	appOut := filepath.Join(p.out, "app")
 	args := []string{"tool", "mygo", "build", "-platform", p.goos + "/" + p.goarch, "-skip-dmg", "-skip-notarize", "-o", appOut}
@@ -310,7 +328,7 @@ func (p *packer) build() (string, error) {
 	}
 	dir := filepath.Join(appOut, p.goos+"-"+p.goarch)
 	if p.goos == "darwin" {
-		app := filepath.Join(dir, "Alma.app")
+		app := filepath.Join(dir, p.productName()+".app")
 		if !exists(app) {
 			return "", fmt.Errorf("mygo made no %s", app)
 		}
@@ -323,11 +341,11 @@ func (p *packer) build() (string, error) {
 func (p *packer) exeIn(app string) string {
 	switch p.goos {
 	case "darwin":
-		return filepath.Join(app, "Contents", "MacOS", "Alma")
+		return filepath.Join(app, "Contents", "MacOS", p.productName())
 	case "windows":
-		return filepath.Join(app, "Alma.exe")
+		return filepath.Join(app, p.productName()+".exe")
 	}
-	return filepath.Join(app, "alma")
+	return filepath.Join(app, p.slug())
 }
 
 func (p *packer) runSelfTest(app string) error {

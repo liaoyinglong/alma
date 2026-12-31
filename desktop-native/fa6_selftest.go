@@ -4,6 +4,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
+
+	"github.com/egoist/mygo"
+	"github.com/yetone/alma/desktop-native/internal/clientidentity"
 
 	"github.com/yetone/alma/desktop-native/internal/app"
 )
@@ -12,6 +16,7 @@ import (
 // and sets the AppUserModelID as the app does at start
 // (internal/app/fa6_aumid_windows.go) and prints the process's ID.
 func fa6SelfTestAUMID() int {
+	clientidentity.Activate(!mygo.App.IsPackaged() || strings.HasPrefix(mygo.App.Name(), clientidentity.Name))
 	app.Fa6WindowsIdentity()
 	id := app.Fa6ProcessAppUserModelID()
 	b, _ := json.Marshal(map[string]any{"ok": true, "aumid": id})

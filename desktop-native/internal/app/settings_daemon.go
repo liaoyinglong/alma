@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/yetone/alma/desktop-native/internal/clientidentity"
 	"log"
 	"sync"
 	"sync/atomic"
@@ -133,7 +134,7 @@ var daemonOps = daemonController{
 // daemonRowShown reports whether the Background Daemon setting should be drawn
 // on General Settings (and indexed by settings search).
 func (a *App) daemonRowShown() bool {
-	return !webBuild && !a.rcRemote() && daemonOps.supported()
+	return !clientidentity.Shared() && !webBuild && !a.rcRemote() && daemonOps.supported()
 }
 
 func (a *App) daemonRefresh(force bool) {

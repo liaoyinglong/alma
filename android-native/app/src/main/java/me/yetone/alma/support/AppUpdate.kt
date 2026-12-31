@@ -257,6 +257,7 @@ object AppUpdate {
 
     /** Main thread. On launch: at most every 12 hours. From Settings: at most every minute. */
     suspend fun check(manual: Boolean = false) {
+        if (me.yetone.alma.BuildConfig.FORK_CLIENT) return // never fetch or install an upstream APK
         available?.let { if (apkFile(it).exists()) ready = true }
         prefetch()
         if (checking) return
@@ -405,6 +406,7 @@ object AppUpdate {
 
     /** What a tap on the update does: restart into a downloaded one, else fetch it and then restart. */
     fun update(release: Release) {
+        if (me.yetone.alma.BuildConfig.FORK_CLIENT) return // never fetch or install an upstream APK
         problem = null
         if (failed || !release.isApk) { open(release); return }
         if (ready && apkFile(release).exists()) { install(release); return }
@@ -542,6 +544,7 @@ object AppUpdate {
 
     /** Hands the downloaded APK to PackageInstaller. Alma closes when it takes, and reopens on the new version. */
     fun install(r: Release) {
+        if (me.yetone.alma.BuildConfig.FORK_CLIENT) return // never fetch or install an upstream APK
         val ctx = Platform.context
         val file = apkFile(r)
         if (!file.exists()) { ready = false; update(r); return }
@@ -616,6 +619,7 @@ object AppUpdate {
 
     /** Alma came back to the front: finish an install that waited on the unknown-apps switch. */
     fun resume() {
+        if (me.yetone.alma.BuildConfig.FORK_CLIENT) return // never fetch or install an upstream APK
         val v = Defaults.string(PENDING_INSTALL) ?: return
         Defaults.set(PENDING_INSTALL, null as String?)
         val r = available?.takeIf { it.version == v } ?: return

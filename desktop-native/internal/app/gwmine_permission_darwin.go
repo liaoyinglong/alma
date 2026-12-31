@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/yetone/alma/desktop-native/internal/clientidentity"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -104,6 +105,9 @@ func gwmLocDir() string {
 	d, err := os.UserCacheDir()
 	if err != nil {
 		d = os.TempDir()
+	}
+	if clientidentity.Shared() {
+		return filepath.Join(d, clientidentity.Slug, "settings-window-locator")
 	}
 	return filepath.Join(d, "alma-native", "settings-window-locator")
 }

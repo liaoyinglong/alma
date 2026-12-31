@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/yetone/alma/desktop-native/internal/clientidentity"
 	"maps"
 	"math"
 	"os"
@@ -85,8 +86,13 @@ var cvLocal struct {
 }
 
 // cvLocalPath is where cvLocal lives; tests point it into a temp dir.
-var cvLocalPath = func() string {
-	dir := sidecar.DataDir()
+var cvLocalPath = cvLocalDefaultPath
+
+func cvLocalDefaultPath() string {
+	dir := clientidentity.LocalDir()
+	if dir == "" {
+		dir = sidecar.DataDir()
+	}
 	if dir == "" {
 		d, err := os.UserConfigDir()
 		if err != nil {

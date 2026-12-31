@@ -400,3 +400,51 @@ func (s *Service) Resync() {
 	defer s.mu.Unlock()
 	s.flushLocked(ctx)
 }
+
+// RegisterFallback never aliases the original native-power route on older
+// servers and accepts updates only under the currently held capture lease.
+func (s *Service) RegisterFallback(r *router.Registry, withLease func(string, func()) bool) {
+	r.Handle(http.MethodPost, "/api/d-alma/power-fallback", Group, true, func(w http.ResponseWriter, r *http.Request, b []byte, over bool) error {
+		if !isLoopback(r.RemoteAddr) {
+			httpx.Error(w, r, 403, "loopback only")
+			return nil
+		}
+		in, ok := httpx.JSONBody(r, b, over)
+		if !ok {
+			httpx.Error(w, r, 400, "invalid power update")
+			return nil
+		}
+		tok, _ := in.Val("lease").(string)
+		update, ok := jsonx.AsObject(in.Val("update"))
+		if !ok {
+			httpx.Error(w, r, 400, "missing power update")
+			return nil
+		}
+		body := jsonx.Marshal(update)
+		var err error
+		accepted := withLease(tok, func() {
+			err = s.post(w, r, body, false)
+			if err == httpx.ErrDefer {
+				if s.Forward == nil {
+					httpx.Error(w, r, 503, "native power unavailable")
+					err = nil
+					return
+				}
+				if e := s.Forward(r.Context(), body); e != nil {
+					httpx.Error(w, r, 503, "native power unavailable")
+					err = nil
+					return
+				}
+				out := jsonx.NewObject()
+				out.Set("success", true)
+				httpx.JSON(w, r, 200, out)
+				err = nil
+			}
+		})
+		if !accepted {
+			httpx.Error(w, r, 409, "capture lease unavailable")
+			return nil
+		}
+		return err
+	})
+}

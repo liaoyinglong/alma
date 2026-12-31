@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/yetone/alma/desktop-native/internal/clientidentity"
 	"image"
 	"log"
 	"math"
@@ -18,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
@@ -40,10 +42,11 @@ import (
 const fa6CapTimeout = 20 * time.Second // HEADLESS_CAPTURE_TIMEOUT_MS
 
 type fa6CapHost struct {
-	once  sync.Once
-	url   string
-	token string
-	err   error
+	once   sync.Once
+	url    string
+	token  string
+	err    error
+	leased atomic.Bool
 
 	mu     sync.Mutex
 	cancel context.CancelFunc
@@ -60,12 +63,17 @@ func (a *App) fa6Cap() *fa6CapHost {
 // with client's server (a restarted sidecar forgets it). Called on every
 // backend connect.
 func (a *App) fa6CaptureHostStart(client *api.Client) {
-	a.fa6PowerStart(client) // fa6_power.go: powerMonitor, powerSaveBlocker
+	if !clientidentity.Shared() {
+		a.fa6PowerStart(client)
+	}
 	h := a.fa6Cap()
 	h.once.Do(func() { h.err = a.fa6CapServe(h) })
 	if h.err != nil {
 		log.Printf("capture host: %v", h.err)
 		return
+	}
+	if clientidentity.CaptureFallback() {
+		a.fa6PowerStart(client)
 	}
 	ctx, cancel := context.WithCancel(a.ctx)
 	h.mu.Lock()
@@ -78,8 +86,16 @@ func (a *App) fa6CaptureHostStart(client *api.Client) {
 		warned := false
 		for {
 			rctx, rcancel := context.WithTimeout(ctx, 10*time.Second)
-			err := client.Fa6RegisterCaptureHost(rctx, h.url, h.token, fa6SessionEnv(runtime.GOOS, os.Getenv))
+			var err error
+			if clientidentity.Shared() {
+				err = client.Fa6RegisterFallback(rctx, h.url, h.token, fa6SessionEnv(runtime.GOOS, os.Getenv))
+			} else {
+				err = client.Fa6RegisterCaptureHost(rctx, h.url, h.token, fa6SessionEnv(runtime.GOOS, os.Getenv))
+			}
 			rcancel()
+			if clientidentity.Shared() {
+				h.leased.Store(err == nil)
+			}
 			var ae *api.Error
 			switch {
 			case err == nil:
@@ -89,6 +105,8 @@ func (a *App) fa6CaptureHostStart(client *api.Client) {
 					log.Printf("capture host: the server has no %s (server-patches/fa6-window-capture-host.patch); `alma capture` fails", api.Fa6CaptureHostPath)
 					warned = true
 				}
+			case clientidentity.Shared() && errors.As(err, &ae) && ae.Status == http.StatusConflict:
+			// An original native host owns the backend; retry on the normal lease cadence.
 			case ctx.Err() == nil:
 				log.Printf("capture host: register: %v", err)
 			}

@@ -32,7 +32,8 @@ type Server struct {
 	// Owned is true when this process started the server.
 	Owned bool
 	// Daemon is true when attached to a managed background daemon (ALMA_DAEMON=1).
-	Daemon bool
+	Daemon     bool
+	SharedHost bool // explicit D-Alma backend supports conditional native host leases
 
 	// Problem is what an update left undone (sidecar_version.go), set by the
 	// time StartWith returns.

@@ -8,6 +8,7 @@ package app
 import (
 	"encoding/json"
 	"errors"
+	"github.com/yetone/alma/desktop-native/internal/clientidentity"
 	"maps"
 	"os"
 	"path/filepath"
@@ -247,6 +248,9 @@ var (
 func artPrefsPath() string {
 	if p := os.Getenv("ALMA_NATIVE_PREFS"); p != "" {
 		return p
+	}
+	if dir := clientidentity.LocalDir(); dir != "" {
+		return filepath.Join(dir, "ui-prefs.json")
 	}
 	dir, err := os.UserConfigDir()
 	if err != nil {

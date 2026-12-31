@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/lite-package-audit.yml'
       - 'scripts/audit-package-profile.py'
+      - 'scripts/d-alma-package-smoke.sh'
       - 'scripts/audit-go-profile.go'
       - 'scripts/stage-profile-resources.mjs'
       - 'scripts/generate-lite-skill-catalog.mjs'
@@ -77,6 +78,15 @@ jobs:
             (cd desktop-native && ALMA_LITE="$runtime" xvfb-run -a go run ./cmd/almapack -profile "$profile" -out "$RUNNER_TEMP/$profile" -skip-feed -self-test)
           done
           python3 scripts/audit-package-profile.py desktop "$RUNNER_TEMP/full/app/linux-amd64" "$RUNNER_TEMP/lite/app/linux-amd64" "$RUNNER_TEMP/audit"
+      - name: Real D-Alma standalone Go and lazy Node shared-server smoke (offline)
+        if: matrix.product == 'desktop'
+        # New network namespace has only loopback; run the packaged program
+        # as the original unprivileged runner, never in the host network.
+        run: |
+          sudo unshare --net -- bash -euc '
+            ip link set lo up
+            exec runuser -u "$1" -- env -i PATH=/usr/bin:/bin ALMA_ISOLATED_CI=1 bash "$2" "$3" "$4"
+          ' _ "$(id -un)" "$GITHUB_WORKSPACE/scripts/d-alma-package-smoke.sh" "$RUNNER_TEMP/lite/app/linux-amd64/d-alma" "$(command -v node)"
       - name: Inspect the actual stripped Go executables from both packages
         run: |
           if [ "$PRODUCT" = server ]; then

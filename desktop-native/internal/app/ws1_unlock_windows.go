@@ -11,6 +11,7 @@ package app
 
 import (
 	"errors"
+	"github.com/yetone/alma/desktop-native/internal/clientidentity"
 	"os"
 	"path/filepath"
 	"time"
@@ -59,6 +60,16 @@ func (a *App) ws1UnlockRow(c *ui.Context, p *theme.Palette) {
 	a.ws1Check(false)
 	T := i18n.T
 	title := T("settings.mobileRelay.unlockTitle", "Unlock from phone")
+	if clientidentity.Shared() {
+		sRow(c, p, title, "Shared system service · manage from the owning Alma installation", func() {
+			status := "Not installed"
+			if ws1.state != ws1Off {
+				status = "Installed"
+			}
+			ui.Text(c, status)
+		})
+		return
+	}
 	sRowOf(c.Key("ws1"), p, sRowSpec{
 		title: title,
 		desc:  T("settings.mobileRelay.unlockDescription", "Shows this computer's lock screen and administrator prompts on your phone."),
@@ -84,6 +95,9 @@ func (a *App) ws1UnlockRow(c *ui.Context, p *theme.Palette) {
 // ws1Run runs alma-screen.exe (next to Alma.exe) elevated: install or
 // uninstall.
 func (a *App) ws1Run(verb string) {
+	if clientidentity.Shared() {
+		return
+	} // service belongs to the backend owner
 	exe, err := os.Executable()
 	if err != nil {
 		ws1.err = err.Error()

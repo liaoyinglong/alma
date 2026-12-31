@@ -3,6 +3,7 @@
 package app
 
 import (
+	"github.com/yetone/alma/desktop-native/internal/clientidentity"
 	"log"
 	"os"
 	"path/filepath"
@@ -29,6 +30,8 @@ import (
 // shell's ID: toasts of an ID no shortcut has are dropped.
 
 const fa6AppUserModelID = "com.yetone.alma"
+
+func clientAUMID() string { return clientidentity.OSID() }
 
 type fa6GUID struct {
 	d1     uint32
@@ -75,6 +78,14 @@ func Fa6WindowsIdentity() {
 	if os.Getenv("ALMA_FA6_NO_AUMID") == "1" {
 		return
 	}
+	if clientidentity.Shared() {
+		id, _ := syscall.UTF16PtrFromString(clientAUMID())
+		if r, _, _ := fa6SetProcessAUMID.Call(uintptr(unsafe.Pointer(id))); int32(r) >= 0 {
+			fa6IdentityApplied = true
+		}
+		// Also stamp only D-Alma's named shortcuts to this exact executable,
+		// never shortcuts of the original Alma installation.
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		return
@@ -94,7 +105,7 @@ func Fa6WindowsIdentity() {
 	select {
 	case ok := <-done:
 		if ok {
-			id, _ := syscall.UTF16PtrFromString(fa6AppUserModelID)
+			id, _ := syscall.UTF16PtrFromString(clientAUMID())
 			if r, _, _ := fa6SetProcessAUMID.Call(uintptr(unsafe.Pointer(id))); int32(r) >= 0 {
 				fa6IdentityApplied = true
 			}
@@ -120,6 +131,9 @@ func fa6StampShortcuts(exe string) bool {
 			links = links[:400]
 		}
 		for _, l := range links {
+			if clientidentity.Shared() && !strings.EqualFold(filepath.Base(l), clientidentity.Name+".lnk") {
+				continue
+			}
 			if fa6StampShortcut(l, exe) && i == 0 {
 				startMenu = true
 			}
@@ -204,10 +218,10 @@ func fa6StampShortcut(path, exe string) bool {
 		return false
 	}
 	defer fa6Release(store)
-	if fa6ShortcutID(store) == fa6AppUserModelID {
+	if fa6ShortcutID(store) == clientAUMID() {
 		return true
 	}
-	id, _ := syscall.UTF16PtrFromString(fa6AppUserModelID)
+	id, _ := syscall.UTF16PtrFromString(clientAUMID())
 	pv := fa6PropVariant{vt: 31, val: uintptr(unsafe.Pointer(id))}                                                  // VT_LPWSTR
 	if int32(fa6Call(store, 6, uintptr(unsafe.Pointer(&fa6PKeyAppUserModeID)), uintptr(unsafe.Pointer(&pv)))) < 0 { // SetValue
 		return false
@@ -227,7 +241,7 @@ func fa6StampShortcut(path, exe string) bool {
 		time.Sleep(150 * time.Millisecond)
 	}
 	fa6SHChangeNotify.Call(0x2000, 0x5, uintptr(unsafe.Pointer(p16)), 0) // SHCNE_UPDATEITEM, SHCNF_PATHW
-	log.Printf("shortcut %s: AppUserModelID %s", path, fa6AppUserModelID)
+	log.Printf("shortcut %s: AppUserModelID %s", path, clientAUMID())
 	return true
 }
 

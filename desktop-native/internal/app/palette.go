@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"github.com/yetone/alma/desktop-native/internal/clientidentity"
 	"os"
 	"path/filepath"
 	"strings"
@@ -211,7 +212,10 @@ func (a *App) closePalette() {
 // ---- recent queries (commandPaletteSearch.ts) ----
 
 func recentPath() string {
-	dir := sidecar.DataDir()
+	dir := clientidentity.LocalDir()
+	if dir == "" {
+		dir = sidecar.DataDir()
+	}
 	if dir == "" {
 		d, err := os.UserConfigDir()
 		if err != nil {

@@ -203,6 +203,7 @@ type Config struct {
 	PublicPort   int    // the port this server listens on
 	Routes       string // ALMA_GO_ROUTES (router.ParseGroups)
 	DataDir      string // where chat_threads.db lives
+	DAlmaShared  bool   // explicitly launched fork server; supports fallback capture lease
 	Daemon       bool   // true when running as a background OS daemon (ALMA_DAEMON=1 / --daemon)
 	ExecPath     string // resolved executable path, for daemon upgrade detection
 	BuildVersion string // Go binary version stamped via -ldflags -X main.buildVersion
@@ -636,6 +637,7 @@ func New(cfg Config) *Server {
 			return s.early.Load() || (s.DB() != nil && s.nodeReadyOnce.Load())
 		}),
 		DataDir:      s.cfg.DataDir,
+		DAlmaShared:  s.cfg.DAlmaShared,
 		Daemon:       s.cfg.Daemon,
 		Version:      s.serverVersion(),
 		BuildVersion: strings.TrimSpace(s.cfg.BuildVersion),
@@ -1080,7 +1082,7 @@ func New(cfg Config) *Server {
 			ths.AwaitLiveRow = s.turns.AwaitLiveRow
 			ths.CompactManual = s.compactManualGo // G454
 		}
-		ths.BusyIDs = s.Threads.BusyIDs       // B29: batch delete
+		ths.BusyIDs = s.Threads.BusyIDs // B29: batch delete
 		ths.StopNodeLess = func(id string) bool {
 			return s.Threads.HasNodeLessTurn(id) && s.Threads.Stop(id)
 		}
@@ -1810,7 +1812,7 @@ func New(cfg Config) *Server {
 	// G182: a launcher-started server's own updater answers before that.
 	s.su.host = &updatehost.Service{Idle: s.idleUpdateInfo, Self: s.selfUpdater, FromPhone: func(r *http.Request) bool { return mobilerelay.FromPhone(r, s.Secret) }}
 	s.su.host.Register(r)
-	s.Capture = &capturehost.Service{Node: s.Bridge.CaptureHost, NodeUp: func() bool { return s.Child.Addr() != "" }} // B98, G23
+	s.Capture = &capturehost.Service{AllowFallback: s.cfg.DAlmaShared, Node: s.Bridge.CaptureHost, NodeUp: func() bool { return s.Child.Addr() != "" }} // B98, G23
 	// G472, after Capture: it looks there.
 	s.Health.Headless = s.headless()
 	s.Capture.Register(r)
@@ -1823,6 +1825,9 @@ func New(cfg Config) *Server {
 		s.NativePower.Observe = s.recorderPower // G24: lock and suspend pause the recorder
 	}
 	s.NativePower.Register(r)
+	if s.cfg.DAlmaShared {
+		s.NativePower.RegisterFallback(r, s.Capture.WithFallback)
+	}
 	(&iabstate.Service{Settings: s.Settings.Stored}).Register(r) // B98
 	s.Skills = &skills.Service{DB: s.DB, Bridge: skillsEnvBridge{Bridge: s.Bridge, s: s}}
 	s.Skills.Idle, s.Skills.IndexSkillBody = s.skillsIdle, s.indexSkillBody // G23: g23_skills.go
@@ -3282,6 +3287,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return // a web page, not a program of this computer
 	}
 	originguard.Seal(w.Header(), r)
+	// The optional D-Alma capture/power lease is strictly local even for a
+	// request forwarded over an authenticated phone Relay connection.
+	if strings.HasPrefix(r.URL.Path, "/api/d-alma/") {
+		if !s.cfg.DAlmaShared {
+			http.NotFound(w, r)
+			return
+		}
+		if mobilerelay.FromPhone(r, s.Secret) {
+			httpx.Error(w, r, http.StatusForbidden, "local native client only")
+			return
+		}
+	}
 	// A remembered-computer link validates its destination with this legacy
 	// endpoint. Return offline without probing or starting Herdr in Lite.
 	if liteprofile.Enabled() && r.Method == http.MethodGet && strings.EqualFold(strings.TrimSuffix(r.URL.Path, "/"), "/api/herdr/info") {

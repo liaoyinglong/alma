@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"github.com/yetone/alma/desktop-native/internal/clientidentity"
 	"os"
 	"path/filepath"
 	"slices"
@@ -853,7 +854,10 @@ func cvCrewBuildFlow(rows []cvCrewNode) (fromLead bool, chips []cvCrewFlowChip, 
 // ---- width persistence (localStorage agent-crew-panel-width) ----
 
 func cvCrewWidthPath() string {
-	dir := sidecar.DataDir()
+	dir := clientidentity.LocalDir()
+	if dir == "" {
+		dir = sidecar.DataDir()
+	}
 	if dir == "" {
 		d, err := os.UserConfigDir()
 		if err != nil {

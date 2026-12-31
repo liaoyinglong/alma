@@ -10,8 +10,13 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
-    id("com.google.gms.google-services")
+    id("com.google.gms.google-services") apply false
 }
+
+// D-Alma's package has no upstream Firebase registration. An explicit Full
+// upstream comparator may still use the checked-in upstream configuration.
+val forkClient = System.getenv("ALMA_ORIGINAL_CLIENT") != "1"
+if (!forkClient) apply(plugin = "com.google.gms.google-services")
 
 // sherpa-onnx's prebuilt AAR (38.5 MB, all four ABIs) is not checked in:
 // it is fetched from the sherpa-onnx release once and checked against its hash.
@@ -36,7 +41,12 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "me.yetone.alma"
+        applicationId = if (forkClient) "com.liaoyinglong.dalma" else "me.yetone.alma"
+        buildConfigField("boolean", "FORK_CLIENT", forkClient.toString())
+        resValue("string", "client_app_id", applicationId!!)
+        resValue("string", "client_app_name", if (forkClient) "D-Alma" else "Alma")
+        manifestPlaceholders["clientScheme"] = if (forkClient) "d-alma" else "alma"
+        manifestPlaceholders["fcmEnabled"] = (!forkClient).toString()
         minSdk = 28
         targetSdk = 36
         // Kept in step with the iOS app's MARKETING_VERSION.
@@ -54,7 +64,7 @@ android {
     // The release key lives outside the repo, in ~/.config/alma-android
     // (keystore.properties + release.jks). Without it a release build is
     // signed with the debug key, which can't update an installed release.
-    val releaseKey = File(System.getProperty("user.home"), ".config/alma-android/keystore.properties")
+    val releaseKey = File(System.getProperty("user.home"), if (forkClient) ".config/d-alma-android/keystore.properties" else ".config/alma-android/keystore.properties")
         .takeIf { it.isFile }
         ?.let { f -> Properties().apply { f.inputStream().use { load(it) } } to f.parentFile }
     signingConfigs {

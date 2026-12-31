@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"github.com/yetone/alma/desktop-native/internal/clientidentity"
 	"log"
 	"os"
 	"sync"
@@ -68,7 +69,7 @@ func pkgNativeUpdater() *nupdate.Updater {
 		if r := c.DisabledReason(); r != "" {
 			log.Printf("updater: %s cannot update itself: %s", c.Target, r)
 		}
-		pkgNative = c3NewUpdater(c) // c3_updater.go: proxy, differential cache
+		pkgNative = c3NewUpdater(c)   // c3_updater.go: proxy, differential cache
 		go pkgNative.CleanLeftovers() // earlier updates' folders (Discord: tom)
 	})
 	return pkgNative
@@ -76,6 +77,9 @@ func pkgNativeUpdater() *nupdate.Updater {
 
 // pkgUpdatesEnabled is mygo.Updater.Enabled for whichever updater runs.
 func pkgUpdatesEnabled() bool {
+	if clientidentity.Shared() {
+		return false
+	}
 	if u := pkgNativeUpdater(); u != nil {
 		return u.Config.Enabled()
 	}
@@ -85,6 +89,9 @@ func pkgUpdatesEnabled() bool {
 // pkgCheck is mygo.Updater.Check for whichever updater runs: nil, nil when
 // up to date, mygo.ErrUpdatesDisabled when this build cannot update.
 func pkgCheck(ctx context.Context) (*pkgUpdate, error) {
+	if clientidentity.Shared() {
+		return nil, mygo.ErrUpdatesDisabled
+	}
 	if u := pkgNativeUpdater(); u != nil {
 		if !u.Config.Enabled() {
 			return nil, mygo.ErrUpdatesDisabled

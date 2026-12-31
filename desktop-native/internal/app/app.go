@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/yetone/alma/desktop-native/internal/clientidentity"
 	"log"
 	"os"
 	"path/filepath"
@@ -108,7 +109,6 @@ type App struct {
 	memNote memNotice // why memory found nothing (memory_notice.go)
 
 	memExtract *api.MemoryExtraction // why nothing was extracted (memory_notice.go)
-
 
 	backendErr string
 	bkOverdue  atomic.Bool // the backend's deadline passed (bk_wait.go)
@@ -364,7 +364,9 @@ func (a *App) Close() {
 		return
 	}
 	a.updRestoreClose()
-	a.asClose() // Appshots: disarm the daemon's tap (as_service.go)
+	if !clientidentity.Shared() {
+		a.asClose()
+	} // Appshots: disarm the daemon's tap (as_service.go)
 	a.z5LayoutResetDrop()
 	if a.socket != nil {
 		a.socket.Close()
@@ -491,6 +493,14 @@ func (a *App) Connect(base string) {
 		a.hdsConnect(base)
 		a.w4TtsToastsStart(client)
 		return
+	}
+	if clientidentity.Shared() {
+		if clientidentity.CaptureFallback() {
+			a.fa6CaptureHostStart(client)
+		}
+		a.hdsConnect(base)
+		a.w4TtsToastsStart(client)
+		return // never replace the owning UI's exclusive server hosts
 	}
 	a.brPlStart(client)  // /ws/plugins plugin UI host (br_pl_channel.go)
 	a.brIabStart(client) // /ws/iab-host in-app browser host (br_iab.go)
@@ -678,7 +688,9 @@ func (a *App) loadSettingsRun(c *api.Client, seq uint64, reqCtx context.Context,
 		herdrApplySkipPerms(tree) // herdr_skipperms.go
 		// gb1_analytics.go: analyticsEnabled opt-in/out
 		a.gb1OnSettings(tree)
-		a.asOnSettings(tree) // Appshots: prewarm + restore the hotkey (as_service.go)
+		if !clientidentity.Shared() {
+			a.asOnSettings(tree)
+		} // Appshots: prewarm + restore the hotkey (as_service.go)
 		a.a2OnSettings(tree) // a2_update.go: auto-download turned on
 		a.c3LoginSync(false) // c3_login.go: the login item, read back from the OS
 		a.sbApplySettings(tree)

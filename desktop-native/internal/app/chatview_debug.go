@@ -17,6 +17,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"github.com/yetone/alma/desktop-native/internal/clientidentity"
 	"math"
 	"os"
 	"path/filepath"
@@ -169,7 +170,10 @@ var cvDbg cvDebug
 func cvDbgClamp(w float32) float32 { return max(cvDbgMinW, min(cvDbgMaxW, w)) }
 
 func cvDbgGeoPath() string {
-	dir := sidecar.DataDir()
+	dir := clientidentity.LocalDir()
+	if dir == "" {
+		dir = sidecar.DataDir()
+	}
 	if dir == "" {
 		d, err := os.UserConfigDir()
 		if err != nil {

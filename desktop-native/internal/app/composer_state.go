@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/yetone/alma/desktop-native/internal/clientidentity"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -246,7 +247,10 @@ func (a *App) cmpInit() {
 // ---- remembered choices (lastReasoningEffort.ts, lastFastMode.ts) ----
 
 func cmpPrefsPath() string {
-	dir := sidecar.DataDir()
+	dir := clientidentity.LocalDir()
+	if dir == "" {
+		dir = sidecar.DataDir()
+	}
 	if dir == "" {
 		d, err := os.UserConfigDir()
 		if err != nil {

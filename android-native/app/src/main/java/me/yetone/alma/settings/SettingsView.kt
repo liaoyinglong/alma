@@ -597,6 +597,10 @@ private fun VersionRow() {
 /** Under the version: the newer release when there is one (downloading, then a restart), else a check. Opening Settings checks too. */
 @Composable
 private fun UpdateRow() {
+    if (me.yetone.alma.BuildConfig.FORK_CLIENT) {
+        IosRow { T("D-Alma · Manual updates only", IosFont.body, Sys.secondaryLabel) }
+        return
+    }
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { AppUpdate.check(manual = true) }
     val release = AppUpdate.available

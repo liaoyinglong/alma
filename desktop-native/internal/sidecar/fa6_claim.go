@@ -20,6 +20,8 @@ import (
 // distinguish foreign users' servers, app-owned servers, and managed
 // background daemons (plus version/binary identity for auto-updates).
 type HealthInfo struct {
+	DAlmaShared     bool   `json:"dAlmaShared,omitempty"`
+	DeviceID        string `json:"deviceId,omitempty"`
 	Status          string `json:"status"`
 	UID             *int   `json:"uid,omitempty"`
 	Daemon          bool   `json:"daemon,omitempty"`

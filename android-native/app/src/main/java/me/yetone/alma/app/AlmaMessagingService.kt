@@ -28,12 +28,14 @@ import me.yetone.alma.support.Platform
 class AlmaMessagingService : FirebaseMessagingService() {
     /** Token rotation (reinstall, data clear, FCM's own refresh): tell the Mac. */
     override fun onNewToken(token: String) {
+        if (me.yetone.alma.BuildConfig.FORK_CLIENT) return
         Platform.init(applicationContext)
         Log.app.info("FCM token refreshed")
         Handler(Looper.getMainLooper()).post { AlmaApplication.app.didReceivePushToken(token) }
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
+        if (me.yetone.alma.BuildConfig.FORK_CLIENT) return
         Platform.init(applicationContext)
         val data = message.data
         Log.app.info("FCM message: kind=${data["kind"]}")
@@ -43,6 +45,7 @@ class AlmaMessagingService : FirebaseMessagingService() {
     companion object {
         /** `registerForRemoteNotifications()`: ask FCM for the current token. */
         fun fetchToken(onToken: (String) -> Unit) {
+            if (me.yetone.alma.BuildConfig.FORK_CLIENT) return // no D-Alma FCM project yet
             runCatching {
                 FirebaseMessaging.getInstance().token
                     .addOnSuccessListener { t -> if (!t.isNullOrEmpty()) onToken(t) }

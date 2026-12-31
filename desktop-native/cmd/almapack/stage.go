@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/yetone/alma/desktop-native/internal/clientidentity"
 	"io"
 	"io/fs"
 	"os"
@@ -590,8 +591,8 @@ func (p *packer) stage() error {
 	// mygo.json: desktop-native's, with what packaging adds.
 	ent := filepath.Join(p.wt, "packaging", "entitlements.mac.plist")
 	cfg := map[string]any{
-		"name":       "Alma",
-		"slug":       "alma",
+		"name":       p.productName(),
+		"slug":       p.slug(),
 		"identifier": envOr("ALMA_NATIVE_IDENTIFIER", "com.yetone.alma"),
 		"version":    p.version,
 		"main":       "github.com/yetone/alma/desktop-native",
@@ -632,11 +633,19 @@ func (p *packer) stage() error {
 	if sc := os.Getenv("ALMA_WIN_SIGN_COMMAND"); sc != "" {
 		cfg["windows"] = map[string]any{"signCommand": sc}
 	}
+	p.applyClientIdentity(cfg)
 	p.k2Config(cfg)
 	if err := p.x4Config(cfg); err != nil {
 		return err
 	}
-	if err := p.z1Config(cfg); err != nil {
+	if p.profile == "lite" {
+		win, _ := cfg["windows"].(map[string]any)
+		if win == nil {
+			win = map[string]any{}
+		}
+		win["installDirName"] = clientidentity.Name
+		cfg["windows"] = win
+	} else if err := p.z1Config(cfg); err != nil {
 		return err
 	}
 	b, _ := json.MarshalIndent(cfg, "", "  ")
@@ -850,4 +859,20 @@ func macInfoPlist() map[string]any {
 		},
 		"CFBundleDocumentTypes": macDocumentTypes(),
 	}
+}
+
+// applyClientIdentity is run before mygo generates OS package metadata.
+// Full is solely an upstream compatibility comparator; D-Alma's Lite
+// installer never takes over any original application identifiers.
+func (p *packer) applyClientIdentity(cfg map[string]any) {
+	if p.profile != "lite" {
+		return
+	}
+	cfg["name"] = clientidentity.Name
+	cfg["slug"] = clientidentity.Slug
+	cfg["identifier"] = clientidentity.ID
+	cfg["urlSchemes"] = []string{clientidentity.Scheme}
+	cfg["linux"] = map[string]any{"command": []string{clientidentity.Slug}}
+	p.k2.winInstallDir = clientidentity.Name
+	p.z1.takeover = false
 }

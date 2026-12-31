@@ -21,7 +21,7 @@ data class PairingLink(val target: URI, val e2e: Boolean, val code: String) {
 
     companion object {
         fun parse(raw: String): PairingLink? {
-            val trimmed = raw.trim()
+            val trimmed = me.yetone.alma.ClientIdentity.protocolLink(raw.trim())
             val uri = try { URI(trimmed) } catch (_: Throwable) { return null }
             if (uri.scheme?.lowercase() != "alma") return null
             val route = uri.host ?: (uri.rawSchemeSpecificPart ?: "").substringBefore('?').trim('/')

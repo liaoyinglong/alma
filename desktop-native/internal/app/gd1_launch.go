@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/yetone/alma/desktop-native/internal/clientidentity"
 	"log"
 	"os"
 	"runtime"
@@ -141,7 +142,9 @@ func (a *App) Gd1Start(shown bool) {
 	}
 	a.updRestoreArm()
 	if clientOnly {
-		go gd1InstallCLI() // main.go's go sidecar.Fa6InstallCLI(), which the backend path runs
+		if !clientidentity.Shared() {
+			go gd1InstallCLI()
+		} // main.go's go sidecar.Fa6InstallCLI(), which the backend path runs
 		log.Printf("[RemoteLaunch] Client-only mode: not starting the local backend")
 		gd1ClientOnlySystem(a)
 		a.hdsConnectClientOnly() // hds_state.go: the hosts' chats, with no local server
@@ -493,6 +496,9 @@ func (a *App) gd1NoteFocused(kind, hostID string) {
 // (client-only, or a backend without the route) a small write to the
 // existing settings row. Saves go out in order.
 func (a *App) gd1Save(patch map[string]any) {
+	if clientidentity.Shared() {
+		return
+	} // launch focus belongs to each client
 	s := &a.gd1
 	s.mu.Lock()
 	if s.saves == nil {

@@ -13,18 +13,76 @@ shopt -s nullglob
 app=(android-native/app/build/outputs/apk/debug/*.apk)
 tests=(android-native/app/build/outputs/apk/androidTest/debug/*.apk)
 [[ ${#app[@]} == 1 && ${#tests[@]} == 1 ]]
-"${device[@]}" install -r -t "${app[0]}"
-"${device[@]}" install -r -t "${tests[0]}"
-# Don't accept files from a previous test. Only this isolated fixture's two PNGs.
-"${device[@]}" shell run-as me.yetone.alma rm -f files/lite-shots/composer.png files/lite-shots/settings.png
+# The app package/runner identity is independent of its Kotlin namespace.
+sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK required}}"
+aapt="$(find "$sdk/build-tools" -name aapt -type f | sort -V | tail -1)"
+test -x "$aapt"
+app_package="$("$aapt" dump badging "${app[0]}" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
+test_package="$("$aapt" dump badging "${tests[0]}" | sed -n "s/^package: name='\([^']*\)'.*/\1/p")"
+[[ "$app_package" == com.liaoyinglong.dalma && "$test_package" == "$app_package.test" ]]
+"$aapt" dump xmltree "${tests[0]}" AndroidManifest.xml > "$RUNNER_TEMP/d-alma-test-manifest.txt"
+grep -F "android:targetPackage" "$RUNNER_TEMP/d-alma-test-manifest.txt" | grep -F "$app_package"
+grep -F 'android:name' "$RUNNER_TEMP/d-alma-test-manifest.txt" | grep -F 'androidx.test.runner.AndroidJUnitRunner'
+if [[ "${1:-}" == --install ]]; then
+  "${device[@]}" install -r -t "${app[0]}"
+  "${device[@]}" install -r -t "${tests[0]}"
+  "${device[@]}" shell run-as "$app_package" rm -f files/lite-shots/composer.png files/lite-shots/settings.png files/lite-shot-diagnostics/settings-rejected.png
+  exit 0
+fi
+# Both suites use exactly the same APKs installed in the previous step.
+"${device[@]}" shell pm path "$app_package" | grep -F 'package:'
+"${device[@]}" shell pm path "$test_package" | grep -F 'package:'
+if [[ "${1:-}" == --all ]]; then
+  # Reuse the exact two APKs already installed by the screenshot fixture.
+  # Do not run a second Gradle JVM (6 GB configured) alongside the emulator
+  # or uninstall/reinstall the apps. Keep every original test class and
+  # assert the complete runner verdict; a lost emulator is still a failure.
+  classes=me.yetone.alma.LiteSurfaceTest,me.yetone.alma.chat.AttachmentChipsTest,me.yetone.alma.app.ApprovalActionsTest,me.yetone.alma.relay.ResumeTunnelTest,me.yetone.alma.artifacts.ScreenFitFirstTest,me.yetone.alma.artifacts.ScreenKeysPadTest
+  result="$RUNNER_TEMP/lite-android-instrumentation-full.txt"
+  # Preserve the raw AndroidJUnitRunner test statuses and a bounded logcat
+  # diagnostic even when the emulator disappears mid-run.
+  collect() {
+    status=$?
+    if (( status != 0 )); then
+      { echo "Instrumentation exit $status"; adb devices -l; timeout 10s "${device[@]}" logcat -d -t 500; } > "$RUNNER_TEMP/lite-android-runtime-diagnostics.txt" 2>&1 || true
+    fi
+    exit "$status"
+  }
+  trap collect EXIT
+  timeout 8m "${device[@]}" shell am instrument -w -r -e class "$classes" \
+    "$test_package/androidx.test.runner.AndroidJUnitRunner" | tee "$result"
+  grep -Eq 'OK \(13 tests\)' "$result"
+  if grep -Eq '^INSTRUMENTATION_STATUS_CODE: -(3|4)' "$result"; then
+    echo "Instrumentation skipped or assumption-failed a test" >&2; exit 1
+  fi
+  [[ "$("${device[@]}" get-state)" == device ]]
+  [[ "$("${device[@]}" shell settings get global airplane_mode_on | tr -d '\r')" == 1 ]]
+  exit 0
+fi
+[[ "${1:-}" == --visual && $# == 1 ]]
+# Only this run enables screenshot assertions. The --all suite remains a
+# functional test of all 13 cases even if the compositor cannot supply a PNG.
 result="$RUNNER_TEMP/lite-android-instrumentation.txt"
-"${device[@]}" shell am instrument -w -r -e class me.yetone.alma.LiteSurfaceTest \
-  me.yetone.alma.test/androidx.test.runner.AndroidJUnitRunner | tee "$result"
+status=0
+timeout 5m "${device[@]}" shell am instrument -w -r -e almaCaptureVisual true -e class me.yetone.alma.LiteSurfaceTest \
+  "$test_package/androidx.test.runner.AndroidJUnitRunner" | tee "$result" || status=$?
+# Export successful captures even when a separate visual case was rejected.
+# Never export the rejected screenshot to the passing screenshot directory.
+for screen in composer settings; do
+  if "${device[@]}" shell run-as "$app_package" test -s "files/lite-shots/$screen.png"; then
+    "${device[@]}" exec-out run-as "$app_package" cat "files/lite-shots/$screen.png" > "$out/$screen.png"
+  fi
+done
+if "${device[@]}" shell run-as "$app_package" test -s files/lite-shot-diagnostics/settings-rejected.png; then
+  mkdir -p "$RUNNER_TEMP/lite-android-visual-diagnostics"
+  "${device[@]}" exec-out run-as "$app_package" cat files/lite-shot-diagnostics/settings-rejected.png > "$RUNNER_TEMP/lite-android-visual-diagnostics/settings-rejected.png"
+fi
+if (( status != 0 )); then exit "$status"; fi
 # am instrument may exit 0 after failed assertions: check the runner verdict.
 grep -Eq 'OK \(3 tests\)' "$result"
-for screen in composer settings; do
-  "${device[@]}" exec-out run-as me.yetone.alma cat "files/lite-shots/$screen.png" > "$out/$screen.png"
-done
+if grep -Eq '^INSTRUMENTATION_STATUS_CODE: -(3|4)' "$result"; then
+  echo "Visual instrumentation skipped or assumption-failed a test" >&2; exit 1
+fi
 python3 - "$out" <<'PY'
 import binascii, hashlib, pathlib, struct, sys, zlib
 digests=[]

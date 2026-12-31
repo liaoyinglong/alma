@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"github.com/yetone/alma/desktop-native/internal/clientidentity"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -40,6 +41,9 @@ func appIconFile(key string) string {
 
 // appIconSync is syncBundleIcon(force) + syncDesktopEntryIcon for key.
 func appIconSync(key string, force bool) {
+	if clientidentity.Shared() {
+		return
+	}
 	appIconSyncOS(key, force) // app_icon_sync_{darwin,other}.go
 	if runtime.GOOS != "linux" {
 		return

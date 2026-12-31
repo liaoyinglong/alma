@@ -1,81 +1,113 @@
-# Alma
+# D-Alma
 
-Alma is an AI agent harness and the GUI client for [herdr](https://herdr.dev)
-on macOS, Windows, Linux, iPhone and Android. It shows every Claude Code, Codex
-and pi agent as a chat, tells you which one needs you, and lets you answer from
-your desk or your phone. It also has its own agent with every major model
-provider, skills, MCP, a built-in browser and local memory.
+D-Alma is an **unofficial fork** of [yetone/Alma](https://github.com/yetone/alma), maintained for a lightweight everyday Chat and ACP workflow. Original Alma, its MIT license and author attribution remain intact. [alma.now](https://alma.now/) is the upstream project's website, not a D-Alma download or support channel.
 
-**Download**: installers for macOS, Windows and Linux, the Android APK and the
-iPhone beta (TestFlight) are at [alma.now](https://alma.now/#download). You
-don't need to build anything. The docs are there too.
+## What we keep
 
-## Sponsors
+- Native desktop (macOS, Windows, Linux) and Android Chat, provider preferences and built-in Agent, streaming Markdown/tool results, history, attachments, approvals.
+- External Agents through ACP and ordinary user-configured **MCP Client** connections; no new Agent harness.
+- Existing HTTP/WebSocket API, database schema, Relay and phone file/screen access. Server-side capabilities depend on the actual running server.
+- A much smaller Lite model context and bundled skill/tool catalog: 12 installed bundled skills, 7 enabled by default, 5 optional. Existing user/project skills remain yours.
 
-<!-- Six seats, in the order they went live. A new sponsor takes the first open one; its cell becomes
-<td align="center" width="240" height="72"><a href="https://…" rel="sponsored"><picture><source media="(prefers-color-scheme: dark)" srcset="website/assets/sponsors/acme-dark.svg"><img src="website/assets/sponsors/acme.svg" height="40" alt="Acme"></picture></a></td> -->
-<table>
-<tbody><tr>
-<td align="center" width="240" height="72"><a href="https://modelflare.dev/sign-up?utm_source=github&amp;utm_campaign=alma" rel="sponsored"><picture><source media="(prefers-color-scheme: dark)" srcset="website/assets/sponsors/modelflare-dark.svg"><img src="website/assets/sponsors/modelflare.svg" height="40" alt="Modelflare"></picture></a></td>
-<td align="center" width="240" height="72"><a href="https://apinebula.cc/ref/430ee99488682feb" rel="sponsored"><picture><source media="(prefers-color-scheme: dark)" srcset="website/assets/sponsors/apinebula-dark.svg"><img src="website/assets/sponsors/apinebula.svg" height="40" alt="APINEBULA"></picture></a></td>
-<td align="center" width="240" height="72"><a href="mailto:yetoneful@gmail.com?subject=Sponsoring%20Alma"><sub>Your logo</sub></a></td>
-</tr></tbody>
-<tbody><tr>
-<td align="center" width="240" height="72"><a href="mailto:yetoneful@gmail.com?subject=Sponsoring%20Alma"><sub>Your logo</sub></a></td>
-<td align="center" width="240" height="72"><a href="mailto:yetoneful@gmail.com?subject=Sponsoring%20Alma"><sub>Your logo</sub></a></td>
-<td align="center" width="240" height="72"><a href="mailto:yetoneful@gmail.com?subject=Sponsoring%20Alma"><sub>Your logo</sub></a></td>
-</tr></tbody>
-</table>
+Lite excludes the bundled companion/memory stack, Personal Agent/Bot Rooms, People/Teams/Channels, Herdr orchestration, Voice, agent-driven Browser/Computer Use and Chrome Relay, many bundled skills and tools. This is a staged reduction; shared dependencies and upstream Full source remain where needed. See [roadmap](LITE_ROADMAP.md), [maintainer guide](docs/lite-maintainer.md) and [compiled boundaries](docs/lite-code-boundaries.md). Ordinary web search/fetch, file previews, remote screen transport and external MCP are separate from built-in browser automation.
 
-[Become a sponsor](mailto:yetoneful@gmail.com?subject=Sponsoring%20Alma)
+## Install beside Alma; use one shared server
 
-## Repository layout
+**D-Alma is a separate client, not a separate database.** Its OS identifiers, application names, shortcuts, local UI preferences and logs are separate. The existing backend still uses port `23001`, the Alma data directory, `alma://` references and the same schema, Relay device/pairing and credential meanings. D-Alma registers the OS scheme `d-alma://` only; stored/thread links stay `alma://`. On Android, scan or paste the original Alma pairing link inside D-Alma.
 
-| Path | What it is |
-| --- | --- |
-| `desktop-native/` | The desktop app: Go + [Mygo](https://github.com/egoist/mygo) (vendored and patched in `third_party/mygo`), native windows on macOS, Windows and Linux |
-| `electron/` | `alma-server`, the headless Node.js backend the desktop app runs as a sidecar: REST + WebSocket API, SQLite (Drizzle), AI SDK providers, channels, relay and push |
-| `server-go/` | The Go port of `alma-server`; it owns the port and runs the Node server as a child for what is not ported yet |
-| `ios-native/` | iOS / iPadOS app (Swift 6, SwiftUI) |
-| `android-native/` | Android app (Kotlin, Jetpack Compose) |
-| `relay-server/` | Deployment of the end-to-end encrypted relay that connects phones to a desktop |
-| `shared/` | Contracts the backend and the clients share: locales, the thread ledger spec, relay E2E, API types, themes |
-| `website/` | alma.now and its docs |
-| `postmortem/` | Incident write-ups. Read the related ones before changing an area |
+D-Alma's desktop window attaches to the compatible running local server; it never starts a second backend on a different port, stops/reaps another server, migrates the original app, upgrades its daemon, installs its CLI, or replaces its updater. It verifies the same server version and the device ID in the expected data directory. If no compatible server is running, open the correct one or explicitly start the matching D-Alma server, then Retry. It does not open SQLite directly; server-owned settings and chats are shared through the existing API. Closing D-Alma does not stop the server.
 
-## Building
+Choose **one backend owner**:
 
-Requirements: Go (version in `desktop-native/go.mod`), Node.js 22+, pnpm 10.
+1. Launch matching original Alma if you want to compare the two interfaces against its Full backend. Start D-Alma afterward; features supported/hidden by the client can differ, but Full backend tools/prompts still follow Full behavior. Quitting original Alma may stop its own sidecar.
+2. For everyday Lite, first stop the original backend using its own controls (including any installed background service); back up the existing database before changing server version or profile. Start the D-Alma packaged executable explicitly as a foreground server:
+   - macOS: `/Applications/D-Alma.app/Contents/MacOS/D-Alma --serve-shared`
+   - Windows PowerShell: `& "$env:LOCALAPPDATA\Programs\D-Alma\D-Alma.exe" --serve-shared`
+   - Linux: `d-alma --serve-shared` (or the unpacked executable path)
+
+   Open D-Alma separately. The server uses the existing Go strict-port mode and original Alma data path; if port 23001 is occupied it refuses to start. It does not install a persistent daemon. Ctrl+C in the server terminal stops it; closing either client is independent. **Do not start another server against the same data directory, even on a different port.** An unmodified original Alma executable manages its own backend; it may upgrade/reap an installed daemon and is not guaranteed to be a passive viewer of a Lite server. Do not launch it against production data until you have verified its version and daemon lifecycle. Close all attached clients before replacing the shared backend with a different version/data directory; the initial attach checks are not a cross-version migration mechanism. For comparing Full UI with Lite server, use the D-Alma Full runtime comparator or a separate isolated test data directory.
+3. A test-only separate backend is possible by explicitly setting the same `ALMA_DATA_DIR` (a fresh temporary directory) and `ALMA_PORT` in both server and client processes. Never use a second port with the production directory. No database copy or migration is automatic.
+
+The desktop client doesn't replace the original's exclusive updater, plugin/browser automation hosts, global hotkeys and background service. Core Chat/ACP/MCP Client/attachments/Relay are server-owned and do not rely on those exclusive hosts. UI drafts/local preference files are per client; backend-stored settings are shared. When the backend is explicitly launched by D-Alma, it provides a dedicated fallback screen/capture/power lease: original native host takes precedence and the D client never overwrites a live owner. A stock backend does not expose these routes, so D-Alma behaves only as its viewer; this is not a promise of cross-version compatibility or simultaneous migration.
+
+### Build from source
+
+Requirements: Go (version in `desktop-native/go.mod`), Node.js 22+, pnpm 10. Use the version stamped in `package.json`; native desktop and server must match. This is a local build, not a release.
 
 ```sh
 pnpm install
-pnpm build:server              # bin/server.mjs, the alma-server bundle
-cd desktop-native && go run .  # the desktop app; it starts alma-server on 23001+
+pnpm build:server
+# Terminal 1: isolated development server (set the same values in terminal 2).
+export ALMA_DATA_DIR="/absolute/path/to/fresh-test-data"
+export ALMA_PORT=23011 ALMA_LITE=1
+export ALMA_VERSION="$(node -p "require('./package.json').version")"
+export D_ALMA_SERVER_VERSION="$ALMA_VERSION"
+export ALMA_NODE_SERVER="$PWD/bin/server.mjs" ALMA_NODE_BIN="$(command -v node)"
+export ALMA_TOOL_APPROVAL=ask ALMA_KEYCHAIN_SERVICE=com.yetone.alma D_ALMA_SERVER=1
+(cd server-go && go build -ldflags="-X main.buildVersion=$ALMA_VERSION" -o ../bin/d-alma-server ./cmd/alma-server)
+./bin/d-alma-server serve --daemon --port "$ALMA_PORT" --data-dir "$ALMA_DATA_DIR"
 ```
 
-Packaging: `desktop-native/scripts/package.sh` (see `desktop-native/PACKAGING.md`).
+```sh
+# Terminal 2, repo root; use the same data directory / port / version.
+export ALMA_DATA_DIR="/absolute/path/to/fresh-test-data"
+export ALMA_PORT=23011 ALMA_LITE=1
+export D_ALMA_SERVER_VERSION="$(node -p "require('./package.json').version")"
+cd desktop-native && go run .
+```
 
-Mobile:
+Windows: in two PowerShell terminals use `scripts/dev-lite.ps1 -ServerOnly` and `scripts/dev-lite.ps1 -DesktopOnly`; set a fresh common `$env:ALMA_DATA_DIR` and pass `-Port 23011` for an isolated test. The script never terminates existing listeners. `-Full` chooses a Full runtime comparison without changing D-Alma's client identity.
+
+For local installable packages, from `desktop-native`:
 
 ```sh
-cd ios-native && xcodegen generate && open Alma.xcodeproj
+go run ./cmd/almapack -profile lite -skip-feed -self-test
+```
+
+Lite packaging uses D-Alma name/ID and disables Electron takeover and official update feeds. The Windows app exposes `--self-test --aumid` (expected process AppUserModelID `com.liaoyinglong.dalma`; set `ALMA_SELFTEST_REPORT` to a fresh path for a GUI executable). On macOS inspect the D-Alma.app Info.plist for the same identifier and the distinct URL scheme. Linux package name, executable and registered desktop entry use d-alma. Full packaging is an upstream comparator, **not safe to install alongside original Alma**, so use isolated fixtures rather than install it.
+
+Android:
+
+```sh
 cd android-native && ./gradlew :app:assembleDebug
 ```
 
-## Tests
+The D-Alma application ID is `com.liaoyinglong.dalma`, separate from `me.yetone.alma`. Android's application sandbox, pairing records, APK updates and signing are independent. The existing Relay and live WebSocket notifications work with the same paired backend. D-Alma deliberately does **not** use the upstream Firebase registration/signing or automatic APK updater; cloud background FCM requires a real dedicated project and matching Relay configuration, not a fabricated token. Local builds don't publish.
+
+## Upstream synchronization
+
+Keep upstream as a separate remote and use a dedicated sync branch based on `lite`. Never rebase/squash the upstream merge; review and test the exact merge commit so the next sync only imports new ancestors.
 
 ```sh
-cd desktop-native && go test ./...   # desktop
-cd server-go && go test ./...        # Go server
-pnpm exec vitest run                 # Node server and shared TypeScript
-pnpm typecheck
-cd android-native && ./gradlew :app:testDebugUnitTest
+git remote add upstream https://github.com/yetone/alma.git # once
+git fetch upstream main
+git switch lite
+git pull --ff-only origin lite
+git switch -c sync/upstream-YYYYMMDD
+git merge --no-ff upstream/main
+# Reconcile Lite fences and package identity; run tests. Open PR into lite.
 ```
 
-## Contributing
+Review incoming API/Relay/Chat/ACP and Android changes, preserve Lite gates and the app identity, compare Full and Lite fixtures, and **Create a merge commit** when merging. Do not publish upstream-branded artifacts or merge upstream release/deployment changes blindly. Keep the fork explicitly attributed even if the repository is renamed later.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Report security issues privately as described in [SECURITY.md](SECURITY.md).
+## Repository layout / tests
 
-## License
+| Path | Purpose |
+| --- | --- |
+| `desktop-native/` | Native Go + Mygo desktop client |
+| `server-go/`, `electron/` | Existing Go and Node backend, shared SQLite/API |
+| `android-native/` | Native Kotlin/Compose phone client |
+| `relay-server/`, `shared/` | Relay transport and shared contracts |
+| `ios-native/`, `website/` | Retained upstream source; not D-Alma deployment targets |
 
-[MIT](LICENSE). Bundled third-party code keeps its own license: see `desktop-native/THIRD_PARTY_NOTICES.md` and the `LICENSE` files next to vendored code.
+```sh
+bash scripts/lite-core-regressions.sh
+(cd desktop-native && go test ./...)
+(cd server-go && go test ./...)
+pnpm exec vitest run
+(cd android-native && ./gradlew :app:testDebugUnitTest)
+```
+
+## License and attribution
+
+[MIT](LICENSE), derived from [yetone/alma](https://github.com/yetone/alma). The original authors, copyright notices, assets and third-party licenses are preserved. See [desktop third-party notices](desktop-native/THIRD_PARTY_NOTICES.md). D-Alma is not endorsed by or affiliated with upstream Alma.

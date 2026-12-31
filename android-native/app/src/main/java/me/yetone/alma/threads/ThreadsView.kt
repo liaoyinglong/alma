@@ -1188,7 +1188,7 @@ fun ThreadsView(app: AppModel) {
                 NavBar(
                     // A sidebar's bar has no room for the title beside its buttons.
                     // A phone names the computer whose chats these are (Discord: Alex).
-                    title = if (sidebar) null else ({ ComputerTitle(app, if (onHerdrSide) "herdr" else if (personalHome) "Chats" else "Alma", device = true, agents = onHerdrSide, quiet = true) }),
+                    title = if (sidebar) null else ({ ComputerTitle(app, if (onHerdrSide) "herdr" else if (personalHome) "Chats" else me.yetone.alma.ClientIdentity.name, device = true, agents = onHerdrSide, quiet = true) }),
                     titleLeads = true,
                     // Clear: nothing scrolls under it (search is pinned below), and a
                     // page fill cut the search field's shadow off in a hard line.
