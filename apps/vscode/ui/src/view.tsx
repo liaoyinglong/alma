@@ -252,12 +252,16 @@ function AttachmentPart(props: { part: Part; actions: Actions }) {
     );
 }
 function ToolPart(props: { part: Part; actions: Actions }) {
+    const command = () => {
+        const cmd=props.part.input?.command ?? props.part.input?.cmd;
+        return typeof cmd==='string' && cmd.length ? cmd.split('\n',1)[0].slice(0,220) : '';
+    };
     const file = () => props.part.input?.file_path || props.part.input?.filePath;
     return (
         <details class="tool-row">
             <summary>
                 <span class="tool-icon">◇</span>
-                <ToolTickets text={props.part.toolName || props.part.type.slice(5)} actions={props.actions}/>
+                <ToolTickets text={command() || props.part.toolName || props.part.type.slice(5)} actions={props.actions}/>
                 <small>{props.part.state || 'tool'}</small>
             </summary>
             <Show when={props.part.input !== undefined}>
