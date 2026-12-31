@@ -34,7 +34,7 @@ run = "node scripts/lite-build-inputs.mjs"
 [tasks."lite:server"]
 description = "Build the Node server and every worker when its inputs change"
 depends = ["lite:inputs"]
-run = "pnpm exec tsx scripts/build-server.ts"
+run = "node --import tsx scripts/build-server.ts"
 sources = [
   "desktop-native/build/.mise-lite/node-inputs.json",
   "package.json", "pnpm-lock.yaml", "tsconfig.json", ".npmrc",

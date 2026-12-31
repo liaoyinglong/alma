@@ -29,6 +29,13 @@ test('mise respects Lite bundle freshness, CLI flags, and the uncached packaging
   };
   for (const f of ['mise.toml', 'scripts/dev-lite.mjs', 'scripts/build-lite.mjs', 'scripts/lite-build-inputs.mjs', 'scripts/fix-node-pty.mjs']) put(f, read(f));
   for (const pkg of ['esbuild','tsx']) put('node_modules/' + pkg + '/package.json', '{"version":"1.0.0"}');
+  put('node_modules/tsx/index.js', ''); // fixture .ts contains plain JavaScript
+  put('scripts/build-server.ts', `
+    const fs = require('node:fs');
+    fs.appendFileSync(${JSON.stringify(path.join(dir, 'calls'))}, '["bundle"]\\n');
+    fs.mkdirSync('bin',{recursive:true});
+    for (const f of ${JSON.stringify(['bin/server.mjs',...outputs])}) fs.writeFileSync(f, 'fixture');
+  `);
   put('node_modules/ai/index.js', '// patched AI SDK fixture');
   put('electron/service.ts', 'export const a = 0;');
   put('package.json', '{"version":"1.0.0"}');
@@ -41,10 +48,6 @@ test('mise respects Lite bundle freshness, CLI flags, and the uncached packaging
       const args = process.argv.slice(2), tool = ${JSON.stringify(tool)};
       if(args[0] === '--version') { console.log('10.14.0'); process.exit(0); }
       fs.appendFileSync(${JSON.stringify(path.join(dir, 'calls'))}, JSON.stringify([tool,...args]) + '\\n');
-      if(tool === 'pnpm' && args[0] === 'exec') {
-        fs.mkdirSync('bin',{recursive:true});
-        for (const f of ${JSON.stringify(['bin/server.mjs',...outputs])}) fs.writeFileSync(f, 'fixture');
-      }
     `);
     if (process.platform === 'win32') put('fake-tools/' + tool + '.cmd', '@node "%~dp0' + tool + '.cjs" %*\r\n');
     else { put('fake-tools/' + tool, '#!/bin/sh\nexec node "$(dirname "$0")/' + tool + '.cjs" "$@"\n'); fs.chmodSync(f, 0o755); }
@@ -58,12 +61,19 @@ test('mise respects Lite bundle freshness, CLI flags, and the uncached packaging
     return r.stdout + r.stderr;
   };
   const calls = () => fs.readFileSync(path.join(dir,'calls'),'utf8').trim().split('\n').map(line => JSON.parse(line));
-  const bundles = () => calls().filter(c => c[1] === 'exec').length;
+  const bundles = () => calls().filter(c => c[0] === 'bundle').length;
   run('lite:server'); assert.equal(bundles(),1);
   run('lite:server'); assert.equal(bundles(),1);
   put('electron/service.ts','export const a = 1;'); run('lite:server'); assert.equal(bundles(),2);
   fs.unlinkSync(path.join(dir, 'electron/service.ts')); run('lite:server'); assert.equal(bundles(),3);
   fs.unlinkSync(path.join(dir, outputs.at(-1))); run('lite:server'); assert.equal(bundles(),4);
+  put('node_modules/tsx/index.js', ''); // fixture .ts contains plain JavaScript
+  put('scripts/build-server.ts', `
+    const fs = require('node:fs');
+    fs.appendFileSync(${JSON.stringify(path.join(dir, 'calls'))}, '["bundle"]\\n');
+    fs.mkdirSync('bin',{recursive:true});
+    for (const f of ${JSON.stringify(['bin/server.mjs',...outputs])}) fs.writeFileSync(f, 'fixture');
+  `);
   put('node_modules/ai/index.js','// alternate postinstall patch'); run('lite:server'); assert.equal(bundles(),5);
   put('bin/server.mjs','broken!'); run('lite:server'); assert.equal(bundles(),6);
   assert.match(run('dev','--','--help'), /--desktop-only/);
