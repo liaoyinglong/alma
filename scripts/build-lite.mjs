@@ -138,6 +138,32 @@ function installWindowsApp(appOutDir) {
   console.log(`[build:lite] Installed via ${path.basename(installer)}`);
 }
 
+const DEFAULT_LOCAL_SIGN_IDENTITY = 'D-Alma Local Development';
+
+function resolveMacSignEnv() {
+  if (process.platform !== 'darwin') return process.env;
+  if (process.env.ALMA_MAC_SIGN_IDENTITY || process.env.CSC_NAME) return process.env;
+
+  const res = spawnSync('security', ['find-identity', '-v', '-p', 'codesigning'], {
+    encoding: 'utf8',
+  });
+  if (res.status === 0 && res.stdout.includes(`"${DEFAULT_LOCAL_SIGN_IDENTITY}"`)) {
+    console.log(
+      `[build:lite] Signing with local identity: ${DEFAULT_LOCAL_SIGN_IDENTITY} (ALMA_SKIP_NOTARIZE=1)`,
+    );
+    return {
+      ...process.env,
+      ALMA_MAC_SIGN_IDENTITY: DEFAULT_LOCAL_SIGN_IDENTITY,
+      ALMA_SKIP_NOTARIZE: process.env.ALMA_SKIP_NOTARIZE || '1',
+    };
+  }
+
+  console.log(
+    `[build:lite] Tip: no "${DEFAULT_LOCAL_SIGN_IDENTITY}" signing identity found; signing ad hoc. Run "bash scripts/setup-mac-codesign.sh" once to keep macOS permissions across rebuilds.`,
+  );
+  return process.env;
+}
+
 function main() {
   const opts = parseArgs(process.argv.slice(2));
   const ci = isCI();
@@ -152,8 +178,9 @@ function main() {
   if (opts.dmg) packArgs.push('-dmg');
   if (opts.selfTest) packArgs.push('-self-test');
 
+  const packEnv = resolveMacSignEnv();
   console.log(`[build:lite] Packaging D-Alma Lite (${archDir()})...`);
-  runSync('go', packArgs, { cwd: desktopDir });
+  runSync('go', packArgs, { cwd: desktopDir, env: packEnv });
 
   if (process.platform !== 'darwin' && process.platform !== 'win32') {
     if (opts.install === true) {
