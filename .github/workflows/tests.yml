@@ -325,6 +325,7 @@ jobs:
         run: |
           ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest \
             --tests 'me.yetone.alma.LiteProfileTest' \
+            --tests 'me.yetone.alma.artifacts.LocalASRProfileBoundaryTest' \
             --tests 'me.yetone.alma.app.AlmaWidgetRouteTest' \
             --tests 'me.yetone.alma.chat.RowKeysTest' \
             --tests 'me.yetone.alma.chat.LiveOrderTest' \
@@ -352,6 +353,10 @@ jobs:
           "$aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/d-alma-manifest.txt"
           grep -F 'd-alma' "$RUNNER_TEMP/d-alma-manifest.txt"
           grep -F 'com.liaoyinglong.dalma.files' "$RUNNER_TEMP/d-alma-manifest.txt"
+          # The APK is already built above. A cheap ZIP/Dex fence stops
+          # disabled binary resources creeping back without another build.
+          test ! -e android-native/app/libs/sherpa-onnx-static-link-onnxruntime-2.0.1.aar
+          python3 scripts/android-lite-apk-fence.py "$apk" --font-dir android-native/app/src/main/res/font
 
       - uses: actions/upload-artifact@v4
         with:

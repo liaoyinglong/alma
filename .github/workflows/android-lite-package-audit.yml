@@ -1,11 +1,16 @@
 name: Android Lite APK size audit
 
+# Expensive, one-time/explicit comparison against a pre-slim revision.
+# Do not perform three Release builds on ordinary PRs or compare a later
+# already-slim baseline to the original 25 MiB savings threshold.
 on:
-  pull_request:
-    paths:
-      - 'android-native/**'
-      - 'scripts/android-apk-profile-audit.py'
-      - '.github/workflows/android-lite-package-audit.yml'
+  workflow_dispatch:
+    inputs:
+      baseline_ref:
+        description: 'Pre-slim baseline commit (full 40-character Git SHA in this repository)'
+        required: true
+        type: string
+        default: '165f9358809d6ef7c77decbf3ce9a9d22c020298'
 
 permissions:
   contents: read
@@ -16,14 +21,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
+      - name: Validate explicitly selected baseline commit
+        env:
+          BASELINE_REF: ${{ inputs.baseline_ref }}
+        run: |
+          [[ "$BASELINE_REF" =~ ^[0-9a-f]{40}$ ]]
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.sha }}
           path: candidate
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ inputs.baseline_ref }}
           path: baseline
           persist-credentials: false
       - uses: actions/setup-java@v4
@@ -86,6 +96,10 @@ jobs:
           dir="$RUNNER_TEMP/apk-size-audit"
           for apk in "$dir"/*.apk; do
             "$apksigner" verify --print-certs "$apk" > "$apk.signing.txt"
+            # apksigner versions use either "Signer #1" or "V2 Signer".
+            # Normalize and require a nonempty digest before comparison.
+            sed -n 's/.*certificate SHA-256 digest: //p' "$apk.signing.txt" | sort -u > "$apk.signing-digests.txt"
+            test -s "$apk.signing-digests.txt"
             "$aapt" dump badging "$apk" > "$apk.badging.txt"
             grep -F "package: name='com.liaoyinglong.dalma'" "$apk.badging.txt"
             grep -F "application-label:'D-Alma'" "$apk.badging.txt"
@@ -93,8 +107,7 @@ jobs:
           done
           # The same generated test key actually signed all three products.
           for name in candidate-lite candidate-full; do
-            diff <(grep 'Signer #1 certificate SHA-256 digest:' "$dir/baseline-lite.apk.signing.txt") \
-                 <(grep 'Signer #1 certificate SHA-256 digest:' "$dir/$name.apk.signing.txt")
+            diff "$dir/baseline-lite.apk.signing-digests.txt" "$dir/$name.apk.signing-digests.txt"
           done
           python3 candidate/scripts/android-apk-profile-audit.py \
             --baseline-lite "$dir/baseline-lite.apk" \
