@@ -548,9 +548,6 @@ func (p *packer) stage() error {
 		return err
 	}
 	if p.goos == "darwin" {
-		// The AlmaComputerUse helper (pnpm build:computer-use): Computer Use
-		// and Appshots (internal/asdaemon) find it here.
-		optional("computer-use/Alma Computer Use.app", "Alma Computer Use.app")
 		if err := p.x4StageMacHelpers(srv); err != nil { // x4_machelpers.go: CalTool, SimTool, HapticTool
 			return err
 		}
