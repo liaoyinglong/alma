@@ -15,6 +15,7 @@ import (
 // A chat made by a project's + and left untouched goes when it is left;
 // one with a word typed or sent in it stays (X: @LeptonBit).
 func TestSbFreshChatGoesWhenLeftUntouched(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0")
 	var mu sync.Mutex
 	n := 0
 	var deleted []string

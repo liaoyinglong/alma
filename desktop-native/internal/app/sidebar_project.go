@@ -1059,19 +1059,64 @@ func (a *App) sbNewThreadIn(wsID string) {
 	if c == nil {
 		return
 	}
+	lite := a.liteUnifiedChats()
+	candidateID := ""
+	if lite {
+		if s.blankPending == nil {
+			s.blankPending = map[string]*api.Client{}
+		}
+		if s.blankPending[wsID] == c {
+			return
+		}
+		if candidate := a.sbBlankCandidate(wsID); candidate != nil {
+			if !candidate.BlankChat {
+				// An older shared backend has no opt-in reuse protocol.
+				// Selecting our known blank row is safe and needs no write.
+				a.navigate(candidate.ID)
+				a.sbFocusThread(candidate.ID)
+				return
+			}
+			candidateID = candidate.ID
+		}
+		s.blankPending[wsID] = c
+	}
 	go func() {
 		body := map[string]any{"title": api.NewThreadTitle}
 		if wsID != "" {
 			body["workspaceId"] = wsID
 		}
+		if lite {
+			body["blankChatEligibility"] = true
+			if wsID == "" {
+				body["noProject"] = true
+			}
+			if candidateID != "" {
+				body["reuseBlankThreadId"] = candidateID
+			}
+		}
 		t, err := c.CreateThread(a.ctx, body)
 		a.update(func() {
+			if lite {
+				if s.blankPending[wsID] == c {
+					delete(s.blankPending, wsID)
+				}
+				if a.client != c {
+					return
+				}
+			}
 			if err != nil {
 				a.showError("Couldn't create chat: " + err.Error())
 				return
 			}
 			a.mergeThreadMeta(*t)
 			a.sbTouch()
+			if lite && t.ID == candidateID {
+				// The server returned the same row, not a new one; don't
+				// reset cached messages, draft or a concurrent live turn.
+				a.navigate(t.ID)
+				a.sbFocusThread(t.ID)
+				return
+			}
 			ts := a.state(t.ID)
 			ts.data = &api.ThreadWithMessages{Thread: *t}
 			a.pushNav(t.ID)
