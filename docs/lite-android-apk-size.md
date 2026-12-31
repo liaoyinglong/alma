@@ -76,14 +76,72 @@ test-signed release-variant APK size measurements, not published installers.
 
 The expensive `Android Lite APK size audit` workflow is **manual-only**
 (`workflow_dispatch`), with an explicit pre-slim `baseline_ref` commit
-(defaults to the original `165f9358…` above). Select a candidate ref in
-Actions and run it only when a measured package comparison is needed.
-The baseline threshold of 25 MiB is intentional for the pre-slim baseline,
-not a requirement for future ordinary PRs. If the repository's default
-branch does not offer workflow dispatch, the same three `:app:assembleRelease`
-commands and `scripts/android-apk-profile-audit.py` work in separate local
-checkouts under isolated test signing. The matched comparison stores reports,
-not installer releases.
+(defaults to the original `165f9358…` above). GitHub requires the workflow
+definition to exist on the default branch to expose manual dispatch. In this
+fork, `main` is the upstream mirror and does not currently include this file,
+so the **Run workflow button is not available yet**. Do not modify main just
+to enable this. The baseline threshold of 25 MiB is intentional for the
+pre-slim baseline, not a requirement for future ordinary PRs.
+
+### Reproduce the three-APK comparison locally
+
+Use a disposable Linux build machine or container with JDK 21, Android SDK
+and Git. Do **not** mount a personal Android signing directory or install the
+resulting test packages. Starting from a checkout of the fork:
+
+```bash
+set -euo pipefail
+# In a disposable machine/container only:
+test ! -e "$HOME/.config/d-alma-android/keystore.properties"
+test ! -e "$HOME/.config/alma-android/keystore.properties"
+git cat-file -e 165f9358809d6ef7c77decbf3ce9a9d22c020298^{commit}
+audit="$(mktemp -d)"
+git worktree add --detach "$audit/baseline" 165f9358809d6ef7c77decbf3ce9a9d22c020298
+git worktree add --detach "$audit/candidate" HEAD
+mkdir "$audit/reports"
+export ALMA_ORIGINAL_CLIENT=0
+(
+  cd "$audit/baseline/android-native"
+  ALMA_LITE=1 ./gradlew --no-daemon :app:assembleRelease
+  cp app/build/outputs/apk/release/app-release.apk "$audit/reports/baseline-lite.apk"
+)
+(
+  cd "$audit/candidate/android-native"
+  aar=app/libs/sherpa-onnx-static-link-onnxruntime-2.0.1.aar
+  test ! -e "$aar"
+  ALMA_LITE=1 ./gradlew --no-daemon :app:assembleRelease
+  test ! -e "$aar"
+  cp app/build/outputs/apk/release/app-release.apk "$audit/reports/candidate-lite.apk"
+  ALMA_LITE=0 ./gradlew --no-daemon :app:assembleRelease
+  echo "07e042d97f3a6bd5b7fe74d4eef0513dc01a714b16c15a903250095aba43a575  $aar" | sha256sum -c
+  cp app/build/outputs/apk/release/app-release.apk "$audit/reports/candidate-full.apk"
+)
+sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Set an Android SDK directory}}"
+aapt="$(find "$sdk/build-tools" -name aapt -type f | sort -V | tail -1)"
+apksigner="$(dirname "$aapt")/apksigner"
+for apk in "$audit/reports/"*.apk; do
+  "$apksigner" verify --print-certs "$apk" > "$apk.signing.txt"
+  sed -n 's/.*certificate SHA-256 digest: //p' "$apk.signing.txt" | sort -u > "$apk.signing-digests.txt"
+  test -s "$apk.signing-digests.txt"
+  "$aapt" dump badging "$apk" > "$apk.badging.txt"
+  grep -F "package: name='com.liaoyinglong.dalma'" "$apk.badging.txt"
+  grep -F "application-label:'D-Alma'" "$apk.badging.txt"
+  grep -F "native-code: 'arm64-v8a'" "$apk.badging.txt"
+done
+for name in candidate-lite candidate-full; do
+  diff "$audit/reports/baseline-lite.apk.signing-digests.txt" "$audit/reports/$name.apk.signing-digests.txt"
+done
+python3 "$audit/candidate/scripts/android-apk-profile-audit.py" \
+  --baseline-lite "$audit/reports/baseline-lite.apk" \
+  --candidate-lite "$audit/reports/candidate-lite.apk" \
+  --candidate-full "$audit/reports/candidate-full.apk" \
+  --font-dir "$audit/candidate/android-native/app/src/main/res/font" \
+  --output "$audit/reports/comparison.json" | tee "$audit/reports/comparison.txt"
+printf 'Private comparison directory: %s\n' "$audit/reports"
+```
+
+Keep the audit report locally; do not publish the disposable test APKs. The
+original dedicated workflow also includes focused release JVM checks.
 
 The existing Android Lite CI job now verifies the **already-built Debug APK**
 with `scripts/android-lite-apk-fence.py`: forbidden Sherpa/ONNX JNI,
@@ -95,3 +153,17 @@ offline Android UI suite remains unchanged. The lightweight fence passed
 the actual post-slim universal Debug APK and rejected the original debug APK.
 The original test run's three LiteSurface UI cases passed, but the all-suite
 run was interrupted when the emulator became offline at test 4 of 13.
+
+
+After merging the Android project picker (#39), the combined `739f7d0a`
+[CI run](https://github.com/liaoyinglong/alma/actions/runs/52933713606)
+compiled the actual Debug APK and passed all targeted profile and project
+JVM checks, Android chat fences, Go/core and desktop checks. Its independently
+inspected APK [artifact 18317490939](https://github.com/liaoyinglong/alma/actions/runs/52933713606/artifacts/18317490939)
+was 186,612,865 bytes (177.97 MiB, four ABIs), and all native/game/font/asset
+entries were identical to the original audited slim Debug APK. The APK fence
+passed both in CI and independently. Android instrumentation passed 10 of 13
+cases; the remaining three LiteSurface cases and the independent project
+picker case correctly refused to run under the emulator's active-network
+isolation guard. No guard was bypassed and no failing product assertion was
+observed; not all emulator tests passed. See [diagnostics](https://github.com/liaoyinglong/alma/actions/runs/52933713606/artifacts/18318065533).
