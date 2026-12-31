@@ -26,6 +26,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/router"
+	"github.com/yetone/alma/server-go/internal/worktreeinventory"
 )
 
 // Group is the route group's kill-switch name.
@@ -231,11 +232,24 @@ func browse(w http.ResponseWriter, r *http.Request, _ []byte, _ bool, loose bool
 	out.Set("parent", parentOf(dir))
 	out.Set("home", home)
 	entries := make([]any, 0, min(len(names), limit))
+	var inventory map[string]worktreeinventory.Checkout
+	if v, _ := single(q, "includeGitHierarchy"); v == "true" {
+		var paths []string
+		for _, name := range names[:min(len(names), limit)] {
+			p, _ := joinName(dir, name)
+			paths = append(paths, p)
+		}
+		inventory = worktreeinventory.Scan(r.Context(), paths)
+	}
 	for _, n := range names[:min(len(names), limit)] {
 		e := jsonx.NewObject()
 		e.Set("name", n)
 		p, _ := joinName(dir, n) // output only: no file call takes it
 		e.Set("path", p)
+		if wt, ok := inventory[p]; ok {
+			e.Set("gitRoot", wt.Root)
+			e.Set("gitBranch", wt.Branch)
+		}
 		entries = append(entries, e)
 	}
 	out.Set("entries", entries)

@@ -206,6 +206,10 @@ data class Workspace(
     /** The more folders the project spans besides [path], as the server
      *  keeps them: a JSON-encoded array (electron/projectFolders.ts). */
     val additionalPaths: String? = null,
+    val gitRoot: String? = null,
+    val gitBranch: String? = null,
+    val remoteHostId: String? = null,
+    val worktreeBranch: String? = null,
 ) {
     /** The project's more folders, besides its own (desktop Folders()). */
     val folders: List<String> get() = parseFolders(additionalPaths)
@@ -233,6 +237,10 @@ data class Workspace(
                 parentWorkspaceId = json["parentWorkspaceId"]?.string,
                 threadCount = json["threadCount"]?.int ?: 0,
                 additionalPaths = json["additionalPaths"]?.string,
+                gitRoot = json["gitRoot"]?.string,
+                gitBranch = json["gitBranch"]?.string,
+                remoteHostId = json["remoteHostId"]?.string,
+                worktreeBranch = json["worktreeBranch"]?.string,
             )
         }
 
