@@ -8,6 +8,16 @@ const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // or examples in arbitrary user prose. Match a command at a shell boundary.
 export const forbidden = /(?:^|[;&|\n(]|\$\(|\bthen\s|\bdo\s)\s*(?:[A-Za-z_][\w]*=[^\s]+\s+)*(?:(?:sudo|command|exec)\s+)?(?:(?:npm|npx|yarn)(?:\.cmd)?(?:\s|$)|bun\s+(?:install|add|x|run)\b)/m;
 export const violations = command => typeof command === 'string' && forbidden.test(command);
+// MV3 extensions currently have no JS package manifests. If they ever gain
+// one, use the same pinned pnpm and validate actual first-party scripts.
+export function extensionPackageIssues(pkg, pinned) {
+    const issues=[];
+    if(pkg.packageManager!==pinned) issues.push('packageManager must equal '+pinned);
+    for(const [name, command] of Object.entries(pkg.scripts || {}))
+        if(violations(command)) issues.push('scripts.'+name);
+    return issues;
+}
+
 function inspect() {
     const errors=[];
     const check=(file, where, command) => { if (violations(command)) errors.push(file+': '+where); };
@@ -15,6 +25,12 @@ function inspect() {
     for(const file of packages){
         const pkg=JSON.parse(fs.readFileSync(path.join(root,file),'utf8'));
         for(const [name, command] of Object.entries(pkg.scripts || {})) check(file,'scripts.'+name,command);
+    }
+    const pinned=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8')).packageManager;
+    for(const file of ['electron/chrome-extension/package.json','electron/chrome-extension-store/package.json']){
+        if(!fs.existsSync(path.join(root,file))) continue;
+        const pkg=JSON.parse(fs.readFileSync(path.join(root,file),'utf8'));
+        for(const issue of extensionPackageIssues(pkg,pinned)) errors.push(file+': '+issue);
     }
     for(const name of fs.readdirSync(path.join(root,'.github/workflows'))){
         if(!/\.ya?ml$/.test(name))continue;

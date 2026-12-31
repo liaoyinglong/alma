@@ -123,11 +123,13 @@ jobs:
           path: ${{ runner.temp }}/audit/*.json
           if-no-files-found: error
           retention-days: 14
-      - name: Install pinned Chromium for the Chrome extension fixture
+      - name: Build Chrome extension with pnpm and install pinned fixture Chromium
         if: matrix.product == 'desktop' && needs.scope.outputs.chrome_extension == 'true'
         env:
           PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/chrome-fixture-playwright
-        run: pnpm exec playwright install chromium
+        run: |
+          pnpm build:chrome-extension "$RUNNER_TEMP/chrome-fixture-store"
+          pnpm exec playwright install chromium
       - name: Actual packed Chrome extension with Go hub and CLI (offline)
         if: matrix.product == 'desktop' && needs.scope.outputs.chrome_extension == 'true'
         # The Chrome binary is downloaded first; the only network here is loopback.

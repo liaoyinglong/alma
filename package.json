@@ -20,6 +20,7 @@
     "dev:lite:server": "node scripts/dev-lite.mjs --server-only",
     "dev:lite:desktop": "node scripts/dev-lite.mjs --desktop-only",
     "build:lite": "node scripts/build-lite.mjs",
+    "build:chrome-extension": "node scripts/build-chrome-store.mjs",
     "build:android": "node scripts/build-android.mjs",
     "build:android:debug": "node scripts/build-android.mjs --debug",
     "install:android": "node scripts/build-android.mjs --install",

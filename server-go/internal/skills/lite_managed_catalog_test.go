@@ -32,8 +32,11 @@ func TestLiteManagedSkillCatalog(t *testing.T) {
 		return rows
 	}
 	initial := load()
-	if len(initial) != 12 {
-		t.Fatalf("installed %d want 12", len(initial))
+	if len(initial) != 13 {
+		t.Fatalf("installed %d want 13", len(initial))
+	}
+	if chrome := initial["chrome-relay"]; chrome == nil || chrome.Val("source") != "bundled" || chrome.Val("enabled") != true || initial["browser"] != nil {
+		t.Fatal("the dedicated Chrome Relay skill must be installed and enabled; the mixed browser skill must remain excluded")
 	}
 	var offered []string
 	for n, sk := range initial {
@@ -42,7 +45,7 @@ func TestLiteManagedSkillCatalog(t *testing.T) {
 		}
 	}
 	slices.Sort(offered)
-	if !slices.Equal(offered, []string{"alma-guide", "programmatic-tools", "references", "system-info", "todo", "web-fetch", "web-search"}) {
+	if !slices.Equal(offered, []string{"alma-guide", "chrome-relay", "programmatic-tools", "references", "system-info", "todo", "web-fetch", "web-search"}) {
 		t.Fatalf("defaults %v", offered)
 	}
 	if initial["scheduler"].Val("enabledExplicit") != false {

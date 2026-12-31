@@ -1,7 +1,6 @@
 # Chrome Web Store: what the forms are filled with
 
-`node scripts/build-chrome-store.mjs` makes the package
-(`dist/chrome-store/alma-browser-<version>.zip`). Raise `version` in
+`pnpm build:chrome-extension` builds `dist/chrome-store/alma-browser-<version>.zip` using the root pinned pnpm, Node built-ins and the system zip. The extension itself has no package dependencies. Raise `version` in
 `electron/chrome-extension/manifest.json` for each upload. The pictures are
 made by `scripts/shots-chrome-store.mjs`.
 

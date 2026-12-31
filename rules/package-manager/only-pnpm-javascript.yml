@@ -6,6 +6,8 @@ files:
   - scripts/**
   - apps/vscode/**
   - desktop-native/scripts/**
+  - electron/chrome-extension/**
+  - electron/chrome-extension-store/**
 ignores:
   - '**/*.test.*'
   - '**/test/**'

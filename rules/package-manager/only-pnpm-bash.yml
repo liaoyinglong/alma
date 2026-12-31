@@ -5,6 +5,8 @@ message: Use pnpm for repository build scripts.
 files:
   - scripts/**
   - desktop-native/scripts/**
+  - electron/chrome-extension/**
+  - electron/chrome-extension-store/**
   - eval/frontierharness/install-alma.sh
 rule:
   any:
