@@ -102,6 +102,16 @@ func TestLiteSlashCatalogAndACP(t *testing.T) {
 	if !found {
 		t.Fatal("ACP command incorrectly filtered")
 	}
+	// Skills-first browsing must not shadow an agent-owned exact command.
+	exact := a.cmpSlashRefresh("t1", "/skills:voice").items
+	if len(exact) < 2 || exact[0].kind != cmpSlashACP || exact[0].label != "/skills:voice" {
+		t.Fatalf("exact ACP command should lead: %+v", exact)
+	}
+	if !slices.ContainsFunc(exact, func(it cmpSlashItem) bool {
+		return it.kind == cmpSlashSkill && it.id == "mine" && it.source != ""
+	}) {
+		t.Fatal("independent project skill missing from exact search")
+	}
 	if _, _, _, ok := a.cmpSkillCommand("t1", "/skills:voice test"); ok {
 		t.Fatal("ACP command taken by host skill")
 	}

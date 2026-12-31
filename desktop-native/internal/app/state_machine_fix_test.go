@@ -65,7 +65,7 @@ func TestZombieGeneratingClearedByErrorAndSnapshot(t *testing.T) {
 }
 
 func TestSplitSwapPreservesPerPaneY2State(t *testing.T) {
-	a := &App{current: "t1", y2: y2State{thread: "t1", retrying: "m1", waitAsked: time.Unix(100, 0)}}
+	a := &App{current: "t1", y2: y2State{thread: "t1", waitAsked: time.Unix(100, 0)}}
 	pc := &cvSplitPane{y2: y2State{thread: "t2", waitAsked: time.Unix(200, 0)}}
 
 	a.cvSplitSwap(pc, "t2")
@@ -75,7 +75,7 @@ func TestSplitSwapPreservesPerPaneY2State(t *testing.T) {
 	}
 	a.cvSplitSwap(pc, "t1")
 	a.y2Sync()
-	if a.y2.thread != "t1" || a.y2.retrying != "m1" || !a.y2.waitAsked.Equal(time.Unix(100, 0)) {
+	if a.y2.thread != "t1" || !a.y2.waitAsked.Equal(time.Unix(100, 0)) {
 		t.Fatalf("main pane y2 was wiped: %+v", a.y2)
 	}
 }

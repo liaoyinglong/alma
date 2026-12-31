@@ -99,6 +99,9 @@ func (s *Service) localSnapshot() []byte {
 			data.Set("subagents", subs)
 		}
 	}
+	if r := s.replaces.among(ids); r != nil {
+		data.Set("replacing", r)
+	}
 	out := jsonx.NewObject()
 	out.Set("type", "generating_snapshot")
 	out.Set("data", data)
@@ -188,6 +191,7 @@ func (s *Service) localBroadcast(typ string, data any) {
 		}
 	}
 	s.outcomes.onThreadEvent(typ, obj, time.Now())
+	s.replaces.onThreadEvent(typ, obj)
 	if ended := s.turnEndLocked(typ, obj); ended != "" && s.OnTurnEnd != nil {
 		go s.OnTurnEnd(ended)
 	}
