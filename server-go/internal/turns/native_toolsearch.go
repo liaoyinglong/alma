@@ -403,6 +403,8 @@ func liteBuiltinMatches(query string, allowed []string, limit int) []string {
 		wish = []string{"PresentationCreate", "PresentationUpsertSlide", "PresentationRender"}
 	case "files", "文件":
 		wish = []string{"Read", "Glob", "Grep", "Write", "Edit"}
+	case "chrome", "browser", "浏览器":
+		wish = []string{"ChromeRelayListTabs", "ChromeRelayNavigate", "ChromeRelayReadDom", "ChromeRelayRead", "ChromeRelayClick"}
 	}
 	var out []string
 	for _, n := range wish {

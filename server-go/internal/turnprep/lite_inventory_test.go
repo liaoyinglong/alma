@@ -75,6 +75,9 @@ func TestLiteBundledSkillInventory(t *testing.T) {
 	}
 	slices.Sort(removed)
 	want := []string{"alchemy", "artifact-sidebar", "board", "bots", "browser", "computer-use", "daily-report", "discord", "file-manager", "google-drive", "herdr", "image-gen", "lead", "legion", "memory-management", "music-gen", "music-listener", "notebook", "personal-agent", "plan-mode", "plan-weave", "plugin-creator", "poppy", "reactions", "relay-setup", "self-management", "self-reflection", "selfie", "send-file", "skill-hub", "skill-search", "team", "telegram", "theme-creator", "thread-management", "travel", "twitter-cli", "twitter-media", "voice", "xiaohongshu-cli"}
+	if slices.Contains(full.Available, "chrome-relay") || !slices.Contains(lite.Available, "chrome-relay") {
+		t.Fatal("Chrome-specific skill is Lite-only")
+	}
 	if !slices.Equal(removed, want) {
 		t.Fatalf("unexpected product skill delta: %v want %v", removed, want)
 	}
@@ -104,7 +107,7 @@ func TestLiteCoreToolSet(t *testing.T) {
 			}
 		}
 		// Ten standalone PPT tools are Full-only, in addition to the
-		// existing 24 browser tools. The explicitly chosen normal tools and
+		// 11 in-app Browser tools; ChromeRelay tools are shared. The explicitly chosen normal tools and
 		// existing chart/widget delta must not change.
 		for _, name := range []string{"PresentationCreate", "PresentationUpsertSlide", "PresentationValidate", "PresentationRender", "PresentationReview", "PresentationInspectTemplate", "PresentationExtractMaterial", "PresentationListDesigns", "PresentationListIcons", "PresentationListLayouts"} {
 			if slices.Contains(catalog, name) != (mode == "0") {
@@ -115,7 +118,7 @@ func TestLiteCoreToolSet(t *testing.T) {
 			beforeCatalog = catalog
 			beforeGated = gated
 			beforeActive = active
-		} else if len(beforeCatalog)-len(catalog) != 34 || len(beforeGated)-len(gated) != 4 || len(beforeActive)-len(active) != 4 {
+		} else if len(beforeCatalog)-len(catalog) != 21 || len(beforeGated)-len(gated) != 4 || len(beforeActive)-len(active) != 4 {
 			t.Fatal("ordinary selected tool set differs")
 		}
 	}

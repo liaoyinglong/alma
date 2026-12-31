@@ -105,6 +105,16 @@ describe('turnSkills: prompt cache stability', () => {
         expect(selected.requiredTools).not.toContain('ImageGenFixture');
     });
 
+    it('offers the dedicated Chrome Relay skill to ACP without restoring the bundled mixed browser skill', () => {
+        vi.stubEnv('ALMA_LITE','1');
+        mockSkills.push(makeSkill({id:'legacy-browser',name:'browser',source:'bundled',allowedTools:['BrowserOpen']}),makeSkill({id:'chrome-relay',name:'chrome-relay',source:'bundled',allowedTools:['Bash','Read']}));
+        const out=turnSkills(baseReq({acp:true,analysisSkillIds:['legacy-browser','chrome-relay']}));
+        expect(out.skillIds).toContain('chrome-relay');
+        expect(out.skillIds).not.toContain('legacy-browser');
+        expect(out.requiredTools).not.toContain('BrowserOpen');
+        expect(out.prompt+out.picked).toContain('chrome-relay');
+    });
+
     it('separates auto-picked skill tools from eager skill tools and tracks only this turn picks in pickedRequiredTools', () => {
         mockMessages = [{ metadata: { autoSelectedSkills: ['s-beta'] } }];
         const res = turnSkills(baseReq({ analysisSkillIds: ['s-gamma'], presentation: true }));

@@ -62,7 +62,7 @@ func Guidance(toolSearch, acp, artifacts bool, workspacePath string) string {
 	switch {
 	case acp:
 		if liteprofile.Enabled() {
-			out += "\n\nAlma workspace: files and diffs appear in the sidebar. For a requested web preview, use its Preview tab or `alma preview start`; see `alma preview --help`. Do not automate the browser."
+			out += "\n\nAlma workspace: files and diffs appear in the sidebar. For a requested web preview, use its Preview tab or `alma preview start`; see `alma preview --help`. The Preview tab is manual only. For authorized interactive tasks in the user's Chrome, read the chrome-relay skill and use its alma browser commands; do not automate the in-app browser."
 		} else {
 			out += "\n\n" + acpPreviewText
 		}

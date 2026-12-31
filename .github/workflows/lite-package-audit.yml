@@ -17,6 +17,7 @@ jobs:
       contents: read
     outputs:
       package: ${{ steps.plan.outputs.package }}
+      chrome_extension: ${{ steps.plan.outputs.chrome_extension }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -122,3 +123,19 @@ jobs:
           path: ${{ runner.temp }}/audit/*.json
           if-no-files-found: error
           retention-days: 14
+      - name: Install pinned Chromium for the Chrome extension fixture
+        if: matrix.product == 'desktop' && needs.scope.outputs.chrome_extension == 'true'
+        env:
+          PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/chrome-fixture-playwright
+        run: pnpm exec playwright install chromium
+      - name: Actual packed Chrome extension with Go hub and CLI (offline)
+        if: matrix.product == 'desktop' && needs.scope.outputs.chrome_extension == 'true'
+        # The Chrome binary is downloaded first; the only network here is loopback.
+        # Compile the fixture (with physical Lite tag) before entering the namespace.
+        run: |
+          (cd server-go && go test -tags alma_lite -c -o "$RUNNER_TEMP/chrome-fixture.test" ./internal/server)
+          sudo unshare --net -- bash -euc '
+            ip link set lo up
+            cd "$2/server-go/internal/server"
+            exec runuser -u "$1" -- env -i PATH="$3" HOME="$4" PLAYWRIGHT_BROWSERS_PATH="$5" ALMA_TEST_CHROME_EXTENSION=1 ALMA_TEST_CHROME_PACKAGED_RESOURCES="$6" "$7" -test.v -test.run "^TestLiteChromeExtensionReal$" -test.timeout 3m
+          ' _ "$(id -un)" "$GITHUB_WORKSPACE" "$PATH" "$HOME" "$RUNNER_TEMP/chrome-fixture-playwright" "$RUNNER_TEMP/lite/app/linux-amd64/alma-server/resources" "$RUNNER_TEMP/chrome-fixture.test"

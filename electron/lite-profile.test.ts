@@ -32,8 +32,12 @@ describe('Lite runtime profile', () => {
     it('separates agent browser automation from ordinary WebFetch, previews and phone screen', () => {
         for (const mode of ['0', '1']) {
             vi.stubEnv('ALMA_LITE', mode);
-            for (const p of ['/api/chrome-relay/guide','/ws/browser-relay','/ws/chrome','/api/browser-relay/config','/api/iab/cua','/api/iab/eval']) expect(liteBrowserPath(p)).toBe(mode === '1');
-            for (const p of ['/ws/screen','/api/iab/fetch','/api/iab/navigate','/api/iab/rebuild','/api/herdr/open-url','/api/mobile-relay/status']) expect(liteBrowserPath(p)).toBe(false);
+            for (const p of ['/api/iab/cua','/api/iab/eval']) expect(liteBrowserPath(p)).toBe(mode === '1');
+            expect(liteDisabledBuiltin('BrowserOpen')).toBe(mode === '1');
+            expect(liteDisabledBuiltin('ChromeRelayReadDom')).toBe(false);
+            expect(liteBundledSkillAllowed('chrome-relay','bundled')).toBe(mode === '1');
+            expect(liteBundledSkillAllowed('chrome-relay','personal')).toBe(true);
+            for (const p of ['/api/chrome-relay/guide','/ws/browser-relay','/ws/chrome','/api/browser-relay/config','/__alma_go/chrome-relay-node','/ws/screen','/api/iab/fetch','/api/iab/navigate','/api/iab/rebuild','/api/herdr/open-url','/api/mobile-relay/status']) expect(liteBrowserPath(p)).toBe(false);
         }
     });
 

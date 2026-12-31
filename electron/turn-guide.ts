@@ -125,7 +125,7 @@ TOOL DISCOVERY - You have access to a ToolSearch tool that can discover availabl
         // turn (not just enableArtifacts) since every ACP session runs in a
         // sidebar-previewable workspace; replaces the verbose Alma-tool-specific
         // ARTIFACTS_SYSTEM_PROMPT for these providers.
-        out += liteEnabled() ? "\n\nAlma workspace: files and diffs appear in the sidebar. For a requested web preview, use its Preview tab or `alma preview start`; see `alma preview --help`. Do not automate the browser." : `\n\n${ACP_WORKSPACE_PREVIEW_PROMPT}`;
+        out += liteEnabled() ? "\n\nAlma workspace: files and diffs appear in the sidebar. For a requested web preview, use its Preview tab or `alma preview start`; see `alma preview --help`. The Preview tab is manual only. For authorized interactive tasks in the user's Chrome, read the chrome-relay skill and use its alma browser commands; do not automate the in-app browser." : `\n\n${ACP_WORKSPACE_PREVIEW_PROMPT}`;
     } else if (req.artifacts) {
         const artifactWorkspaceInfo = req.workspacePath
             ? `\n\n**Workspace Path:** \`${req.workspacePath}\`\n(Use relative paths like \`index.html\`, \`src/App.jsx\` when using Write/Edit tools)`

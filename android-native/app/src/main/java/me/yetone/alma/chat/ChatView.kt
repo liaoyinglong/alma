@@ -583,7 +583,7 @@ fun ChatView(
     val hasError = model.lastError != null
     val hasStoppedSteers = model.stoppedUnprocessedSteerCount > 0 && !model.isGenerating
     // The last turn needed the user's browser, and Alma's extension isn't in it.
-    val guideWant = remember(messages) { if (me.yetone.alma.LiteProfile.browserAutomationAvailable) BrowserGuide.want(messages) else null }?.takeIf { it.messageId !in BrowserGuide.Closed.ids }
+    val guideWant = remember(messages) { BrowserGuide.want(messages) }?.takeIf { it.messageId !in BrowserGuide.Closed.ids }
     val browserGuide = remember(model, guideWant) { guideWant?.let(model::guideFor) }
     val hasFooter = hasPatTail || hasLiveStep || hasThinking || hasError || hasStoppedSteers || browserGuide != null
     val bottomIndex = ChatListMath.bottomIndex(itemCount, hasFooter)

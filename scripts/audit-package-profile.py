@@ -42,12 +42,13 @@ def main():
     excluded_list=json.loads((policy/'excluded-skills.json').read_text())
     optional_list=json.loads((policy/'optional-skills.json').read_text())
     excluded,optional=set(excluded_list),set(optional_list)
-    core={'alma-guide','programmatic-tools','references','system-info','todo','web-fetch','web-search'}
+    lite_only=set(json.loads((policy/'lite-only-skills.json').read_text()))
+    core={'alma-guide','chrome-relay','programmatic-tools','references','system-info','todo','web-fetch','web-search'}
     retained=core | optional
     all_names={p.name for p in source.iterdir() if p.is_dir()}
     # Every upstream skill must belong to exactly one class. New/unclassified
     # skills or stale/duplicated rules fail the audit rather than silently ship.
-    if len(excluded)!=len(excluded_list) or len(optional)!=len(optional_list) or core&optional or retained&excluded or all_names!=retained|excluded:
+    if len(excluded)!=len(excluded_list) or len(optional)!=len(optional_list) or core&optional or retained&excluded or all_names!=retained|excluded or not lite_only<=retained:
         raise SystemExit('Invalid skill policy: missing='+str(sorted(all_names-(retained|excluded)))+' stale='+str(sorted((retained|excluded)-all_names))+' overlap='+str(sorted((core&optional)|(retained&excluded))))
     source_files=inventory(source)
     summaries, manifests = {}, {}
@@ -113,7 +114,7 @@ def main():
                 if not p.is_file() or not p.stat().st_size: raise SystemExit('Not a complete Linux artifact: '+str(p))
         skillroot=resources/'bundled-skills'
         skillnames={p.name for p in skillroot.iterdir() if p.is_dir()}
-        expected=all_names if full else retained
+        expected=(all_names-lite_only) if full else retained
         if skillnames!=expected:
             raise SystemExit('Wrong '+profile+' skill inventory: missing='+str(sorted(expected-skillnames))+' unexpected='+str(sorted(skillnames-expected)))
         # Compare every retained file, not just directory names. The build
@@ -122,8 +123,10 @@ def main():
         actual_skill_files=inventory(skillroot)
         if actual_skill_files!=expected_skill_files:
             raise SystemExit('Wrong '+profile+' skill payload: missing='+str(sorted(expected_skill_files.keys()-actual_skill_files.keys()))+' unexpected='+str(sorted(actual_skill_files.keys()-expected_skill_files.keys()))+' changed='+str(sorted(k for k in actual_skill_files.keys()&expected_skill_files.keys() if actual_skill_files[k]!=expected_skill_files[k])))
-        for p in ['tts/main.py','chrome-extension/manifest.json']:
-            if (resources/p).exists()!=full: raise SystemExit('Unexpected resource: '+p)
+        if (resources/'tts/main.py').exists()!=full: raise SystemExit('Unexpected TTS resource')
+        if inventory(resources/'chrome-extension')!=inventory(repo/'electron/chrome-extension'):
+            raise SystemExit('Missing or modified shared Chrome extension payload')
+        if (resources/'chrome-extension/config.json').exists(): raise SystemExit('A paired extension config must never ship')
         if not full and ((resources/'web').exists() or (resources/'cli/tui.mjs').exists()):
             raise SystemExit('Unexpected standalone Web/TUI in Lite resources')
         if not a.resources_only and a.product=='desktop' and (resources/'cli/tui.mjs').is_file()!=full:

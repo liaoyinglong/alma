@@ -113,8 +113,8 @@ func TestLiteToolWire(t *testing.T) {
 }
 func TestLiteToolDiscoveryOffline(t *testing.T) {
 	t.Setenv("ALMA_LITE", "1")
-	env := &toolSearchEnv{ts: &nodebridge.TurnNativeToolSearch{Builtin: []string{"Read", "pieChart", "PresentationCreate"}}, model: func() (any, error) { t.Fatal("local match attempted a secondary model"); return nil, nil }}
-	for query, want := range map[string]string{"图表": "pieChart", "files": "Read"} {
+	env := &toolSearchEnv{ts: &nodebridge.TurnNativeToolSearch{Builtin: []string{"Read", "pieChart", "PresentationCreate", "ChromeRelayListTabs", "BrowserOpen"}}, model: func() (any, error) { t.Fatal("local match attempted a secondary model"); return nil, nil }}
+	for query, want := range map[string]string{"图表": "pieChart", "files": "Read", "浏览器": "ChromeRelayListTabs"} {
 		o, err := toolSearchRun(context.Background(), env, jsjson.Obj("query", query, "type", "builtin", "limit", float64(1)))
 		if err != nil || !strings.Contains(jsjson.MarshalString(o), `"id":"`+want+`"`) {
 			t.Fatal(query, o, err)

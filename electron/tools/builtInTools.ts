@@ -75,6 +75,9 @@ const browserBuiltIns = {
     BrowserReload: browserReloadTool,
     BrowserEval: browserEvalTool,
     BrowserClose: browserCloseTool,
+};
+
+const chromeRelayBuiltIns = {
     // Chrome Relay (control user's real Chrome browser via extension)
     ChromeRelayListTabs: chromeRelayListTabsTool,
     ChromeRelayNavigate: chromeRelayNavigateTool,
@@ -115,6 +118,7 @@ const rawBuiltInTools = {
     WebSearch: webSearchTool,
     WebFetch: webFetchTool,
     ...(liteBrowserBuiltin('BrowserOpen') ? {} : browserBuiltIns),
+    ...chromeRelayBuiltIns,
     // Generative UI (interactive visualizations in chat)
     widgetReadme: widgetReadmeTool,
     widgetRenderer: widgetRendererTool,

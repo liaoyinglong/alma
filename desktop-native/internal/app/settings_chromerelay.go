@@ -17,9 +17,7 @@ import (
 // its folder), the folder, and a Chromium started with the extension in it.
 
 func init() {
-	if !desktopCompiledLite {
-		settingsPages["chromeRelay"] = (*App).settingsChromeRelay
-	}
+	settingsPages["chromeRelay"] = (*App).settingsChromeRelay
 }
 
 type chromeRelayState struct {

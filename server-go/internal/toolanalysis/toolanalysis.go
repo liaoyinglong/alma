@@ -156,7 +156,18 @@ func BuildPrompt(mcp []MCPTool, relayConnected, darwin bool) string {
 		b.WriteString("- ")
 		b.WriteString(d.Name)
 		b.WriteString(": ")
-		b.WriteString(description(darwin, i))
+		if liteprofile.Enabled() {
+			switch d.Name {
+			case "ChromeRelayListTabs":
+				b.WriteString("List tabs in the user's Chrome when their authorized browser task needs them")
+			case "ChromeRelayNavigate":
+				b.WriteString("Navigate a tab of your own in the user's Chrome for an authorized interactive web task")
+			default:
+				b.WriteString(description(darwin, i))
+			}
+		} else {
+			b.WriteString(description(darwin, i))
+		}
 	}
 	if len(mcp) > 0 {
 		b.WriteString("\n\nMCP (Model Context Protocol) Tools - External tools from connected servers:\n")
@@ -172,6 +183,12 @@ func BuildPrompt(mcp []MCPTool, relayConnected, darwin bool) string {
 		}
 	}
 	if liteprofile.Enabled() {
+		b.WriteString("\n\nFor authorized interactive browser tasks, Chrome Relay is the only browser automation surface. Prefer WebSearch/WebFetch for ordinary research. Chrome Relay is ")
+		if relayConnected {
+			b.WriteString("connected.")
+		} else {
+			b.WriteString("not connected; use the chrome-relay skill to guide setup, do not retry or bypass.")
+		}
 		return b.String()
 	}
 	b.WriteString(promptAfterTools)

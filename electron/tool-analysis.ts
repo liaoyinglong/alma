@@ -231,7 +231,7 @@ function buildToolAnalysisPrompt(mcpTools?: MCPToolInfo[]): string {
 
     const toolDescriptions = Object.entries(TOOL_DESCRIPTIONS)
         .filter(([name]) => !liteDisabledBuiltin(name))
-        .map(([name, desc]) => `- ${name}: ${desc}`)
+        .map(([name, desc]) => `- ${name}: ${liteEnabled() && name === "ChromeRelayListTabs" ? "List tabs in the user's Chrome when their authorized browser task needs them" : liteEnabled() && name === "ChromeRelayNavigate" ? "Navigate a tab of your own in the user's Chrome for an authorized interactive web task" : desc}`)
         .join('\n');
 
     // Add MCP tools section if available
@@ -245,7 +245,7 @@ ${mcpDescriptions}`;
     }
 
     if (liteEnabled()) {
-        return `Select only tools needed by this message. Use exact names from the list below; use [] for ordinary conversation. Return JSON {"tools":[],"reasoning":""}. For Task also select TaskOutput. Do not invent tools.\n\n${toolDescriptions}${mcpToolsSection}`;
+        return `Select only tools needed by this message. Use exact names from the list below; use [] for ordinary conversation. Return JSON {"tools":[],"reasoning":""}. For Task also select TaskOutput. Do not invent tools.\n\n${toolDescriptions}${mcpToolsSection}\n\nFor authorized interactive browser tasks, Chrome Relay is the only browser automation surface. Prefer WebSearch/WebFetch for ordinary research. Chrome Relay is ${chromeRelayConnected ? "connected." : "not connected; use the chrome-relay skill to guide setup, do not retry or bypass."}`;
     }
     return `You are a tool selection assistant. Your task is to analyze the user's message and determine which tools would be helpful for the AI assistant to complete the user's request.
 
@@ -449,7 +449,7 @@ export async function analyzeToolsForMessage(
         // Validate and filter tools - separate built-in from MCP tools
         const allTools = parsed.tools.map(tool => tool.trim()).filter(Boolean);
         const validBuiltInTools = Array.from(
-            new Set(allTools.map(tool => BUILT_IN_TOOL_NAME_BY_LOWERCASE.get(tool.toLowerCase())).filter((tool): tool is AnalyzableToolKey => !!tool))
+            new Set(allTools.map(tool => BUILT_IN_TOOL_NAME_BY_LOWERCASE.get(tool.toLowerCase())).filter((tool): tool is AnalyzableToolKey => !!tool && !liteDisabledBuiltin(tool)))
         );
         const validMcpTools = Array.from(new Set(allTools.filter(tool => mcpToolIdSet.has(tool))));
 

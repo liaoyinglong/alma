@@ -12,6 +12,7 @@ it('Lite keeps optional schemas discoverable without advertising them on every s
     expect(liteBuiltinMatches('图表',names,1)).toEqual(['pieChart']);
     expect(liteBuiltinMatches('slides', names,3)).toEqual([]);
     expect(liteBuiltinMatches('BrowserOpen',names,10)).toEqual([]);
+    expect(liteBuiltinMatches('浏览器',[...names,'BrowserOpen','ChromeRelayListTabs','ChromeRelayNavigate'],10)).toEqual(['ChromeRelayListTabs','ChromeRelayNavigate']);
     const prior=earlierLoadedTools([{loadedTools:['pieChart','BrowserOpen']}],catalog);
     expect(prior).toEqual(['pieChart']);
     expect(buildInitialActiveTools(prior,catalog,false)).toContain('pieChart');

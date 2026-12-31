@@ -2405,7 +2405,7 @@ func New(cfg Config) *Server {
 			Logf:    log.Printf,
 		})
 	}
-	if !liteprofile.Enabled() && r.Enabled(chromerelay.Group) {
+	if r.Enabled(chromerelay.Group) {
 		s.Chrome = chromerelay.New(chromerelay.Config{
 			Settings:        s.Settings,
 			PushState:       s.chromePushState,                                                                                                                                                    // G23: not to an idle Node
@@ -2428,7 +2428,7 @@ func New(cfg Config) *Server {
 		browserrelay.Register(r, s.Chrome.Config)
 		s.startChromeLive() // G198
 		go s.refreshChromeExtension()
-	} else if !liteprofile.Enabled() {
+	} else {
 		browserrelay.Register(r, nil)
 	}
 	testworkspaceroute.Register(r)
