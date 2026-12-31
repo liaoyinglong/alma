@@ -4,6 +4,7 @@ import * as fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const excluded = new Set(JSON.parse(fs.readFileSync(new URL('../server-go/internal/liteprofile/excluded-skills.json', import.meta.url), 'utf8')));
+const liteOnly = new Set(JSON.parse(fs.readFileSync(new URL('../server-go/internal/liteprofile/lite-only-skills.json', import.meta.url), 'utf8')));
 
 export function packageProfile(profile = process.env.ALMA_BUILD_PROFILE || 'full') {
     if (profile !== 'lite' && profile !== 'full') throw Error('ALMA_BUILD_PROFILE must be lite or full');
@@ -24,14 +25,13 @@ export function stageProfileResources(repo, dest, product, rawProfile) {
     };
     const skills = 'electron/skills/bundled';
     for (const entry of fs.readdirSync(path.join(repo, skills)).sort()) {
-        if (profile === 'lite' && excluded.has(entry)) continue;
+        if (profile === 'lite' ? excluded.has(entry) : liteOnly.has(entry)) continue;
         copy(path.join(skills, entry), path.join('bundled-skills', entry));
     }
     copy('bin/alma', 'cli/alma');
-    if (profile === 'full') {
-        copy('electron/tts', 'tts');
-        copy('electron/chrome-extension', 'chrome-extension');
-    }
+    if (fs.existsSync(path.join(repo,'electron/chrome-extension/config.json'))) throw Error('Refusing to package a paired extension config.json');
+    copy('electron/chrome-extension', 'chrome-extension');
+    if (profile === 'full') copy('electron/tts', 'tts');
     if (product === 'desktop') {
         if (profile === 'full' && fs.existsSync(path.join(repo, 'bin/tui.mjs'))) copy('bin/tui.mjs', 'cli/tui.mjs');
         if (profile === 'full' && fs.existsSync(path.join(repo, 'bin/alma-computer-use-mcp.mjs'))) {

@@ -133,10 +133,23 @@ def path_jobs(p: str) -> set[str]:
     return set(JOBS)
 
 
+def chrome_extension_requested(paths: list[str]) -> bool:
+    # A real browser download is exceptional, not part of routine packaging.
+    prefixes = ("electron/chrome-extension/", "electron/chrome-extension-store/",
+                "electron/skills/bundled/chrome-relay/", "server-go/internal/chromerelay/",
+                "server-go/internal/browserrelay/", "desktop-native/internal/app/settings_chromerelay",
+                "desktop-native/internal/app/browser_guide", "electron/tools/chromeRelay")
+    dedicated = {"scripts/lite-chrome-relay-e2e.mjs", "scripts/e2e-browser-extension.mjs",
+                 "scripts/build-chrome-store.mjs", "server-go/internal/server/lite_chrome_relay_test.go"}
+    return any(p.startswith(prefixes) or p in dedicated for p in paths)
+
+
 def plan(paths: list[str]) -> set[str]:
     if not paths or any(not path or path.startswith("/") or ".." in path.split("/") for path in paths):
         return set(JOBS)
     jobs = set().union(*(path_jobs(path) for path in paths))
+    if chrome_extension_requested(paths):
+        jobs.add("package")
     # Browser integration is a step of the Go job, never a stand-alone job.
     if "browser" in jobs:
         jobs.add("server")
@@ -171,14 +184,17 @@ def main() -> None:
     reason = "full run (push or manual)"
     event = os.environ.get("GITHUB_EVENT_NAME")
     vscode_host = event == "workflow_dispatch"
+    chrome_extension = event == "workflow_dispatch"
     if event == "pull_request":
         try:
             if full_requested(os.environ["GITHUB_EVENT_PATH"]):
                 vscode_host = True
+                chrome_extension = True
                 reason = "explicit ci:full request"
             else:
                 paths = checkout_diff(os.environ.get("PR_BASE_SHA", ""))
                 jobs = plan(paths)
+                chrome_extension = chrome_extension_requested(paths)
                 reason = f"{len(paths)} changed paths"
         except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as e:
             reason = f"event or diff unavailable; run all ({e.__class__.__name__})"
@@ -187,10 +203,12 @@ def main() -> None:
     with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
         # Independent opt-in: a broad path or unavailable diff must not start a GUI.
         out.write(f"vscode_host={str(vscode_host).lower()}\n")
+        out.write(f"chrome_extension={str(chrome_extension).lower()}\n")
         for job in sorted(JOBS):
             out.write(f"{job}={str(job in jobs).lower()}\n")
     explanation = f"CI scope: {reason}\nRun: {', '.join(sorted(jobs)) or 'routing only'}\n"
     explanation += f"VS Code host integration: {'enabled' if vscode_host else 'not requested'}\n"
+    explanation += f"Chrome extension integration: {'enabled' if chrome_extension else 'not requested'}\n"
     print(explanation)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(summary, "a", encoding="utf-8") as out:

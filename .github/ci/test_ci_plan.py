@@ -52,6 +52,15 @@ class PlanTests(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertSetEqual(ci.plan([path]), set(expected))
 
+    def test_chrome_extension_fixture_is_specific(self):
+        for p in ["electron/chrome-extension/manifest.json", "server-go/internal/chromerelay/ws.go",
+                  "electron/skills/bundled/chrome-relay/SKILL.md", "scripts/lite-chrome-relay-e2e.mjs"]:
+            self.assertTrue(ci.chrome_extension_requested([p]))
+            self.assertIn("package", ci.plan([p]))
+        for p in ["README.md", "pnpm-lock.yaml", "scripts/stage-profile-resources.mjs",
+                  "desktop-native/internal/app/settings_chat.go", "server-go/internal/server/server.go"]:
+            self.assertFalse(ci.chrome_extension_requested([p]))
+
     def test_union_and_unknown(self):
         self.assertSetEqual(ci.plan(["docs/foo.md", "android-native/Foo.kt", "apps/vscode/extension.cjs"]), ci.ANDROID | {"vscode"})
         for invalid in ([], [""], ["../file"], ["/abs"]):
@@ -117,6 +126,7 @@ class PlanTests(unittest.TestCase):
                     ci.main()
                 outputs = dict(line.split("=", 1) for line in out.read_text().splitlines())
                 self.assertEqual(outputs.pop("vscode_host"), "true" if event == "workflow_dispatch" or labels == ["ci:full"] else "false")
+                self.assertEqual(outputs.pop("chrome_extension"), "true" if event == "workflow_dispatch" or labels == ["ci:full"] else "false")
                 self.assertEqual(outputs, {job: "true" for job in ci.JOBS})
             for names in (["ci:full"], ["CI:FULL"], ["ci:full-extra"], ["review-needed"], []):
                 event_file.write_text(json.dumps({"pull_request":{"labels":[{"name": name} for name in names]}}))

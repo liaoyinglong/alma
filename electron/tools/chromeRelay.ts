@@ -49,7 +49,7 @@ const chromeRelayNavigateOutput = z.object({
 
 export const chromeRelayNavigateTool = tool({
     description:
-        "Open a URL in the user's own Chrome, signed in as they are, in a tab of your own behind the one they are looking at. If tabId is omitted, creates a new tab; a tab of the user's is left as it is and its page opens in a tab of yours. Open and operate pages in the sidebar browser (BrowserOpen) first, and use this when the user asks for their Chrome, the task is about a page already open there, or the sidebar browser cannot do the job (e.g. it lacks a login). Use ChromeRelayListTabs first to see available tabs.",
+        "Open a URL in the user's own Chrome, signed in as they are, in a tab of your own behind the one they are looking at. If tabId is omitted, creates a new tab; a tab of the user's is left as it is and its page opens in a tab of yours. Use this for authorized interaction with their Chrome, including a page already open there. If the in-app browser tools are available, prefer them unless the user wants Chrome or the in-app browser cannot do the job (e.g. it lacks a login). Use ChromeRelayListTabs first to see available tabs.",
     inputSchema: zodSchema(chromeRelayNavigateInput),
     outputSchema: zodSchema(chromeRelayNavigateOutput),
     execute: async ({ tabId, url }) => {

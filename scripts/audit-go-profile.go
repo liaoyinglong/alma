@@ -66,12 +66,12 @@ func run() error {
 	}
 	sort.Strings(removed)
 	// Check actual machine-code entry points, not just substrings anywhere in a binary.
-	for _, n := range []string{"chromerelay.Register", "people.(*Service).Register", "computeruse.(*Service).Register", "localembed.(*Service).Register", "presentations.(*Service).Register", "embedrun.Load"} {
+	for _, n := range []string{"people.(*Service).Register", "computeruse.(*Service).Register", "localembed.(*Service).Register", "presentations.(*Service).Register", "embedrun.Load"} {
 		if !full[n] || lite[n] {
 			return fmt.Errorf("dedicated registration %s: Full=%t Lite=%t", n, full[n], lite[n])
 		}
 	}
-	for _, n := range []string{"mcpclient.(*Manager).Initialize", "iabhost.Register", "herdrremote.(*Service).Register", "server.(*Server).startScreenLive"} {
+	for _, n := range []string{"chromerelay.Register", "mcpclient.(*Manager).Initialize", "iabhost.Register", "herdrremote.(*Service).Register", "server.(*Server).startScreenLive"} {
 		if !full[n] || !lite[n] {
 			return fmt.Errorf("shared function %s: Full=%t Lite=%t", n, full[n], lite[n])
 		}
@@ -87,14 +87,14 @@ func run() error {
 			return err
 		}
 		// Actual compiled native page entry points, not just hidden UI.
-		omitted := []string{"settingsMemory", "settingsWhisper", "settingsTeam", "settingsActivity", "settingsPeople", "settingsComputerUse", "settingsChromeRelay", "settingsBots", "settingsChannels", "d6Settings"}
+		omitted := []string{"settingsMemory", "settingsWhisper", "settingsTeam", "settingsActivity", "settingsPeople", "settingsComputerUse", "settingsBots", "settingsChannels", "d6Settings"}
 		for _, fn := range omitted {
 			name := "app.(*App)." + fn
 			if !desktopFull[name] || desktopLite[name] {
 				return fmt.Errorf("dedicated Desktop setting %s: Full=%t Lite=%t", name, desktopFull[name], desktopLite[name])
 			}
 		}
-		for _, fn := range []string{"settingsChat", "settingsMCP", "settingsAgents", "settingsProviders", "settingsGeneral"} {
+		for _, fn := range []string{"settingsChromeRelay", "settingsChat", "settingsMCP", "settingsAgents", "settingsProviders", "settingsGeneral"} {
 			name := "app.(*App)." + fn
 			if !desktopFull[name] || !desktopLite[name] {
 				return fmt.Errorf("shared Desktop setting %s: Full=%t Lite=%t", name, desktopFull[name], desktopLite[name])

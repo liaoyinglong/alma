@@ -15,6 +15,7 @@ export function liteBuiltinMatches(query: string, allowed: readonly string[], li
         ppt: ['PresentationCreate','PresentationUpsertSlide','PresentationRender'],
         '幻灯片': ['PresentationCreate','PresentationUpsertSlide','PresentationRender'],
         files: ['Read','Glob','Grep','Write','Edit'], '文件': ['Read','Glob','Grep','Write','Edit'],
+        ...Object.fromEntries(['chrome','browser','浏览器'].map(q => [q,['ChromeRelayListTabs','ChromeRelayNavigate','ChromeRelayReadDom','ChromeRelayRead','ChromeRelayClick']])),
     };
     return (aliases[q] ?? []).filter(n => allowed.includes(n)).slice(0, limit);
 }

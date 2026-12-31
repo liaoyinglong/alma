@@ -131,3 +131,7 @@ Compare [actual request fixtures in both profiles](docs/lite-tool-wire.md), incl
 
 ### 上下文预算
 - [时间、thread identity、ACP skill 目录、preview 与默认技能精简](docs/lite-context-budget.md)，保留原文、手动跨线程引用、历史附件及 mobile Relay。
+
+### Chrome extension restoration
+- Restore the existing Chrome Relay hub, token/extension-origin bootstrap, browser tab groups and desktop/phone guide, 13 ChromeRelay tools and `alma browser` in Lite. Install/connection remains an explicit user action in Settings → Browser extension.
+- The Lite-only `chrome-relay` skill replaces the previously excluded mixed browser skill for the restored surface, without re-enabling In-App Browser automation, PinchTab or OS Computer Use. Full keeps the original browser skill. All existing Full/Lite packaging and origin/authentication checks remain.

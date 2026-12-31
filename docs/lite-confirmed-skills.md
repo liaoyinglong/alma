@@ -6,7 +6,7 @@ Remove these nine **bundled** entries from the Lite runtime catalog:
 `image-gen`, `google-drive`, `notebook`, `computer-use`.
 
 The previous fourteen opt-outs remain. The measured maximum bundled catalog
-at that phase was **52 Full → 29 Lite** (23 exclusions). The subsequent [context budget change](lite-context-budget.md) keeps 12 installed, with 7 enabled by default. A real user can disable more or add
+at that phase was **52 Full → 29 Lite** (23 exclusions). The subsequent [context budget change](lite-context-budget.md) originally kept 12 installed, with 7 enabled by default. The Chrome Relay restoration adds a separate Lite-only chrome-relay skill (13 installed, 8 enabled by default). A real user can disable more or add
 independent skills. This is a count of bundled discovery candidates, not the
 number of skills injected into one request.
 

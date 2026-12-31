@@ -91,3 +91,21 @@ describe('tool analysis prompt bounding (pasted content)', () => {
         expect(call.prompt).toContain('[Attached text "message.txt"');
     });
 });
+
+describe('Lite Chrome Relay only', () => {
+    it('advertises only Chrome Relay, and rejects model picks for disabled in-app Browser and PPT', async () => {
+        vi.stubEnv('ALMA_LITE','1');
+        try {
+            vi.mocked(parseModelString).mockReturnValueOnce({providerId:'provider',modelId:'model'});
+            vi.mocked(getAIModelByProviderId).mockResolvedValueOnce({specificationVersion:'v4'} as never);
+            vi.mocked(generateText).mockResolvedValueOnce({text:'{"tools":["ChromeRelayListTabs","BrowserOpen","PresentationCreate"]}',content:[],usage:{inputTokens:1,outputTokens:1}} as never);
+            const r = await analyzeToolsForMessage('Open my authorized Chrome fixture tab',undefined,undefined,undefined,'provider:model');
+            expect(r.tools).toEqual(['ChromeRelayListTabs']);
+            const call = vi.mocked(generateText).mock.calls.at(-1)?.[0] as {instructions:string};
+            expect(call.instructions).toContain('- ChromeRelayNavigate: Navigate a tab of your own');
+            expect(call.instructions).not.toContain('- BrowserOpen:');
+            expect(call.instructions).not.toContain('- PresentationCreate:');
+            expect(call.instructions).toContain('not connected; use the chrome-relay skill');
+        } finally { vi.unstubAllEnvs(); }
+    });
+});

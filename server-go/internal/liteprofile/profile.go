@@ -22,9 +22,31 @@ var excluded = func() map[string]bool {
 	return set
 }()
 
+//go:embed lite-only-skills.json
+var liteOnlyJSON []byte
+
+var liteOnly = func() map[string]bool {
+	var names []string
+	if err := json.Unmarshal(liteOnlyJSON, &names); err != nil {
+		panic(err)
+	}
+	set := make(map[string]bool, len(names))
+	for _, name := range names {
+		set[name] = true
+	}
+	return set
+}()
+
 // BundledSkillAllowed does not withhold user/project-defined skills with the same name.
 func BundledSkillAllowed(name, source string) bool {
-	return !Enabled() || source != "bundled" || !excluded[strings.ToLower(strings.TrimSpace(name))]
+	if source != "bundled" {
+		return true
+	}
+	name = strings.ToLower(strings.TrimSpace(name))
+	if Enabled() {
+		return !excluded[name]
+	}
+	return !liteOnly[name]
 }
 
 // CollaborationPath matches public Team/People REST and Team websocket paths only.
@@ -206,7 +228,7 @@ func DisabledBuiltin(name string) bool {
 
 // BrowserBuiltin applies only to the built-in registry, not external tools.
 func BrowserBuiltin(name string) bool {
-	return Enabled() && (strings.HasPrefix(name, "Browser") || strings.HasPrefix(name, "ChromeRelay"))
+	return Enabled() && strings.HasPrefix(name, "Browser")
 }
 
 func BrowserPath(path string) bool {
@@ -214,11 +236,6 @@ func BrowserPath(path string) bool {
 		return false
 	}
 	p := strings.ToLower(path)
-	for _, base := range []string{"/api/chrome-relay", "/api/browser-relay", "/ws/browser-relay", "/ws/chrome", "/__alma_go/chrome-relay-node"} {
-		if p == base || strings.HasPrefix(p, base+"/") {
-			return true
-		}
-	}
 	if op, ok := strings.CutPrefix(p, "/api/iab/"); ok {
 		op, _, _ = strings.Cut(op, "/")
 		switch op {

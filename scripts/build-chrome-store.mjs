@@ -2,7 +2,8 @@
 /* global process */
 // The browser extension as the Chrome Web Store gets it:
 //
-//   node scripts/build-chrome-store.mjs [out]      (dist/chrome-store)
+//   pnpm build:chrome-extension [out]      (dist/chrome-store)
+// Uses only Node built-ins and the system zip. No extension dependencies.
 //
 // writes out/extension, to load unpacked, and out/alma-browser-<version>.zip,
 // to upload. It is electron/chrome-extension with what

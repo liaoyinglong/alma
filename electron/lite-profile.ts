@@ -1,6 +1,7 @@
 import type { RequestHandler } from 'express';
 import optionalSkills from '../server-go/internal/liteprofile/optional-skills.json';
 import excludedSkills from '../server-go/internal/liteprofile/excluded-skills.json';
+import liteOnlySkills from '../server-go/internal/liteprofile/lite-only-skills.json';
 import legacyBundledHashes from '../server-go/internal/liteprofile/legacy-bundled-skill-sha256.json';
 import { createHash } from 'node:crypto';
 import { hostname } from 'node:os';
@@ -12,6 +13,7 @@ export function liteEnabled(): boolean {
 
 /** Built-in product skills intentionally absent from automatic Lite discovery. User/project skills remain untouched. */
 const excluded = new Set(excludedSkills);
+const liteOnly = new Set(liteOnlySkills);
 export const ALMA_MANAGED_SKILL_MARKER = '<!-- alma-managed-skill: Alma keeps this file up to date. Edit a copy under another name to keep your changes. -->';
 
 const legacyHashesByName = legacyBundledHashes as Record<string,string[]>;
@@ -35,7 +37,9 @@ export function liteSkillOptional(name:string,source:string):boolean {
 
 
 export function liteBundledSkillAllowed(name: string, source: string): boolean {
-    return !liteEnabled() || source !== 'bundled' || !excluded.has(name.trim().toLowerCase());
+    if (source !== 'bundled') return true;
+    const key = name.trim().toLowerCase();
+    return liteEnabled() ? !excluded.has(key) : !liteOnly.has(key);
 }
 
 /** Whole route segments, not a substring. Named desktop Relay and external MCP
@@ -121,13 +125,13 @@ export function liteComputerUsePath(path: string): boolean {
 
 /** Use only on Alma built-ins, never on the names of user-defined MCP tools. */
 export function liteBrowserBuiltin(name: string): boolean {
-    return liteEnabled() && (name.startsWith('Browser') || name.startsWith('ChromeRelay'));
+    return liteEnabled() && name.startsWith('Browser');
 }
 
 /** Browser automation APIs, not the manual preview host or its HTTP fetcher.
  * Manual navigation, file rendering and the phone's screen transport are shared. */
 export function liteBrowserPath(path: string): boolean {
-    return liteEnabled() && /^\/(?:api\/(?:chrome-relay|browser-relay|iab\/(?:click|type|eval|locator|cdp|cua|dom-click|dom-type|get-visible-dom|read-dom|clipboard|upload))|ws\/(?:browser-relay|chrome)|__alma_go\/chrome-relay-node)(?:\/|$)/i.test(path);
+    return liteEnabled() && /^\/api\/iab\/(?:click|type|eval|locator|cdp|cua|dom-click|dom-type|get-visible-dom|read-dom|clipboard|upload)(?:\/|$)/i.test(path);
 }
 
 /** Removed Lite runtimes; generic attachments/files and text memory remain available. */
