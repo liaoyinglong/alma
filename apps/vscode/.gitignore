@@ -1,0 +1,7 @@
+/media/
+/*.vsix
+/LICENSE
+/test/.deps/
+
+/ui/node_modules/
+/.build-deps/
