@@ -146,6 +146,15 @@ func (p *packer) k2VendorPlatform() string {
 		map[string]string{"amd64": "x64", "arm64": "arm64"}[p.goarch]
 }
 
+// Lite does not provision local TTS or managed channels. The host PATH
+// used by independent MCP commands/skills is left unchanged.
+func (p *packer) profileVendorTools() []string {
+	if p.profile == "lite" {
+		return []string{"bun", "rtk"}
+	}
+	return []string{"bun", "uv", "rtk", "lark-cli"}
+}
+
 // k2StageVendor puts tool into dst: fetched and verified (-vendor fetch,
 // the default, as origin's package script downloads them every build), or
 // copied from the repo's vendor/ (-vendor repo, the old behaviour), or not

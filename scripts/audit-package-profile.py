@@ -70,6 +70,21 @@ def main():
             for p in ['lib/whisper.worker.js', 'lib/node_modules/discord.js/package.json']:
                 if (server/p).is_file()!=full: raise SystemExit('Wrong server package dependency: '+p)
             if not full:
+                for tool in ['bun', 'rtk']:
+                    if not (resources/tool/tool).is_file(): raise SystemExit('Missing shared Lite vendor: '+tool)
+                for unwanted in ['uv', 'lark-cli']:
+                    if (resources/unwanted).exists(): raise SystemExit('Unexpected Lite vendor: '+unwanted)
+                node_modules = server/'lib/node_modules'
+                for required_runtime in ['jieba-wasm/pkg/nodejs/jieba_rs_wasm_bg.wasm','better-sqlite3/build/Release/better_sqlite3.node']:
+                    if not (node_modules/required_runtime).is_file(): raise SystemExit('Missing Lite runtime: '+required_runtime)
+                for variant in ['web','deno','bundler']:
+                    if (node_modules/'jieba-wasm/pkg'/variant).exists(): raise SystemExit('Unexpected Jieba variant: '+variant)
+                if list((node_modules/'node-pty').rglob('*.pdb')): raise SystemExit('Unexpected node-pty debug symbols in Lite')
+                for entry in (node_modules/'node-pty/prebuilds').glob('*'):
+                    if entry.name.startswith(('darwin-', 'win32-', 'linux-arm64', 'linux-ia32')):
+                        raise SystemExit('Unexpected foreign node-pty prebuild: '+entry.name)
+                if (node_modules/'better-sqlite3/deps').exists() or (node_modules/'better-sqlite3/src').exists():
+                    raise SystemExit('Unexpected SQLite native sources in Lite')
                 fugood = server/'lib/node_modules/@fugood'
                 if (fugood/'whisper.node').exists() or any(fugood.glob('node-whisper-*')):
                     raise SystemExit('Unexpected Whisper binary in Lite package')

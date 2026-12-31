@@ -31,6 +31,7 @@ import { fileURLToPath } from 'node:url';
 import { packageProfile, stageProfileResources } from './stage-profile-resources.mjs';
 import { SERVER_WORKERS } from './server-workers';
 import { probePackagedServerUI } from './package-smoke-ui.mjs';
+import { liteVendorTools, pruneLiteRuntime } from './prune-lite-runtime.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -114,7 +115,7 @@ const tuiBundle = profile === 'full' ? requireFile('bin/tui.mjs', 'pnpm build:tu
 const workers = SERVER_WORKERS.filter(worker => profile !== 'lite' || worker.outfile !== 'bin/whisper.worker.js')
     .map(worker => requireFile(worker.outfile, 'pnpm build:server'));
 const webDist = profile === 'full' ? requireFile('desktop-native/build/web/index.html', 'pnpm build:web') : null;
-const vendorTools = ['bun', 'uv', 'rtk', 'lark-cli'].map(tool => ({
+const vendorTools = liteVendorTools(profile).map(tool => ({
     tool,
     dir: requireFile(`vendor/${tool}/linux-${arch}`, 'pnpm download-vendors'),
 }));
@@ -166,6 +167,13 @@ for (const platform of fs.existsSync(ortBin) ? fs.readdirSync(ortBin) : []) {
     for (const cpu of fs.readdirSync(path.join(ortBin, platform))) {
         if (platform !== 'linux' || cpu !== arch) fs.rmSync(path.join(ortBin, platform, cpu), { recursive: true, force: true });
     }
+}
+
+if (profile === 'lite') {
+    pruneLiteRuntime(path.join(lib, 'node_modules'), 'linux', arch);
+    execFileSync(path.join(stage, 'runtime', 'node'), [
+        path.join(root, 'scripts/prune-lite-runtime.mjs'), 'check', path.join(lib, 'node_modules'),
+    ], { cwd: lib, stdio: 'inherit' });
 }
 
 // Prove the natives load under the bundled runtime before shipping them.

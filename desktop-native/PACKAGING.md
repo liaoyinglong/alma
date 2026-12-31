@@ -749,3 +749,7 @@ bundle and are not part of the Lite package. Full packages and direct
 `ALMA_WEB_DIR` configuration is unchanged.
 
 Lite server bundle builds also skip the Whisper worker (set `ALMA_BUILD_PROFILE=lite` for a direct `pnpm build:server`). A pre-existing Full worker is never staged in Lite. Local speech transcription, microphone controls, Whisper platform binaries and model downloads were already excluded/gated in Lite; OS dictation and ordinary audio attachments are independent and unchanged. User-downloaded models in shared app data are untouched. Full builds keep the worker and original voice functionality.
+
+### Lite native dependency and vendor staging
+
+Lite excludes the bundled Feishu/Lark channel binary and the bundled uv used to provision TTS. Existing MCP commands and user/project skills continue to use their configured command paths or host PATH (for example, a separately installed uv/uvx or lark-cli); the packager does not install or remove host tools. Bun and RTK remain bundled. The Node Jieba dictionary stays for Chinese FTS; Deno, browser and bundler variants do not ship. The standalone Lite server also prunes non-target node-pty prebuilds/debug symbols and SQLite compilation sources, mirroring the desktop packager. After pruning, packaged native Node runs real Jieba/SQLite FTS validation; Full behavior is unchanged.
