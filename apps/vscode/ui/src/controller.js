@@ -144,7 +144,7 @@ export function startChat(mountView) {
                             reviewCount: draftOf().reviews.count,
                             reviewLabel: $('reviewChip')?.innerText || '',
                             viewport: {
-                                width: window.innerWidth,
+                                width: window.innerWidth, height: window.innerHeight,
                                 header: document.querySelector('header')?.getBoundingClientRect().height,
                                 composer: document.querySelector('footer')?.getBoundingClientRect().height,
                                 body: $('scroll')?.getBoundingClientRect().height,
@@ -166,6 +166,15 @@ export function startChat(mountView) {
                             modelStarCount:[...document.querySelectorAll('.model-star')].filter(x=>x.getAttribute('aria-pressed')==='true').length,
                             modelDonePresent: !!$('modelDone'),
                             modelPickerBounds: $('modelPopup')?.getBoundingClientRect().toJSON(),
+                            anchoredPopups: [...document.querySelectorAll('[data-anchored-popup]')].map(el=>{
+                                const r=el.getBoundingClientRect(),style=getComputedStyle(el);
+                                const scroll=Array.from([el,...el.querySelectorAll('.model-results,.reasoning-levels,.attachment-list')]).filter(c=>c.scrollHeight>c.clientHeight+2);
+                                return {id:el.id,side:el.dataset.popupSide,placed:el.dataset.popupPlaced==='true',rect:r.toJSON(),visibility:style.visibility,
+                                    scroll:scroll.map(e=>({top:e.scrollTop,height:e.clientHeight,total:e.scrollHeight})),
+                                    first:el.querySelector('button')?.textContent,
+                                    rows:[...el.querySelectorAll('button,input[type=checkbox]')].map(e=>{const b=e.getBoundingClientRect(),x=b.left+b.width/2,y=b.top+b.height/2;return {label:e.getAttribute('aria-label')||e.textContent||e.closest('label')?.textContent,checked:e instanceof HTMLInputElement?e.checked:undefined,within:b.top>=r.top-1&&b.bottom<=r.bottom+1,hit:!!(document.elementFromPoint(x,y)&&e.contains(document.elementFromPoint(x,y)))};})};
+                            }),
+                            composerAdd: (()=>{const el=$('composerAdd'),r=el.getBoundingClientRect();return {rect:r.toJSON(),disabled:el.disabled,hit:el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))}})(),
                             reasoningOpen: !!$('effortPopup'),
                             modelFast: !!(draftOf().fast ?? thread?.fastMode),
                             modelHighlighted: $('modelSearch')?.getAttribute('aria-activedescendant'),
@@ -640,6 +649,11 @@ export function startChat(mountView) {
             else if (target === 'modelSearch') {const el=$('modelPopup')?.querySelector('input');if(el){el.value=m.value;el.dispatchEvent(new InputEvent('input',{bubbles:true}));}}
             else if (target === 'favorite') [...document.querySelectorAll('.model-star')].find(x=>x.getAttribute('aria-label')==='Favorite '+m.value)?.click();
             else if (target === 'toolsMenu') $('composerAdd')?.click();
+            else if (target === 'popupScroll') {const el=$(m.value);if(el){const owner=[el,...el.querySelectorAll('.model-results,.reasoning-levels,.attachment-list')].find(c=>c.scrollHeight>c.clientHeight+2);owner?.scrollTo(0,owner.scrollHeight);}}
+            else if (target === 'popupClick') {const el=$(m.popup);const target=[...(el?.querySelectorAll('button,input[type=checkbox]')||[])].find(e=>(e.getAttribute('aria-label')||e.textContent||e.closest('label')?.textContent)===m.value);if(target){const r=target.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);if(hit&&target.contains(hit))target.click();}}
+            else if (target === 'popupReveal') {const el=$(m.popup);[...(el?.querySelectorAll('button,input[type=checkbox]')||[])].find(e=>(e.getAttribute('aria-label')||e.textContent||e.closest('label')?.textContent)===m.value)?.scrollIntoView({block:'nearest'});}
+            else if (target === 'draftEscape') $('draft').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+            else if (target === 'popupEscape') {const el=$(m.value);el?.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));}
             else if (target === 'permission') [...document.querySelectorAll('.composer-more button')].find(x=>x.textContent===m.value)?.click();
             else if (target === 'modelOpen') $('modelButton').click();
             else if (target === 'modelDone') $('modelSearch')?.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));

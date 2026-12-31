@@ -32,7 +32,7 @@ async function run() {
     const foreign = { ...thread, id: 'foreign-thread', title: 'Foreign project secret', workspaceId: 'other-project' };
     const global = { ...thread, id: 'global-thread', title: 'Global history secret', workspaceId: '' };
     const createdThreads=[];
-    let favorites=['magpie:gemini-helium','magpie:gemini-4-neon'],permission='ask',compactModelCatalog=false;
+    let favorites=['magpie:gemini-helium','magpie:gemini-4-neon'],permission='ask',compactModelCatalog=false,longMcp=false;
     let sentEcho, queueEcho;
     const message = (id, role, content, depth) => ({
         id,
@@ -116,7 +116,7 @@ async function run() {
             let body='';req.on('data',c=>body+=c);req.on('end',()=>{favorites=JSON.parse(body).favoriteModels;res.end('{}')});
         }
         else if (u.pathname === '/api/settings') res.end(JSON.stringify({favoriteModels:favorites,chat:{defaultModel:'fixture:model'}}));
-        else if (u.pathname === '/api/mcp-servers') res.end(JSON.stringify([{id:'fixture-mcp',name:'Fixture MCP',enabled:true},{id:'off',name:'Disabled',enabled:false}]));
+        else if (u.pathname === '/api/mcp-servers') res.end(JSON.stringify([{id:'fixture-mcp',name:'Fixture MCP',enabled:true},{id:'off',name:'Disabled',enabled:false},...(longMcp?Array.from({length:24},(_,i)=>({id:'mcp-long-'+i,name:'Fixture MCP server '+String(i+1).padStart(2,'0')+' with a descriptive name',enabled:true})):[])]));
         else if (u.pathname === '/api/handoff/tool-approvals/grants' && req.method==='PUT') {
             let body='';req.on('data',c=>body+=c);req.on('end',()=>{const v=JSON.parse(body);assert.equal(v.threadId,thread.id);permission=v.mode;res.end('{}')});
         }
@@ -220,6 +220,40 @@ async function run() {
         await vscode.workspace.getConfiguration('alma').update('port', server.address().port, vscode.ConfigurationTarget.Global);
         const ext = vscode.extensions.getExtension('alma-local.alma-lite');
         const { chat, reviews } = await ext.activate();
+        // The editor asks for ranges before Alma has a visible Webview or
+        // selected thread. The stock VS Code gutter must work in that state.
+        assert(!chat.active);
+        assert(ext.packageJSON.activationEvents.includes('onStartupFinished'));
+        const preDoc=await vscode.workspace.openTextDocument(vscode.Uri.file(path.join(root,'src/App.tsx')));
+        const preEditor=await vscode.window.showTextDocument(preDoc);
+        const beforeRange=requests.length;
+        const ranges=await reviews.controller.commentingRangeProvider.provideCommentingRanges(preDoc);
+        assert.equal(ranges.length,1);assert.equal(ranges[0].end.line,preDoc.lineCount-1);
+        assert.equal(requests.length,beforeRange,'showing native gutter never contacts Alma');
+        const foreignDoc=await vscode.workspace.openTextDocument({content:'Outside workspace'});
+        assert.deepEqual(await reviews.controller.commentingRangeProvider.provideCommentingRanges(foreignDoc),[]);
+        const nativeCmds=new Set(await vscode.commands.getCommands(false));
+        if(nativeCmds.has('workbench.action.closeSidebar'))await vscode.commands.executeCommand('workbench.action.closeSidebar');
+        if(nativeCmds.has('workbench.action.closeAuxiliaryBar'))await vscode.commands.executeCommand('workbench.action.closeAuxiliaryBar');
+        await pause(700);
+        // Native editor line-number/comment hover and built-in Add Comment
+        // entry point (same controller as clicking the actual '+' glyph).
+        await exec('xdotool',['mousemove','103','108']);
+        await pause(500);
+        if(process.env.ALMA_VSCODE_SHOTS)await exec('import',['-window','root',path.join(process.env.ALMA_VSCODE_SHOTS,'vscode-native-gutter-before-chat.png')]);
+        assert(nativeCmds.has('workbench.action.addComment'),'VS Code built-in comment entry exists');
+        await vscode.commands.executeCommand('workbench.action.addComment');
+        await pause(550);
+        if(process.env.ALMA_VSCODE_SHOTS)await exec('import',['-window','root',path.join(process.env.ALMA_VSCODE_SHOTS,'vscode-native-comment-before-chat.png')]);
+        assert(!chat.active,'opening the review input does not open a conversation');
+        await exec('xdotool',['type','--clearmodifiers','Native review entered before opening Alma']);
+        await exec('xdotool',['key','ctrl+Return']);
+        await until(()=>reviews.items.some(i=>i.comment==='Native review entered before opening Alma'),'actual native Comments submit before chat binds current workspace',30000);
+        const firstReview=reviews.items.find(i=>i.comment==='Native review entered before opening Alma');
+        assert.equal(firstReview.threadId,chat.active);assert.equal(firstReview.path,'src/App.tsx');
+        assert.equal(createdThreads.length,0,'existing workspace chat reused, not duplicate');
+        await reviews.remove({id:firstReview.id});
+        assert.deepEqual(reviews.items,[]);
         assert.deepEqual(
             ext.packageJSON.contributes.views.alma.map(v => v.id),
             ['alma.chat'],
@@ -818,6 +852,96 @@ async function run() {
         await chat.tell({kind:'testClick',target:'historyThread',value:thread.id});
         await until(()=>chat.testState?.active===thread.id&&chat.testState?.text.includes('Queued after current response'),'return to previous current-workspace chat using actual picker');
         await shot('vscode-current-project-restored');
+
+        // Reproduce Leon's clipping: the current chat, a long actual MCP
+        // list and a real resized VS Code window with a short sidebar.
+        longMcp=true;await chat.capabilities();await pause(200);
+        await resizeSidebar(300);
+        const windowId=(await exec('xdotool',['getactivewindow'])).stdout.trim();
+        assert(windowId);
+        const originalGeom=(await exec('xdotool',['getwindowgeometry','--shell',windowId])).stdout;
+        const dimension=k=>Number(originalGeom.match(new RegExp('^'+k+'=(\\d+)$','m'))?.[1]);
+        const originalW=dimension('WIDTH'),originalH=dimension('HEIGHT');
+        assert(originalW>=900&&originalH>=600);
+        async function resizedWindow(w,h){
+            await exec('xdotool',['windowsize',windowId,String(w),String(h)]);
+            await pause(500);await chat.tell({kind:'testProbe'});
+        }
+        const shortShot=async name=>{if(dir){await pause(550);await exec('import',['-window',windowId,path.join(dir,name+'.png')]);}};
+        const pop=id=>chat.testState?.anchoredPopups?.find(p=>p.id===id);
+        const popupFits=(id,label)=>{
+            const p=pop(id),v=chat.testState.viewport;
+            assert(p?.placed&&p.visibility==='visible',label+' popup is actually mounted');
+            assert(p.rect.x>=0&&p.rect.y>=0&&p.rect.right<=v.width+1&&p.rect.bottom<=v.height+1,label+' visible Webview bounds '+JSON.stringify(p.rect)+' '+JSON.stringify(v));
+            assert(p.rows.some(row=>row.within&&row.hit),label+' visible row accepts real hit testing');
+        };
+        async function popupOpen(id,target){
+            await chat.tell({kind:'testClick',target});
+            await until(()=>pop(id)?.placed&&pop(id).visibility==='visible','actual anchored '+id);
+            popupFits(id,id);
+        }
+        try{
+            await resizedWindow(1060,410);
+            await until(()=>chat.testState.viewport.height<380,'actual short VS Code Webview');
+            for(const theme of ['Dark Modern','Light Modern']){
+                await vscode.workspace.getConfiguration('workbench').update('colorTheme',theme,vscode.ConfigurationTarget.Global);
+                await pause(500);await chat.tell({kind:'testProbe'});
+                await until(()=>chat.testState.layout.theme.includes(theme.startsWith('Dark')?'vscode-dark':'vscode-light'),'actual short panel theme');
+                const add=chat.testState.composerAdd;
+                assert(add.rect.width>=26&&add.hit&&!add.disabled,'composer plus remains visible and clickable');
+                await popupOpen('composerMore','toolsMenu');
+                assert(pop('composerMore').scroll.some(x=>x.total>x.height),'long MCP list scrolls in bounded popup');
+                await shortShot('vscode-short-tools-'+theme.split(' ')[0].toLowerCase());
+                const last='Fixture MCP server 24 with a descriptive name';
+                await chat.tell({kind:'testClick',target:'popupReveal',popup:'composerMore',value:last});
+                await until(()=>pop('composerMore').rows.some(r=>r.label===last&&r.within&&r.hit),'last MCP checkbox can scroll fully into view');
+                const before=pop('composerMore').rows.find(r=>r.label===last).checked;
+                await chat.tell({kind:'testClick',target:'popupClick',popup:'composerMore',value:last});
+                await until(()=>pop('composerMore').rows.some(r=>r.label===last&&r.checked!==before),'actual clicked last MCP checkbox toggled');
+                await chat.tell({kind:'testClick',target:'popupScroll',value:'composerMore'});
+                await until(()=>pop('composerMore').rows.some(r=>r.label==='Bypass: no tool approval'&&r.within&&r.hit),'bottom permission row reachable');
+                await shortShot('vscode-short-tools-bottom-'+theme.split(' ')[0].toLowerCase());
+                await chat.tell({kind:'testClick',target:'popupClick',popup:'composerMore',value:'Auto: dangerous commands ask'});
+                await until(()=>!pop('composerMore')&&permission==='auto','permission selection at bottom actually worked');
+                await popupOpen('modelPopup','modelOpen');
+                await chat.tell({kind:'testClick',target:'modelKey',value:'Escape'});
+                await until(()=>!pop('modelPopup'),'model escape closes short popup');
+                await popupOpen('effortPopup','effortOpen');
+                await chat.tell({kind:'testClick',target:'popupEscape',value:'effortPopup'});
+                await until(()=>!pop('effortPopup'),'effort escape closes short popup');
+                await setDraft('@App');
+                await until(()=>pop('mentionPopup')?.placed,'real workspace file completion');
+                popupFits('mentionPopup','file mention short viewport');
+                await chat.tell({kind:'testClick',target:'draftEscape'});
+                await until(()=>!pop('mentionPopup'),'file completion dismissed');
+                await setDraft('/compact');
+                await until(()=>pop('slashPopup')?.placed,'real slash completion');
+                popupFits('slashPopup','slash short viewport');
+                await chat.tell({kind:'testClick',target:'draftEscape'});
+                await until(()=>!pop('slashPopup'),'slash completion dismissed');
+                await setDraft('');
+            }
+            // The overflowed attachment chooser is also portaled/bounded,
+            // even when a draft has enough thumbnails and a tall input.
+            for(let i=0;i<4;i++){
+                await chat.tell({kind:'testClick',target:'dropImage',value:png.toString('base64')});
+                await until(()=>chat.testState.attachments.length===i+1&&chat.testState.attachments.every(f=>f.uploaded),'actual short panel image upload '+i);
+            }
+            await setDraft('Long draft in a short pane\n'.repeat(12));
+            await popupOpen('attachmentPopup','attachmentMore');
+            assert(pop('attachmentPopup').rows.some(r=>r.label==='Preview dropped.png'&&r.hit),'attachment entry in short viewport accepts hit testing');
+            await shortShot('vscode-short-attachment-overflow');
+            await chat.tell({kind:'testClick',target:'popupEscape',value:'attachmentPopup'});
+            await until(()=>!pop('attachmentPopup'),'short attachment popup dismissed');
+            thread.isGenerating=true;publish('thread_generating',{id:thread.id,isGenerating:true});
+            await until(()=>chat.testState.viewport.stopRight&&chat.testState.composerAdd.hit,'streaming stop and plus remain reachable');
+            await popupOpen('composerMore','toolsMenu');await shortShot('vscode-short-streaming-menu');
+            await chat.tell({kind:'testClick',target:'popupEscape',value:'composerMore'});
+            await until(()=>!pop('composerMore'),'streaming menu dismissed');
+            thread.isGenerating=false;publish('thread_generating',{id:thread.id,isGenerating:false});
+        }finally{
+            await resizedWindow(originalW,originalH);
+        }
         assert(!requests.some(r=>typeof r[1]==='string'&&(r[1].includes('/foreign-thread')||r[1].includes('/global-thread'))));
     } finally {
         for (const ws of wss.clients) ws.terminate();

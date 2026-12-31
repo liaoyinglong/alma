@@ -962,3 +962,37 @@ footer { align-items:center; gap:6px; padding:8px 12px 13px; }
 .history-open { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .history-action { flex:none; width:23px; padding:2px; color:var(--alma-muted); }
 .context-usage { color:var(--alma-muted); flex:none; font-size:10px; font-variant-numeric:tabular-nums; }
+
+
+/* Composer popovers live at the Webview viewport, outside every flex/scroll
+   ancestor. Actual positions/max-height are set by AnchoredPopup. */
+.popup[data-anchored-popup] {
+    position: fixed;
+    left: 0; top: 0; right: auto; bottom: auto;
+    min-width: 0; max-width: none;
+    z-index: 30;
+    overscroll-behavior: contain;
+    visibility: hidden;
+}
+.popup[data-popup-placed=true] { visibility: visible; }
+.composer-more { display:flex; flex-direction:column; gap:3px; padding:6px; overflow-y:auto; overflow-x:hidden; }
+.composer-more > * { flex:none; }
+.composer-more .popup-title { padding:6px 6px 2px; }
+.composer-more .popup-item { min-height:29px; }
+.mcp-row { display:flex; align-items:flex-start; gap:7px; border-radius:5px; min-width:0; padding:5px 6px; cursor:pointer; line-height:1.4; overflow-wrap:anywhere; }
+.mcp-row:hover { background:var(--alma-hover); }
+.mcp-row input { flex:none; margin:2px 0 0; accent-color:var(--vscode-button-background); }
+.attachment-popup[data-anchored-popup] { display:flex; flex-direction:column; overflow:hidden; }
+.attachment-panel-title { flex:none; }
+.attachment-list { min-height:0; flex:1 1 auto; }
+.reasoning-levels { min-height:0; flex:1 1 auto; }
+.reasoning-title,.reasoning-fast { flex:none; }
+.icon-btn.add-action { flex:0 0 26px; min-width:26px; height:26px; }
+.composer-toolbar { flex:0 0 31px; }
+@media (max-height: 420px) {
+    footer { max-height:calc(100dvh - 39px); min-height:0; gap:4px; padding:4px 7px 6px; }
+    .composer { min-height:0; flex:1 1 auto; padding:5px 7px; gap:4px; }
+    .composer textarea { min-height:28px; max-height:min(27vh,140px); flex:1 1 auto; }
+    .draft-chips { flex:0 1 auto; min-height:0; max-height:64px; overflow-y:auto; }
+    .queue-tray { min-height:0; max-height:min(20vh,75px); flex:0 1 auto; }
+}

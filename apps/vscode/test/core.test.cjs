@@ -105,3 +105,14 @@ test('older extension hosts use the pinned local WebSocket fallback',()=>{
  try {globalThis.WebSocket=undefined;assert.equal(typeof hostWebSocket(),'function');}
  finally {globalThis.WebSocket=prior}
 });
+
+test('anchored compositor menus choose a visible side, cap long content, and fit tiny panes',async()=>{
+ const {popupPlacement}=await import('../ui/src/popup-placement.js');
+ const rect=(x,y,w,h)=>({left:x,right:x+w,top:y,bottom:y+h});
+ const normal=popupPlacement({width:320,height:250},rect(18,205,26,26),{width:260,height:620});
+ assert.equal(normal.side,'up');assert.equal(normal.top,6);assert(normal.height<620);assert(normal.top+normal.height<=200);
+ const down=popupPlacement({width:280,height:310},rect(250,8,26,26),{width:310,height:180});
+ assert.equal(down.side,'down');assert(down.left>=6&&down.left+down.width<=274);assert(down.top>=39);
+ const tiny=popupPlacement({width:160,height:110},rect(80,40,20,26),{width:500,height:400});
+ assert.equal(tiny.side,'overlay');assert(tiny.left>=6&&tiny.top>=6&&tiny.left+tiny.width<=154&&tiny.top+tiny.height<=104);
+});

@@ -230,9 +230,10 @@ class Chat {
             permission: grants?.modes && grants.asks ? (grants.modes[id] || grants.defaultMode || 'ask') : '',
         });
     }
-    async ensureProject() {
+    async ensureProject(expectedRoot='') {
         await this.refresh();
         const root = this.workspaceRoot;
+        if (expectedRoot && expectedRoot !== root) throw Error('Switch to the original VS Code workspace first');
         if (!root) throw Error('Open a local VS Code workspace first');
         if (this.project) return this.project;
         const folder = await this.currentFolder();
@@ -243,22 +244,28 @@ class Chat {
         if (!this.project || root !== this.workspaceRoot) throw Error('Could not bind the current VS Code workspace');
         return this.project;
     }
-    async newChat() {
-        const project = await this.ensureProject();
+    async newChat(expectedRoot='') {
+        const project = await this.ensureProject(expectedRoot);
         await this.capabilities();
+        if(expectedRoot&&expectedRoot!==this.workspaceRoot)throw Error('Switch to the original VS Code workspace first');
         const t = await request('POST', '/api/threads', { title: 'New Chat', workspaceId: project, ...(this.modelSettings.defaultModel ? { model: this.modelSettings.defaultModel } : {}) });
         await this.refresh();
         if (!this.owns(t.id)) throw Error('VS Code workspace changed');
         await this.open(t.id);
     }
-    async ensureInputChat() {
+    async ensureInputChat(expectedRoot='') {
+        if (expectedRoot) {
+            const f=await this.currentFolder();
+            if(!f||await canonical(f.uri.fsPath)!==expectedRoot)throw Error('Select the review editor in its original workspace first');
+        }
         if (!this.view?.visible) await vscode.commands.executeCommand('alma.chat.focus');
         const deadline=Date.now()+10000;
         while ((!this.view?.visible||!this.ready||this.opening) && Date.now()<deadline) await new Promise(r=>setTimeout(r,100));
         if (!this.ready || !this.view?.visible) throw Error('Open the Alma chat view and try again');
         await this.refresh();
-        if (!this.active) await this.newChat();
-        if (!this.owns(this.active)) throw Error('Open a local workspace chat first');
+        if(expectedRoot&&expectedRoot!==this.workspaceRoot)throw Error('Switch to the original VS Code workspace first');
+        if (!this.active) await this.newChat(expectedRoot);
+        if (!this.owns(this.active) || expectedRoot&&expectedRoot!==this.workspaceRoot) throw Error('Open a local workspace chat first');
     }
     async openComments() {
         const commands = new Set(await vscode.commands.getCommands(false));

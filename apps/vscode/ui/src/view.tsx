@@ -2,6 +2,7 @@ import { createSignal, createMemo, createEffect, For, Show, Switch, Match, type 
 import { render } from '@solidjs/web';
 import { Markdown, localFile } from './markdown';
 import { ModelPicker, ReasoningPicker, ModelGlyph, ProviderGlyph, effortTitle } from './model-picker';
+import { AnchoredPopup, composerWidth } from './anchored-popup';
 import {
     initialView,
     type Actions,
@@ -600,10 +601,12 @@ function AttachmentTray(props: { state: ViewState; actions: Actions }) {
                 </Show>
             </div>
             <Show when={overflow()}>
-                <div
+                <AnchoredPopup
                     id="attachmentPopup"
                     class="popup attachment-popup"
-                    aria-label="Draft attachments"
+                    anchor={()=>overflowButton}
+                    width={composerWidth(420)} maxHeight={360} align="end"
+                    label="Draft attachments"
                     onKeyDown={e => {
                         if (e.key === 'Escape') {
                             e.stopPropagation();
@@ -645,7 +648,7 @@ function AttachmentTray(props: { state: ViewState; actions: Actions }) {
                             )}
                         </For>
                     </div>
-                </div>
+                </AnchoredPopup>
             </Show>
             <Show when={preview()}>
                 {file => (
@@ -698,14 +701,14 @@ function AttachmentTray(props: { state: ViewState; actions: Actions }) {
 function Composer(props: { state: ViewState; actions: Actions }) {
     let input!: HTMLTextAreaElement;
     let composing = false;
-    const [modelOpen, setModelOpen] = createSignal(false), [effortOpen,setEffortOpen]=createSignal(false), [moreOpen,setMoreOpen]=createSignal(false), [mention,setMention]=createSignal<{start:number;end:number;query:string;kind:"file"|"slash"}|null>(null);
+    const [modelOpen, setModelOpen] = createSignal(false), [effortOpen,setEffortOpen]=createSignal(false), [moreOpen,setMoreOpen]=createSignal(false), [moreAnchor,setMoreAnchor]=createSignal('composerAdd'), [mention,setMention]=createSignal<{start:number;end:number;query:string;kind:"file"|"slash"}|null>(null);
     let filesInput!: HTMLInputElement;
     createEffect(
         () => modelOpen() || moreOpen() || effortOpen(),
         open => {
             if (!open) return;
             const closeOutside = (e: PointerEvent) => {
-                if (e.target instanceof Node && !document.querySelector('.composer-toolbar')?.contains(e.target)) {setModelOpen(false);setMoreOpen(false);setEffortOpen(false);}
+                if (e.target instanceof Node && !document.querySelector('.composer-toolbar')?.contains(e.target) && !['composerMore','modelPopup','effortPopup'].some(id=>document.getElementById(id)?.contains(e.target as Node))) {setModelOpen(false);setMoreOpen(false);setEffortOpen(false);}
             };
             document.addEventListener('pointerdown', closeOutside);
             return () => document.removeEventListener('pointerdown', closeOutside);
@@ -714,6 +717,8 @@ function Composer(props: { state: ViewState; actions: Actions }) {
     const currentModel = () => props.state.models.find(m => m.id === props.state.model);
     const modelLabel = () => currentModel()?.title || 'Select model…';
     const effortLabel = () => effortTitle(props.state.efforts.find(e => e.id === props.state.effort)?.title || props.state.effort,true);
+    function openMore(id:string){const same=moreOpen()&&moreAnchor()===id;setMoreAnchor(id);setModelOpen(false);setEffortOpen(false);setMoreOpen(!same);}
+    function closeMore(){setMoreOpen(false);queueMicrotask(()=>document.getElementById(moreAnchor())?.focus());}
     function closeModel(){setModelOpen(false);queueMicrotask(()=>document.getElementById('modelButton')?.focus());}
     function closeEffort(){setEffortOpen(false);queueMicrotask(()=>document.getElementById('effortButton')?.focus());}
     function growFallback() {
@@ -770,10 +775,10 @@ function Composer(props: { state: ViewState; actions: Actions }) {
             </Show>
             <div class="composer">
                 <Show when={mention()?.kind==='file' && props.state.mentions.length}>
-                    <div class="popup mention-popup" role="listbox" aria-label="Workspace files"><For each={props.state.mentions}>{f=><button class="popup-item" onMouseDown={e=>e.preventDefault()} onClick={()=>chooseMention(f)}>{f.name}</button>}</For></div>
+                    <AnchoredPopup id="mentionPopup" class="popup mention-popup" anchor={()=>input} width={composerWidth(740)} maxHeight={220} role="listbox" label="Workspace files"><For each={props.state.mentions}>{f=><button class="popup-item" onMouseDown={e=>e.preventDefault()} onClick={()=>chooseMention(f)}>{f.name}</button>}</For></AnchoredPopup>
                 </Show>
                 <Show when={mention()?.kind==='slash' && props.state.slashes.length}>
-                    <div class="popup mention-popup slash-popup" role="listbox" aria-label="Alma slash commands"><For each={props.state.slashes}>{c=><button class="popup-item slash-option" onMouseDown={e=>e.preventDefault()} onClick={()=>{const at=mention();if(at)insertCompletion(c.value,at)}}><strong>{c.label}</strong><small>{c.kind==='agent'?'Agent command':c.description}</small></button>}</For></div>
+                    <AnchoredPopup id="slashPopup" class="popup mention-popup slash-popup" anchor={()=>input} width={composerWidth(740)} maxHeight={220} role="listbox" label="Alma slash commands"><For each={props.state.slashes}>{c=><button class="popup-item slash-option" onMouseDown={e=>e.preventDefault()} onClick={()=>{const at=mention();if(at)insertCompletion(c.value,at)}}><strong>{c.label}</strong><small>{c.kind==='agent'?'Agent command':c.description}</small></button>}</For></AnchoredPopup>
                 </Show>
                 <AttachmentTray state={props.state} actions={props.actions} />
                 <textarea
@@ -796,7 +801,7 @@ function Composer(props: { state: ViewState; actions: Actions }) {
                     }}
                     onPaste={paste}
                     onKeyDown={e => {
-                        if(e.key==='Escape') {setMention(null);setModelOpen(false);setMoreOpen(false);}
+                        if(e.key==='Escape') {setMention(null);setModelOpen(false);setMoreOpen(false);setEffortOpen(false);}
                         if(e.key==='Enter' && !e.isComposing && !composing) {
                             const at=mention();
                             if(at?.kind==='file' && props.state.mentions.length){e.preventDefault();chooseMention(props.state.mentions[0]);return;}
@@ -808,11 +813,11 @@ function Composer(props: { state: ViewState; actions: Actions }) {
                         }
                     }}
                 />
-                <div class="bar composer-toolbar">
-                    <button class="icon-btn add-action" id="composerAdd" title="Add attachments or choose tools" aria-label="Add attachments or choose tools" disabled={!props.state.active} onClick={()=>{setMoreOpen(!moreOpen());setModelOpen(false);setEffortOpen(false);}}><Icon name="plus"/></button>
+                <div class="bar composer-toolbar" onKeyDown={e=>{if(e.key==='Escape'&&(moreOpen()||modelOpen()||effortOpen())){e.preventDefault();if(moreOpen())closeMore();else if(modelOpen())closeModel();else closeEffort();}}}>
+                    <button class="icon-btn add-action" id="composerAdd" title="Add attachments or choose tools" aria-label="Add attachments or choose tools" aria-haspopup="dialog" aria-expanded={moreOpen()&&moreAnchor()==='composerAdd'?'true':'false'} disabled={!props.state.active} onClick={()=>openMore('composerAdd')}><Icon name="plus"/></button>
                     <input id="files" ref={filesInput} type="file" multiple aria-label="Attach files" hidden onChange={e=>{for(const f of Array.from(e.currentTarget.files||[]))props.actions.upload(f);e.currentTarget.value='';}}/>
                     <Show when={moreOpen()}>
-                        <div class="popup composer-more">
+                        <AnchoredPopup id="composerMore" class="popup composer-more" anchor={()=>document.getElementById(moreAnchor())} width={composerWidth(260)} maxHeight={420} role="dialog" label="Attachments, tools and permission" onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();closeMore();}}}>
                             <button class="popup-item" onClick={()=>{setMoreOpen(false);filesInput.click()}}>Attach files or images</button>
                             <button class="popup-item" onClick={()=>{setMoreOpen(false);props.actions.reviewPick()}}>Native review comments</button>
                             <div class="popup-title">Tools</div>
@@ -825,7 +830,7 @@ function Composer(props: { state: ViewState; actions: Actions }) {
                                 <div class="popup-title">Permission mode</div>
                                 <For each={['ask','auto','bypass']}>{mode=><button class={'popup-item '+(props.state.permission===mode?'chosen':'')} onClick={()=>{props.actions.permission(mode);setMoreOpen(false)}}>{mode==='ask'?'Ask before running':mode==='auto'?'Auto: dangerous commands ask':'Bypass: no tool approval'}</button>}</For>
                             </Show>
-                        </div>
+                        </AnchoredPopup>
                     </Show>
                     <button id="modelButton" class="model-trigger"
                         title={modelLabel()+(currentModel()?.provider?' · '+currentModel()?.provider:'')}
@@ -840,7 +845,7 @@ function Composer(props: { state: ViewState; actions: Actions }) {
                             onClick={()=>{setEffortOpen(!effortOpen());setModelOpen(false);setMoreOpen(false);}}><ModelGlyph name="bulb"/><Show when={effortLabel()&&effortLabel()!=='Off'}><span>{effortLabel()}</span></Show><Show when={props.state.fast}><ModelGlyph name="zap" filled/></Show></button>
                         <Show when={effortOpen()}><ReasoningPicker state={props.state} actions={props.actions} close={closeEffort}/></Show>
                     </Show>
-                    <Show when={props.state.permission && props.state.permission!=='ask'}><button class="permission-badge" title="Permission mode" onClick={()=>setMoreOpen(!moreOpen())}>{props.state.permission}</button></Show>
+                    <Show when={props.state.permission && props.state.permission!=='ask'}><button id="permissionButton" class="permission-badge" title="Permission mode" aria-haspopup="dialog" aria-expanded={moreOpen()&&moreAnchor()==='permissionButton'?'true':'false'} onClick={()=>openMore('permissionButton')}>{props.state.permission}</button></Show>
                     <span class="toolbar-spacer" />
                     <Show when={props.state.contextUsage}><span class="context-usage" title={props.state.contextUsage!.totalTokens.toLocaleString()+' / '+props.state.contextUsage!.contextWindow.toLocaleString()+' context tokens'} aria-label="Context usage">{Math.round(props.state.contextUsage!.usagePercent)}%</span></Show>
                     <Show when={props.state.recover}>
