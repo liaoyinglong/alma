@@ -1,4 +1,5 @@
 import { mergeSkills, serializeSkills } from './slash-draft';
+import { imageToken, insertImageTokens, nextImageNumber, removedImageFiles, removeImageTokenText } from './image-refs';
 /* A lightweight DOM projection of Alma's existing REST/WS protocol.
    No model API, history database, arbitrary navigation or remote command bridge. */
 export function startChat(mountView) {
@@ -38,7 +39,7 @@ export function startChat(mountView) {
     const post = (path, body, method = 'POST') => read(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
     const threadPath = () => '/api/threads/' + encodeURIComponent(active);
     const draftOf = (id = active) => {
-        if (!drafts.has(id)) drafts.set(id, { text: '', skills: [], files: [], reviews: { count: 0, selected: [], text: '' }, queue: [], toolMode: 'auto', mcp: null, fast: null });
+        if (!drafts.has(id)) drafts.set(id, { text: '', skills: [], files: [], imageSeq: 0, reviews: { count: 0, selected: [], text: '' }, queue: [], toolMode: 'auto', mcp: null, fast: null });
         return drafts.get(id);
     };
     const status = () => {
@@ -246,19 +247,36 @@ export function startChat(mountView) {
         snapshotState();
     }
     function updateDraft(value) {
-        draftOf().text = value;
+        const d = draftOf();
+        const prev = d.text;
+        d.text = value;
+        const dropped = removedImageFiles(d.files, prev, value);
+        if (dropped.length) {
+            const ids = new Set(dropped.map(f => f.id));
+            d.files = d.files.filter(f => !ids.has(f.id));
+            for (const f of dropped) if (f.preview) URL.revokeObjectURL(f.preview);
+            drawDraft();
+            return;
+        }
         view.update({ draft: value });
         status();
         snapshotState();
     }
     function editSkills(value,skills){const d=draftOf();d.text=value;d.skills=mergeSkills([],skills);drawDraft();}
-    async function upload(blob, name, target = active) {
+    async function upload(blob, name, target = active, options = {}) {
         if (!target) throw Error('Choose an Alma conversation');
         if (!blob.size || blob.size > 16 * 1024 * 1024) throw Error('Attachment must be under 16 MB');
         const d = draftOf(target),
             image = /^image\/(png|jpeg|webp|gif|bmp)$/i.test(blob.type),
-            f = { id: crypto.randomUUID(), name, uploading: true, preview: image ? URL.createObjectURL(blob) : null };
+            imageNumber = image ? nextImageNumber(d.files, d.imageSeq, d.text) : 0,
+            f = { id: crypto.randomUUID(), name, uploading: true, preview: image ? URL.createObjectURL(blob) : null, ...(imageNumber ? { imageNumber } : {}) };
+        if (imageNumber) d.imageSeq = Math.max(d.imageSeq || 0, imageNumber);
         d.files.push(f);
+        if (imageNumber && options?.inline) {
+            const sel = Array.isArray(options.selection) ? options.selection : [d.text.length, d.text.length];
+            const res = insertImageTokens(d.text, sel[0], sel[1], imageToken(imageNumber));
+            d.text = res.text;
+        }
         if (target === active) drawDraft();
         try {
             const r = await read('/api/attachments/' + (image ? 'image' : 'file'), {
@@ -276,6 +294,7 @@ export function startChat(mountView) {
             Object.assign(f, { url: r.url, mediaType: r.mediaType || blob.type || 'application/octet-stream', name: r.filename || name, uploading: false });
         } catch (e) {
             d.files = d.files.filter(x => x !== f);
+            if (f.imageNumber) d.text = removeImageTokenText(d.text, imageToken(f.imageNumber));
             if (f.preview) URL.revokeObjectURL(f.preview);
             throw e;
         } finally {
@@ -462,7 +481,7 @@ export function startChat(mountView) {
             reviewText: d.reviews.text || '', reviews: d.reviews.selected.slice() };
     }
     function clearDraft(d) {
-        d.text = ''; d.skills=[]; d.files = [];
+        d.text = ''; d.skills=[]; d.files = []; d.imageSeq = 0;
         if (d.reviews.selected.length) {
             d.reviewSyncPending = true;
             d.reviews.selected = []; d.reviews.text = '';
@@ -486,7 +505,7 @@ export function startChat(mountView) {
             return;
         }
         const selectedSkills=mergeSkills([...new Set(Array.from(outgoing.matchAll(/<([^>\n]+)>/g),x=>x[1].trim()))].map(name=>skillCatalog.find(s=>s.name===name)).filter(Boolean),item.skills||[]).map(s=>({id:s.id,name:s.name}));
-        const parts = item.files.filter(f => f.url).map(f => ({ type: 'file', url: f.url, mediaType: f.mediaType, filename: f.name }));
+        const parts = item.files.filter(f => f.url).map(f => ({ type: 'file', url: f.url, mediaType: f.mediaType, filename: f.name, ...(f.imageNumber ? { imageNumber: f.imageNumber } : {}) }));
         if (!retry) {
             if (item.files.some(f => f.uploading)) throw Error('Wait for attachments');
             if (!outgoing.trim() && !parts.length) return;
@@ -513,7 +532,7 @@ export function startChat(mountView) {
         if (!retry) {
             pendingTurns.set(active, { ...item, id });
             if (queuedItem) d.queue = d.queue.filter(q => q.id !== queuedItem.id);
-            else { d.text = ''; d.skills=[]; d.files = []; }
+            else { d.text = ''; d.skills=[]; d.files = []; d.imageSeq = 0; }
             drawDraft();
             setTimeout(() => {
                 if (pendingTurns.get(data.threadId)?.id === id && active === data.threadId) {
@@ -538,6 +557,7 @@ export function startChat(mountView) {
             d.text = draftAppend(d.text, item.text);
             d.skills=mergeSkills(d.skills,item.skills);
             d.files.push(...item.files);
+            d.imageSeq = Math.max(d.imageSeq || 0, ...item.files.map(f => f.imageNumber || 0));
             if (item.reviewText) {
                 // Restored references carry exact original id/revision even
                 // though their native selection was cleared at enqueue.
@@ -556,6 +576,7 @@ export function startChat(mountView) {
         d.text = draftAppend(d.text, p.text);
         d.skills=mergeSkills(d.skills,p.skills);
         d.files.push(...p.files);
+        d.imageSeq = Math.max(d.imageSeq || 0, ...p.files.map(f => f.imageNumber || 0));
         if (p.reviewText && !d.reviews.text) { d.reviews.text = p.reviewText; d.reviews.selected = p.reviews || []; }
         pendingTurns.delete(active);
         drawDraft();
@@ -815,11 +836,12 @@ export function startChat(mountView) {
             view.update({ changesOpen });
             if (changesOpen) await loadChanges();
         }),
-        upload: f => upload(f, f.name, active).catch(error),
+        upload: (f, options) => upload(f, f.name, active, options).catch(error),
         removeAttachment: f => {
             const d = draftOf();
             const item = d.files.find(x => x.id === f.id);
             d.files = d.files.filter(x => x.id !== f.id);
+            if (item?.imageNumber) d.text = removeImageTokenText(d.text, imageToken(item.imageNumber));
             if (item?.preview) URL.revokeObjectURL(item.preview);
             drawDraft();
         },

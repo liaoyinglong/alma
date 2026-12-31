@@ -22,6 +22,12 @@ const ux27UndoMax = 20
 
 // ux27RemoveAtt is the chip's ×: cmpRemoveAtt, remembered for ⌘Z.
 func (a *App) ux27RemoveAtt(key string, at *cmpAtt) {
+	a.ux27RemoveAttBefore(key, at, a.draft[key])
+}
+
+// ux27RemoveAttBefore remembers beforeText when the caller already
+// updated a.draft[key] (for example, after deleting an inline [#imageN]).
+func (a *App) ux27RemoveAttBefore(key string, at *cmpAtt, beforeText string) {
 	idx := -1
 	for i, x := range a.cmp.atts[key] {
 		if x == at {
@@ -32,7 +38,7 @@ func (a *App) ux27RemoveAtt(key string, at *cmpAtt) {
 		a.cmpRemoveAtt(key, at.id)
 		return
 	}
-	r := ux27Removed{key: key, at: at, idx: idx, beforeText: a.draft[key]}
+	r := ux27Removed{key: key, at: at, idx: idx, beforeText: beforeText}
 	if a.as != nil && at.filePath != "" {
 		r.ctx = a.as.ctxs[at.filePath]
 	}

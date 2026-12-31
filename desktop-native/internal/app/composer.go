@@ -301,6 +301,17 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 				if (k.Key == ui.KeyBackspace || k.Key == ui.KeyDelete) && k.Mods&(ui.Super|ui.Ctrl|ui.Alt) == 0 {
 					st, en := k.Selection()
 					if st == en {
+						if s, at, att, ok := a.cmpImageTokenDelete(key, k.Text(), st, k.Key == ui.KeyBackspace); ok {
+							prev := k.Text()
+							k.SetText(s)
+							a.draft[key] = s
+							if att != nil && !strings.Contains(s, cmpAttImageLabel(att)) {
+								a.ux27RemoveAttBefore(key, att, prev)
+							}
+							a.cmp.caret, a.cmp.caretKey = at, key
+							a.update(func() {})
+							return true
+						}
 						if s, at, ok := a.cmpRefDelete(key, k.Text(), st, k.Key == ui.KeyBackspace); ok {
 							k.SetText(s)
 							a.draft[key] = s
@@ -519,16 +530,20 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 			})
 		}
 	})
-	if text != a.draft[key] {
+	prevDraft := a.draft[key]
+	if text != prevDraft {
 		// A digit typed into the empty composer while the agent asks picks
 		// that option instead (ux1_keys.go): digits never reach OnTextKey.
-		if a.draft[key] == "" && a.ux1QuestionDigit(key, text) {
+		if prevDraft == "" && a.ux1QuestionDigit(key, text) {
 			text = ""
 		} else {
 			a.ux1TypedAt = ux1Now()
 		}
 	}
 	a.draft[key] = text
+	if text != prevDraft {
+		a.cmpSyncRemovedImageTokens(key, prevDraft, text)
+	}
 	a.n1NewChatDraftSave(key, text)
 }
 
