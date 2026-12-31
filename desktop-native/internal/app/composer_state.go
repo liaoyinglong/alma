@@ -68,9 +68,11 @@ type cmpState struct {
 	refSegs         []cmpRefSeg
 	refRanges       []ui.TextRange
 
-	atts   map[string][]*cmpAtt
-	attSeq int
-	paste  cmpPasteMark // the last paste taken (cmp_paste_once.go)
+	atts           map[string][]*cmpAtt
+	attSeq         int
+	imageSeq       map[string]int    // draft high-water mark; removed numbers are not reused
+	pasteSelection map[string][2]int // last rendered native editor selection, for menu paste
+	paste          cmpPasteMark      // the last paste taken (cmp_paste_once.go)
 
 	picks     map[string][]*pkItem // staged element picks (pk_stage.go)
 	pickSeq   int
@@ -205,17 +207,20 @@ type cmpQueued struct {
 
 // cmpAtt is an AttachmentDraft.
 type cmpAtt struct {
-	id        string
-	name      string
-	mediaType string
-	size      int64
-	dataURL   string // images: the uploaded http url; text files: a data: url
-	filePath  string // non-image files on disk
-	thumb     ui.ImageSource
-	uploading bool
-	failed    bool       // ux_attretry.go: its upload failed; the chip retries it
-	retry     func()     // ux_attretry.go
-	slices    []cmpSlice // a long image's parts, sent in its place (d1_image_slices.go)
+	id                          string
+	imageNumber                 int // attachment reference within the draft, never a slice index
+	imageHighWater              int // retain numbering if a taken draft is restored after a send failure
+	imageSlice, imageSliceCount int // only used to regroup a persisted long image during edit
+	name                        string
+	mediaType                   string
+	size                        int64
+	dataURL                     string // images: the uploaded http url; text files: a data: url
+	filePath                    string // non-image files on disk
+	thumb                       ui.ImageSource
+	uploading                   bool
+	failed                      bool       // ux_attretry.go: its upload failed; the chip retries it
+	retry                       func()     // ux_attretry.go
+	slices                      []cmpSlice // a long image's parts, sent in its place (d1_image_slices.go)
 }
 
 // cmpSlice is one uploaded part of a long image: one chip, several images.
@@ -936,18 +941,22 @@ func cmpParts(text string, atts []*cmpAtt) []api.Part {
 		}
 		img := cmpBitmap(mt)
 		if len(at.slices) > 0 {
-			for _, sl := range at.slices {
+			for i, sl := range at.slices {
 				smt := sl.mediaType
 				if smt == "" {
 					smt = "image/jpeg"
 				}
-				parts = append(parts, api.Part{Type: "file", MediaType: smt, URL: sl.url, Filename: sl.name})
+				p := api.Part{Type: "file", MediaType: smt, URL: sl.url, Filename: sl.name, ImageNumber: at.imageNumber}
+				if at.imageNumber > 0 {
+					p.ImageSlice, p.ImageSliceCount = i+1, len(at.slices)
+				}
+				parts = append(parts, p)
 			}
 			continue
 		}
 		switch {
 		case img && at.dataURL != "":
-			parts = append(parts, api.Part{Type: "file", MediaType: mt, URL: at.dataURL, Filename: at.name})
+			parts = append(parts, api.Part{Type: "file", MediaType: mt, URL: at.dataURL, Filename: at.name, ImageNumber: at.imageNumber})
 		case !img && at.filePath != "":
 			parts = append(parts, api.Part{Type: "text", Text: at.filePath})
 		case at.dataURL != "":
@@ -1112,7 +1121,11 @@ func (a *App) cmpTakeReadyAtts(key string, take bool) []*cmpAtt {
 	}
 	if take {
 		a.ux27Forget(key) // ux27_attundo.go: sent, no longer the draft's
+		for _, at := range ready {
+			at.imageHighWater = max(at.imageHighWater, a.cmp.imageSeq[key])
+		}
 		if len(rest) == 0 {
+			delete(a.cmp.imageSeq, key)
 			delete(a.cmp.atts, key)
 		} else {
 			a.cmp.atts[key] = rest
@@ -1492,6 +1505,20 @@ func (a *App) cmpFlushN(key string, n int) {
 	n = min(n, len(a.cmp.queue[key]))
 	if n == 0 || a.pickModelFor(key) == "" || a.socket == nil {
 		return
+	}
+	// Numbered image references belong to one authored message. Combining
+	// queued rows would make two independent "[#image1]" references ambiguous.
+	// Drain these rows separately; preserve the existing text-only batch.
+	for _, row := range a.cmp.queue[key][:n] {
+		for _, at := range row.atts {
+			if at.imageNumber > 0 {
+				n = 1
+				break
+			}
+		}
+		if n == 1 {
+			break
+		}
 	}
 	rows := append([]*cmpQueued(nil), a.cmp.queue[key][:n]...)
 	delete(a.cmp.sendAll, key)

@@ -86,6 +86,13 @@ func (a *App) ux24Replace(key string, ph *cmpAtt, atts []*cmpAtt) {
 			continue
 		}
 		for _, n := range atts {
+			if cmpBitmap(n.mediaType) {
+				n.imageNumber = ph.imageNumber
+			}
+			if ph.imageNumber > 0 && !cmpBitmap(n.mediaType) {
+				a.cmpRemoveImageToken(key, ph)
+			}
+			n.imageHighWater = ph.imageHighWater
 			a.cmp.attSeq++
 			n.id = "att-" + itoa(a.cmp.attSeq)
 		}

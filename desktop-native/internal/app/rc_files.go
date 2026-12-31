@@ -193,37 +193,48 @@ func (a *App) sideFileError(sd rcSide, p string, err error) {
 // rcAttachFile sends a file of this computer to the remote chat's
 // computer, and attaches it there by the path it got.
 func (a *App) rcAttachFile(key, path, name, mediaType string, size int64) {
-	cl := a.client
+	a.update(func() {
+		cl := a.client
+		if cl == nil {
+			return
+		}
+		at := a.ux24Placeholder(key, name, mediaType, size)
+		go a.rcAttachFileInto(cl, key, at, path, name, mediaType, size)
+	})
+}
+
+// Reuse the slot reserved by the original multi-file drop/paste.
+func (a *App) rcAttachFileInto(cl *api.Client, key string, at *cmpAtt, path, name, mediaType string, size int64) {
 	if cl == nil {
+		a.cmpPathFailed(key, at, "")
 		return
 	}
 	if size > rcUploadMax {
-		a.update(func() { a.showError(fmt.Sprintf("File %q exceeds 8GB limit", name)) })
+		a.cmpPathFailed(key, at, fmt.Sprintf("File %q exceeds 8GB limit", name))
 		return
 	}
-	at := &cmpAtt{name: name, mediaType: mediaType, size: size, uploading: true}
-	a.update(func() { a.cmpAppend(key, at) })
-	go func() {
-		up, err := rcUpload(a.ctx, cl, path, mediaType, name, size)
-		a.update(func() {
-			if err != nil || up.FilePath == "" {
-				a.ux24Failed(key) // ux24_upload.go, before the removal could send it
-				a.cmpRemoveAtt(key, at.id)
-				if errors.Is(err, api.ErrCmpNoChunks) {
-					host := a.rcHostName()
-					if host == "" {
-						host = "the other computer"
-					}
-					a.showError(fmt.Sprintf("File %q exceeds 50MB limit. Update Alma on %s to send bigger files.", name, host))
-					return
+	up, err := rcUpload(a.ctx, cl, path, mediaType, name, size)
+	a.update(func() {
+		if !a.attHas(key, at) {
+			return
+		}
+		if err != nil || up.FilePath == "" {
+			a.ux24Failed(key)
+			a.cmpRemoveAtt(key, at.id)
+			if errors.Is(err, api.ErrCmpNoChunks) {
+				host := a.rcHostName()
+				if host == "" {
+					host = "the other computer"
 				}
-				a.showError(fmt.Sprintf("Failed to attach %q. Please try again.", name))
+				a.showError(fmt.Sprintf("File %q exceeds 50MB limit. Update Alma on %s to send bigger files.", name, host))
 				return
 			}
-			at.filePath, at.uploading = up.FilePath, false
-			a.ux24Landed(key)
-		})
-	}()
+			a.showError(fmt.Sprintf("Failed to attach %q. Please try again.", name))
+			return
+		}
+		at.filePath, at.uploading, at.size = up.FilePath, false, size
+		a.ux24Landed(key)
+	})
 }
 
 // rcUpload sends the file at path to the remote computer: a big one in

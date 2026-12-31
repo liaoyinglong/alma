@@ -265,3 +265,21 @@ func TestPromptOptimizeHerdrComposerFlow(t *testing.T) {
 		t.Fatalf("herdr undo did not restore draft: %q", d.text)
 	}
 }
+
+func TestPromptOptimizeImageReferenceFence(t *testing.T) {
+	for _, c := range []struct {
+		before, after string
+		ok            bool
+	}{
+		{"compare [#image1] and [#image3]", "Compare [#image3] against [#image1].", true},
+		{"compare [#image1] and [#image3]", "Compare [#image1] against [#image2].", false},
+		{"inspect [#image1]", "Inspect the screenshot.", false},
+		{"inspect [#image1]", "Inspect [#image1] [#image1].", false},
+		{"no image", "No image.", true},
+		{"no image", "Inspect [#image1].", false},
+	} {
+		if got := poPreservesImageTokens(c.before, c.after); got != c.ok {
+			t.Fatalf("%q -> %q = %v", c.before, c.after, got)
+		}
+	}
+}

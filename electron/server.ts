@@ -756,6 +756,7 @@ import {
     messagesContainImages,
     stripImagesForNonVisionModel,
 } from './visionImagePolicy';
+import { withAlmaImageReferences } from './image-references';
 import { imageOffloadAt, offloadOldImages } from './imageOffload';
 import { mcpClientManager, buildMCPToolId, toDnsFormat, mcpProxyEnv } from './mcp-client';
 import { withAgentPluginServers } from './agentPlugins';
@@ -1859,7 +1860,7 @@ const normalizeMessagesForConversion = (messages: UIMessage[]): UIMessage[] => {
         })
         .map(message => {
             if (!message.parts || message.role !== 'assistant') {
-                return message;
+                return withAlmaImageReferences(message);
             }
 
             const normalizedParts = message.parts
