@@ -2942,11 +2942,7 @@ func (s *Server) awaitHandovers(ctx context.Context) {
 	if s.Threads != nil {
 		s.Threads.AwaitHandover(ctx)
 	}
-	if s.SmallWS.Owned() {
-		s.SmallWS.Memory.AwaitHandover(ctx)
-		s.SmallWS.Skills.AwaitHandover(ctx)
-		s.SmallWS.MCP.AwaitHandover(ctx)
-	}
+	s.SmallWS.AwaitHandover(ctx)
 	s.SettingsW.AwaitHandover(ctx)
 	if s.Iab != nil {
 		s.Iab.AwaitHandover(ctx)

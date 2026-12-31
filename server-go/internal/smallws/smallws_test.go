@@ -12,6 +12,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"github.com/yetone/alma/server-go/internal/router"
 )
 
@@ -53,6 +54,12 @@ type fakeNode struct {
 }
 
 func newFakeNode(t *testing.T) *fakeNode {
+	return newFakeNodePolicy(t, false)
+}
+
+// Match the Node Lite websocket policy: an upgrade is accepted and closed
+// with 1008, not rejected during the handshake.
+func newFakeNodePolicy(t *testing.T, rejectMemory bool) *fakeNode {
 	f := &fakeNode{conns: map[string][]*websocket.Conn{}, opens: map[string]*atomic.Int32{}, open: map[string]*atomic.Int32{}}
 	for _, p := range []string{"/ws/memory", "/ws/skills", "/ws/mcp-resources", "/ws/debug-sse"} {
 		f.opens[p], f.open[p] = &atomic.Int32{}, &atomic.Int32{}
@@ -68,6 +75,10 @@ func newFakeNode(t *testing.T) *fakeNode {
 		f.opens[r.URL.Path].Add(1)
 		f.open[r.URL.Path].Add(1)
 		defer f.open[r.URL.Path].Add(-1)
+		if rejectMemory && r.URL.Path == "/ws/memory" {
+			_ = c.Close(websocket.StatusPolicyViolation, "Feature unavailable")
+			return
+		}
 		for {
 			if _, _, err := c.Read(context.Background()); err != nil {
 				return
@@ -92,9 +103,14 @@ func dial(t *testing.T, h http.Handler) (*websocket.Conn, func() string) {
 	t.Helper()
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
+	return dialURL(t, "ws"+strings.TrimPrefix(srv.URL, "http"))
+}
+
+func dialURL(t *testing.T, url string) (*websocket.Conn, func() string) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	c, _, err := websocket.Dial(ctx, url, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,6 +138,10 @@ func waitN(t *testing.T, what string, n *atomic.Int32, want int32) {
 }
 
 func TestChannels(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0")
+	if liteprofile.Enabled() {
+		t.Skip("Full profile unavailable in a compiled Lite binary")
+	}
 	f := newFakeNode(t)
 	h := Register(router.New(""), Config{Addr: func() string { return strings.TrimPrefix(f.srv.URL, "http://") }})
 	ctx, cancel := context.WithCancel(context.Background())
@@ -153,6 +173,92 @@ func TestChannels(t *testing.T) {
 	h.SkillsEvent("skill_deleted", map[string]any{"id": "a"})
 	if got := sk(); !strings.HasPrefix(got, `{"type":"skill_deleted","data":{"id":"a"},`) {
 		t.Fatal(got)
+	}
+}
+
+// TestMemoryUpstreamProfile uses real loopback websocket connections through
+// the same registered channels as the server. The mock Node denies memory in
+// Lite just as electron/server.ts does, so any old reconnect loop shows up
+// as repeated counted memory upgrades, not as a swallowed log message.
+func TestMemoryUpstreamProfile(t *testing.T) {
+	for _, mode := range []string{"0", "1"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Setenv("ALMA_LITE", mode)
+			t.Setenv("ALMA_NODE_GEN_SMALL_WS", "")
+			t.Setenv("ALMA_NODE_GEN_OWNER", "")
+			lite := mode == "1"
+			if !lite && liteprofile.Enabled() {
+				t.Skip("Full profile unavailable in a compiled Lite binary")
+			}
+			f := newFakeNodePolicy(t, lite)
+			r := router.New("")
+			h := Register(r, Config{Addr: func() string { return strings.TrimPrefix(f.srv.URL, "http://") }})
+			if !h.Owned() || h.Skills == nil || h.MCP == nil {
+				t.Fatal("core hubs not owned")
+			}
+			// The disabled route must not be installed as a handler.
+			if got := r.LookupWS(httptest.NewRequest("GET", "/ws/memory", nil)); (got == nil) != lite {
+				t.Errorf("memory route registration profile %s: %v", mode, got != nil)
+			}
+			if (h.Memory == nil) != lite {
+				t.Errorf("memory upstream created in wrong profile %s", mode)
+			}
+			front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				if rt := r.LookupWS(req); rt != nil {
+					rt.Handler.ServeHTTP(w, req)
+				} else {
+					http.NotFound(w, req)
+				}
+			}))
+			t.Cleanup(front.Close)
+			url := "ws" + strings.TrimPrefix(front.URL, "http")
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			h.Run(ctx)
+			_, readSkills := dialURL(t, url+"/ws/skills")
+			_, readMCP := dialURL(t, url+"/ws/mcp-resources")
+			waitN(t, "skills upstream", f.open["/ws/skills"], 1)
+			waitN(t, "MCP upstream", f.open["/ws/mcp-resources"], 1)
+			var readMemory func() string
+			if !lite {
+				_, readMemory = dialURL(t, url+"/ws/memory")
+				waitN(t, "memory upstream", f.open["/ws/memory"], 1)
+				f.send(t, "/ws/memory", "memory from Node")
+				if got := readMemory(); got != "memory from Node" {
+					t.Fatal(got)
+				}
+			}
+			// The lazy handover and old memory notification must be safe
+			// without a memory hub, and the other channels still work.
+			h.AwaitHandover(ctx)
+			h.MemoryEvent("message_added", jsonx.NewObject())
+			if !lite && !strings.HasPrefix(readMemory(), `{"type":"message_added"`) {
+				t.Fatal("Full memory broadcast lost")
+			}
+			f.send(t, "/ws/skills", "skills from Node")
+			f.send(t, "/ws/mcp-resources", "MCP from Node")
+			if readSkills() != "skills from Node" || readMCP() != "MCP from Node" {
+				t.Fatal("upstream core events lost")
+			}
+			h.SkillsEvent("skill_deleted", map[string]any{"id": "fixture"})
+			h.MCPEvent("resources_changed", map[string]any{"serverName": "fixture"})
+			if !strings.HasPrefix(readSkills(), `{"type":"skill_deleted"`) || !strings.HasPrefix(readMCP(), `{"type":"resources_list_changed"`) {
+				t.Fatal("Go core broadcasts lost")
+			}
+			// The peer closes rejected memory upgrades immediately. Over
+			// this interval the previous implementation repeatedly dialed.
+			time.Sleep(250 * time.Millisecond)
+			want := int32(1)
+			if lite {
+				want = 0
+			}
+			for path, count := range map[string]int32{"/ws/memory": want, "/ws/skills": 1, "/ws/mcp-resources": 1, "/ws/debug-sse": 0} {
+				if got := f.opens[path].Load(); got != count {
+					t.Errorf("%s dials = %d, want %d", path, got, count)
+				}
+			}
+			t.Logf("memory=%d skills=%d MCP=%d debug=%d upstream dials", f.opens["/ws/memory"].Load(), f.opens["/ws/skills"].Load(), f.opens["/ws/mcp-resources"].Load(), f.opens["/ws/debug-sse"].Load())
+		})
 	}
 }
 
