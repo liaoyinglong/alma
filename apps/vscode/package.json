@@ -13,6 +13,7 @@
     "ui"
   ],
   "activationEvents": [
+    "onStartupFinished",
     "onView:alma.chat",
     "onCommand:alma.review.add"
   ],
