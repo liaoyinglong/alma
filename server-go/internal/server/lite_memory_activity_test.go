@@ -1,11 +1,14 @@
 package server
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/coder/websocket"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/liteprofile"
 )
@@ -22,6 +25,30 @@ func TestLiteMemoryActivity(t *testing.T) {
 			lite := mode == "1"
 			if (s.Activity == nil) != lite {
 				t.Fatalf("screen recorder runtime present in mode %s", mode)
+			}
+			if !s.SmallWS.Owned() || (s.SmallWS.Memory == nil) != lite || s.SmallWS.Skills == nil || s.SmallWS.MCP == nil {
+				t.Fatalf("wrong small websocket hubs in mode %s", mode)
+			}
+			if (s.Registry.LookupWS(httptest.NewRequest(http.MethodGet, "/ws/memory", nil)) == nil) != lite {
+				t.Fatal("memory websocket registered in wrong profile")
+			}
+			if lite {
+				// Exercise the real public Server endpoint, not just the
+				// path predicate. Old clients are refused before proxying
+				// to Node (no Node child is running in this fixture).
+				srv := httptest.NewServer(s)
+				defer srv.Close()
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				c, resp, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http")+"/ws/memory", nil)
+				if c != nil {
+					c.CloseNow()
+				}
+				if err == nil || resp == nil || resp.StatusCode != http.StatusNotFound {
+					t.Fatalf("Lite memory websocket upgrade should be refused: %v %v", resp, err)
+				}
+				s.SmallWS.MemoryEvent("message_added", jsonx.NewObject())
+				s.SmallWS.AwaitHandover(ctx)
 			}
 			if got := nodeServiceReason(st, true, false, false, false, false, false, false, false); (got == "") != lite {
 				t.Fatalf("sidecar wake reason %q, mode %s", got, mode)

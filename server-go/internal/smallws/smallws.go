@@ -2,8 +2,8 @@
 // /ws/skills, /ws/mcp-resources and /ws/debug-sse.
 //
 // The first three are wshub channels with an upstream to Node's endpoint of
-// the same name: the events Go produces (skill writes, MCP resource
-// notifications, the memory rebuild and sleep cycle) are broadcast here
+// the same name (memory only in Full): the events Go produces (skill writes,
+// MCP resource notifications, the memory rebuild and sleep cycle) are broadcast here
 // directly, and the ones Node still produces (a skill extracted at the end
 // of a Node turn, inject-test-message, the local embedding model download,
 // Node's own routes) reach the clients through the upstream.
@@ -29,6 +29,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/yetone/alma/server-go/internal/jsonx"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"github.com/yetone/alma/server-go/internal/router"
 	"github.com/yetone/alma/server-go/internal/wshub"
 )
@@ -52,7 +53,8 @@ func Frame(typ string, data any, now time.Time) []byte {
 }
 
 // Hubs are the channels. A nil *Hubs (or one not Owned) broadcasts nothing:
-// the producers then go through Node as before.
+// the producers then go through Node as before. Memory is nil in Lite: its
+// endpoint and upstream are both disabled, independently of the other hubs.
 type Hubs struct {
 	Memory, Skills, MCP *wshub.Channel
 	Debug               *Debug
@@ -86,7 +88,14 @@ func Register(r *router.Registry, cfg Config) *Hubs {
 			Idle:      cfg.Idle,
 		}
 	}
-	h := &Hubs{Memory: ch("memory"), Skills: ch("skills"), MCP: ch("mcp-resources"), owned: true}
+	h := &Hubs{Skills: ch("skills"), MCP: ch("mcp-resources"), owned: true}
+	// Match the public Go and Node endpoint fence. Node accepts a Lite
+	// memory upgrade only to close it with 1008 "Feature unavailable";
+	// starting an upstream for it would endlessly reconnect.
+	if !liteprofile.MemoryActivityPath("/ws/memory") {
+		h.Memory = ch("memory")
+		r.HandleWS("/ws/memory", Group, h.Memory)
+	}
 	h.Debug = &Debug{Upstream: func() string { return "ws://" + cfg.Addr() + "/ws/debug-sse" }, WaitReady: cfg.WaitReady}
 	if os.Getenv("ALMA_NODE_GEN_LAZY_DEBUGSSE") != "1" {
 		h.Debug.Idle = cfg.Idle
@@ -97,7 +106,6 @@ func Register(r *router.Registry, cfg Config) *Hubs {
 		OnClientOpen:  h.Debug.open,
 		OnClientClose: h.Debug.close,
 	}
-	r.HandleWS("/ws/memory", Group, h.Memory)
 	r.HandleWS("/ws/skills", Group, h.Skills)
 	r.HandleWS("/ws/mcp-resources", Group, h.MCP)
 	r.HandleWS("/ws/debug-sse", Group, h.Debug.ch)
@@ -107,12 +115,14 @@ func Register(r *router.Registry, cfg Config) *Hubs {
 // Owned reports whether Go broadcasts on the channels.
 func (h *Hubs) Owned() bool { return h != nil && h.owned }
 
-// Run keeps the three upstreams until ctx ends.
+// Run keeps the enabled upstreams until ctx ends.
 func (h *Hubs) Run(ctx context.Context) {
 	if !h.Owned() {
 		return
 	}
-	go h.Memory.RunUpstream(ctx)
+	if h.Memory != nil {
+		go h.Memory.RunUpstream(ctx)
+	}
 	go h.Skills.RunUpstream(ctx)
 	go h.MCP.RunUpstream(ctx)
 	h.Debug.mu.Lock()
@@ -120,8 +130,26 @@ func (h *Hubs) Run(ctx context.Context) {
 	h.Debug.mu.Unlock()
 }
 
-// MemoryEvent broadcasts on /ws/memory (broadcastToClients).
+// AwaitHandover waits only for the channels that exist in this profile.
+// A disabled memory channel is never part of the lazy Node handover.
+func (h *Hubs) AwaitHandover(ctx context.Context) {
+	if !h.Owned() {
+		return
+	}
+	if h.Memory != nil {
+		h.Memory.AwaitHandover(ctx)
+	}
+	h.Skills.AwaitHandover(ctx)
+	h.MCP.AwaitHandover(ctx)
+}
+
+// MemoryEvent broadcasts on /ws/memory (broadcastToClients). Keep a safe
+// no-op callback in Lite: ordinary inject-test-message indexing in Go must
+// not wake Node just because its old memory notification has no listeners.
 func (h *Hubs) MemoryEvent(typ string, data any) {
+	if h == nil || h.Memory == nil {
+		return
+	}
 	h.Memory.Broadcast(Frame(typ, data, time.Now()), nil)
 }
 
