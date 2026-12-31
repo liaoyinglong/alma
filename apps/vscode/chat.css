@@ -336,31 +336,16 @@ summary {
     cursor: pointer;
     white-space: normal;
 }
-.thinking,
-.tool-row {
+.thinking {
     border: 0;
     padding: 4px 6px;
     font-size: 12px;
     margin: 4px 0;
     color: var(--alma-muted);
 }
-.thinking:hover,
-.tool-row:hover {
+.thinking:hover {
     background: color-mix(in srgb, var(--vscode-foreground) 3%, transparent);
     border-radius: 5px;
-}
-.tool-row summary {
-    display: flex;
-    align-items: baseline;
-    gap: 6px;
-    overflow-wrap: anywhere;
-}
-.tool-row summary small {
-    margin-left: auto;
-    flex: none;
-}
-.tool-icon {
-    opacity: 0.7;
 }
 .attachment {
     display: inline-flex;
@@ -870,10 +855,6 @@ footer {
 .message.assistant .label { display:none; }
 .user .content { padding:8px 11px; border-radius:12px; background:color-mix(in srgb,var(--vscode-foreground) 7%,var(--alma-bg)); }
 .assistant .content { padding:0; font-size:14px; line-height:1.65; }
-.tools-group { border:0; padding:2px 0; margin:5px 0; font-size:12px; }
-.tools-group > summary { color:var(--alma-muted); padding:3px 4px; }
-.tool-count { margin-left:5px; font-size:10px; }
-.tools-group .tool-row { margin:2px 0 2px 10px; border-left:1px solid var(--alma-line); border-radius:0; }
 .chat-empty { padding: min(17vh,140px) 14px 12px; }
 .chat-empty strong { font-size:19px; color:var(--vscode-foreground); font-weight:600; }
 .chat-empty p { font-size:13px; max-width:360px; margin:8px auto 14px; }
@@ -962,3 +943,32 @@ footer { align-items:center; gap:6px; padding:8px 12px 13px; }
 .history-open { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
 .history-action { flex:none; width:23px; padding:2px; color:var(--alma-muted); }
 .context-usage { color:var(--alma-muted); flex:none; font-size:10px; font-variant-numeric:tabular-nums; }
+
+/* Compact disclosures for consecutive protocol tool calls. */
+.tools-group { min-width:0; border:1px solid var(--alma-line); border-radius:7px; overflow:hidden; margin:7px 0; }
+.activity-group-head,.activity-row>summary {display:flex;align-items:center;gap:6px;list-style:none;min-width:0;cursor:pointer;}
+.activity-group-head::-webkit-details-marker,.activity-row>summary::-webkit-details-marker {display:none}
+.activity-group-head {padding:5px 8px;font-size:12px}
+.activity-group-head strong {font-weight:550}
+.activity-count {font-size:11px;color:var(--vscode-descriptionForeground);font-variant-numeric:tabular-nums;}
+.activity-group-head small {margin-left:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.activity-row {margin:0;padding:0;min-width:0;border:0;border-top:1px solid var(--alma-line);}
+.activity-row>summary {padding:5px 7px;font-size:12px;line-height:1.35;}
+.activity-row>summary:hover,.activity-group-head:hover {background:var(--vscode-list-hoverBackground)}
+.activity-kind,.disclosure {display:inline-flex;flex:none;color:var(--vscode-descriptionForeground)}
+.disclosure svg {width:10px;height:10px}
+details[open]>.activity-group-head>.disclosure,details[open]>summary>.disclosure:last-child {transform:rotate(90deg)}
+.activity-title,.activity-row summary code {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.activity-title {max-width:52%}
+.activity-row summary code {flex:1;font:11px var(--vscode-editor-font-family,monospace);color:var(--vscode-descriptionForeground);background:none;padding:0;}
+.activity-row summary small {margin-left:auto;font-size:10px;color:var(--vscode-descriptionForeground);white-space:nowrap;}
+.activity-row small[data-state="Failed"],.activity-row small[data-state="Denied"] {color:var(--vscode-errorForeground)}
+.activity-row small[data-state="Running"],.activity-row small[data-state="Preparing"] {color:var(--vscode-textLink-foreground)}
+.activity-detail {display:grid;gap:7px;min-width:0;padding:2px 8px 8px 25px}
+.activity-field {min-width:0;}
+.activity-field-label,.activity-actions {display:flex;align-items:center;gap:7px;flex-wrap:wrap;}
+.activity-field-label span {font-size:11px;font-weight:550;color:var(--vscode-descriptionForeground)}
+.activity-field-label button {margin-left:auto}
+.activity-detail button {border:0;background:transparent;color:var(--vscode-textLink-foreground);font:inherit;font-size:11px;padding:2px;cursor:pointer;}
+.activity-detail button:hover {text-decoration:underline}
+.activity-field pre {margin:2px 0 0;max-height:12em;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:var(--vscode-textCodeBlock-background);padding:5px 7px;border-radius:4px;font:11px/1.5 var(--vscode-editor-font-family,monospace);}

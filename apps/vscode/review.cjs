@@ -6,6 +6,7 @@ function formatReview(items){
     return loc+'\n'+(c.code?'\n'+c.code.split('\n').map(s=>'    '+s).join('\n')+'\n':'')+'\n'+c.comment
   }).join('\n\n');
 }
-const {parseReference:splitLocation}=require('./link-reference.cjs');
+const {parseReference}=require('./link-reference.cjs');
+const splitLocation=raw=>parseReference(raw,false); // existing tool/diff targets can be extensionless
 function contained(root,file){const r=path.relative(root,file);return r!=='..'&&!r.startsWith('..'+path.sep)&&!path.isAbsolute(r)}
 module.exports={formatReview,splitLocation,contained};

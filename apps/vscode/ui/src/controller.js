@@ -627,7 +627,10 @@ export function startChat(mountView) {
             snapshotState();
         } else if (test && m.kind === 'testClick') {
             const target = m.target;
-            if (target === 'replyReference') [...$('messages').querySelectorAll('.filelink')].find(b=>b.textContent===m.value)?.click();
+            if (target === 'replyReferenceGroup') {
+                const group=[...$('messages').querySelectorAll('.tools-group')].find(g=>g.querySelector('.activity-title')?.textContent==='shell');
+                if(group && !group.open) group.querySelector('summary').click();
+            } else if (target === 'replyReference') [...$('messages').querySelectorAll('.filelink')].find(b=>b.textContent===m.value && b.checkVisibility())?.click();
             else if (target === 'link') [...$('messages').querySelectorAll('.filelink')].find(b => b.textContent.endsWith(':2'))?.click();
             else if (target === 'changes') {
                 if (!$('changeButton')) $('moreButton').click();
@@ -640,6 +643,15 @@ export function startChat(mountView) {
             else if (target === 'nativeComments') { $('moreButton').click();setTimeout(()=>$('nativeComments')?.click(),70); }
             else if (target === 'modelSearch') {const el=$('modelPopup')?.querySelector('input');if(el){el.value=m.value;el.dispatchEvent(new InputEvent('input',{bubbles:true}));}}
             else if (target === 'favorite') [...document.querySelectorAll('.model-star')].find(x=>x.getAttribute('aria-label')==='Favorite '+m.value)?.click();
+            else if (target === 'toolFixture') {
+                const group=[...document.querySelectorAll('.tools-group')].findLast(g=>g.querySelector('summary') && [...g.querySelectorAll('.activity-title')].some(x=>x.textContent==='mcp__tracker__lookup'));
+                if (group) {
+                    const row=group.querySelectorAll('.activity-row')[Number(m.index)||0];
+                    if((m.value==='open' && group.open)||(m.value==='close' && !group.open)) return;
+                    const el=['open','close'].includes(m.value)?group.querySelector(':scope > summary'):m.value==='row'?row?.querySelector('summary'): [...(row?.querySelectorAll('button')||[])].find(b=>b.getAttribute('aria-label')===m.value||b.textContent===m.value);
+                    if(el){el.click();(['open','close'].includes(m.value)?group:row)?.scrollIntoView({block:'center'});}
+                }
+            }
             else if (target === 'toolsMenu') $('composerAdd')?.click();
             else if (target === 'permission') [...document.querySelectorAll('.composer-more button')].find(x=>x.textContent===m.value)?.click();
             else if (target === 'modelOpen') $('modelButton').click();

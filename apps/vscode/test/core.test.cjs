@@ -112,6 +112,7 @@ test('reply destinations preserve positions and do not guess Jira tenants',()=>{
  assert.deepEqual(parse('src/demo.ts:3-8'),{value:'src/demo.ts',line:3,col:1,endLine:8,endCol:null});
  assert.deepEqual(parse('file:///C:/repo/a.ts#L2'),{value:'C:/repo/a.ts',line:2,col:1});
  for (const unsafe of ['command:foo','javascript:alert(1)','file://host/share/a.js','//host/share/a.js','data:text/plain,foo','src/a%00.ts']) assert.equal(parse(unsafe),null);
+ assert.equal(splitLocation('CMakeLists').value,'CMakeLists');
  assert.equal(jiraUrl('https://jira.example.invalid/team/','DAC-3903'),'https://jira.example.invalid/team/browse/DAC-3903');
  for (const base of ['', 'javascript:alert(1)','https://u:p@jira.example.invalid/']) assert.equal(jiraUrl(base,'DAC-3903'),null);
  assert.equal(jiraUrl('https://jira.example.invalid','../bad'),null);

@@ -1,3 +1,4 @@
+import { ToolPart, ToolGroupLabel } from './tool-activity';
 import { createSignal, createMemo, createEffect, For, Show, Switch, Match, type Accessor } from 'solid-js';
 import { render } from '@solidjs/web';
 import { Markdown, localFile } from './markdown';
@@ -213,15 +214,8 @@ function ChatHeader(props: { state: ViewState; actions: Actions }) {
         </header>
     );
 }
-// Tool output is untrusted plain text, never interpreted as Markdown or a command.
-function ToolTickets(props: {text: string; actions: Actions}) {
-    const pieces=()=>props.text.split(/(https?:\/\/[^\s"'<>]+\/browse\/[A-Z][A-Z0-9_]+-[1-9]\d*|\b[A-Z][A-Z0-9_]+-[1-9]\d*\b)/g);
-    return <>{pieces().map((s,i)=>i%2 && (s.startsWith('http') || document.body.dataset.jira==='true')
-        ? <button type="button" class="filelink" onClick={e=>{e.preventDefault();e.stopPropagation();props.actions.file(s.startsWith('http')?s:'jira:'+s)}}>{s}</button> : s)}</>;
-}
-function JsonBlock(props: { data: unknown; actions?: Actions }) {
-    const text=()=>(typeof props.data === 'string' ? props.data : JSON.stringify(props.data, null, 2) || '').slice(0,100000);
-    return <pre>{props.actions ? <ToolTickets text={text()} actions={props.actions}/> : text()}</pre>;
+function JsonBlock(props: { data: unknown }) {
+    return <pre>{typeof props.data === 'string' ? props.data.slice(0, 100000) : JSON.stringify(props.data, null, 2)?.slice(0, 100000)}</pre>;
 }
 function AttachmentPart(props: { part: Part; actions: Actions }) {
     const [src, setSrc] = createSignal<string | null>(null);
@@ -249,45 +243,6 @@ function AttachmentPart(props: { part: Part; actions: Actions }) {
             </Show>
             <span>{props.part.filename || 'Attachment'}</span>
         </span>
-    );
-}
-function ToolPart(props: { part: Part; actions: Actions }) {
-    const command = () => {
-        const cmd=props.part.input?.command ?? props.part.input?.cmd;
-        return typeof cmd==='string' && cmd.length ? cmd.split('\n',1)[0].slice(0,220) : '';
-    };
-    const file = () => props.part.input?.file_path || props.part.input?.filePath;
-    return (
-        <details class="tool-row">
-            <summary>
-                <span class="tool-icon">◇</span>
-                <ToolTickets text={command() || props.part.toolName || props.part.type.slice(5)} actions={props.actions}/>
-                <small>{props.part.state || 'tool'}</small>
-            </summary>
-            <Show when={props.part.input !== undefined}>
-                <JsonBlock data={props.part.input} actions={props.actions}/>
-            </Show>
-            <Show when={props.part.output !== undefined}>
-                <JsonBlock data={props.part.output} actions={props.actions}/>
-            </Show>
-            <Show when={props.part.errorText}>
-                <p><ToolTickets text={props.part.errorText || ''} actions={props.actions}/></p>
-            </Show>
-            <button class="message-action" onClick={()=>props.actions.copy(JSON.stringify(props.part,null,2))}>Copy details</button>
-            <Show when={props.part.stream}>
-                <pre>
-                    <ToolTickets text={props.part.stream?.stdout || ''} actions={props.actions}/>
-                    {'\n'}
-                    <ToolTickets text={props.part.stream?.stderr || ''} actions={props.actions}/>
-                </pre>
-            </Show>
-            <Show when={localFile(file())}>
-                <div class="bar">
-                    <button onClick={() => props.actions.file(String(file()))}>Open file</button>
-                    <button onClick={() => props.actions.file(String(file()), 'diff')}>Git HEAD diff</button>
-                </div>
-            </Show>
-        </details>
     );
 }
 function MessagePart(props: { part: Part; actions: Actions }) {
@@ -331,7 +286,7 @@ function ChatRow(props: { entry: Entry; last: boolean; generating: boolean; acti
             <div class="label">{row().message.role === 'user' ? 'You' : 'Alma'}</div>
             <div class="content">
                 <For each={groups()}>{i=><Show when={isTool(i)} fallback={<MessagePart part={row().message.parts[i]} actions={props.actions}/>}><details class="tools-group" open={props.generating&&props.last}>
-                    <summary>Used {groupItems(i).length} {groupItems(i).length===1?'tool':'tools'} <span class="tool-count">{props.generating&&props.last?'Working…':''}</span></summary>
+                    <ToolGroupLabel parts={groupItems(i).map(j=>row().message.parts[j])}/>
                     <For each={groupItems(i)}>{j=><MessagePart part={row().message.parts[j]} actions={props.actions}/>}</For>
                 </details></Show>}</For>
             </div>
