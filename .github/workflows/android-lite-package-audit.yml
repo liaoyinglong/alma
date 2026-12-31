@@ -1,0 +1,113 @@
+name: Android Lite APK size audit
+
+on:
+  pull_request:
+    paths:
+      - 'android-native/**'
+      - 'scripts/android-apk-profile-audit.py'
+      - '.github/workflows/android-lite-package-audit.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  arm64-release:
+    name: Compare actual baseline, Lite and Full arm64 APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: baseline
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Confirm disposable signing configuration and capture revisions
+        run: |
+          # Both projects intentionally fall back to this runner's debug
+          # signing key. No real release key, login, upload or publishing.
+          test ! -e "$HOME/.config/d-alma-android/keystore.properties"
+          mkdir -p "$RUNNER_TEMP/apk-size-audit"
+          git -C baseline rev-parse HEAD | tee "$RUNNER_TEMP/apk-size-audit/baseline-commit.txt"
+          git -C candidate rev-parse HEAD | tee "$RUNNER_TEMP/apk-size-audit/candidate-commit.txt"
+      - name: Build existing Lite arm64 Release baseline
+        working-directory: baseline/android-native
+        env:
+          ALMA_LITE: '1'
+          ALMA_ORIGINAL_CLIENT: '0'
+        run: |
+          ./gradlew --no-daemon :app:assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/apk-size-audit/baseline-lite.apk"
+      - name: Build candidate Lite arm64 Release without speech AAR
+        working-directory: candidate/android-native
+        env:
+          ALMA_LITE: '1'
+          ALMA_ORIGINAL_CLIENT: '0'
+        run: |
+          aar=app/libs/sherpa-onnx-static-link-onnxruntime-2.0.1.aar
+          test ! -e "$aar"
+          ./gradlew --no-daemon :app:assembleRelease :app:testReleaseUnitTest \
+            --tests 'me.yetone.alma.artifacts.LocalASRProfileBoundaryTest' \
+            --tests 'me.yetone.alma.artifacts.LocalASRTest' \
+            --tests 'me.yetone.alma.LiteProfileTest' \
+            --tests 'me.yetone.alma.chat.VoiceNoteTest' \
+            --tests 'me.yetone.alma.chat.AttachmentChipTest' \
+            --tests 'me.yetone.alma.relay.RelayFallbackTest'
+          test ! -e "$aar"
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/apk-size-audit/candidate-lite.apk"
+      - name: Build candidate Full arm64 Release with the original ASR runtime
+        working-directory: candidate/android-native
+        env:
+          ALMA_LITE: '0'
+          ALMA_ORIGINAL_CLIENT: '0'
+        run: |
+          ./gradlew --no-daemon :app:assembleRelease :app:testReleaseUnitTest \
+            --tests 'me.yetone.alma.artifacts.LocalASRProfileBoundaryTest' \
+            --tests 'me.yetone.alma.artifacts.LocalASRTest' \
+            --tests 'me.yetone.alma.chat.VoiceNoteTest'
+          echo '07e042d97f3a6bd5b7fe74d4eef0513dc01a714b16c15a903250095aba43a575  app/libs/sherpa-onnx-static-link-onnxruntime-2.0.1.aar' | sha256sum -c
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/apk-size-audit/candidate-full.apk"
+      - name: Verify APK identity and measured dependency/resource contents
+        run: |
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          aapt="$(find "$sdk/build-tools" -name aapt -type f | sort -V | tail -1)"
+          test -x "$aapt"
+          apksigner="$(dirname "$aapt")/apksigner"
+          test -x "$apksigner"
+          dir="$RUNNER_TEMP/apk-size-audit"
+          for apk in "$dir"/*.apk; do
+            "$apksigner" verify --print-certs "$apk" > "$apk.signing.txt"
+            "$aapt" dump badging "$apk" > "$apk.badging.txt"
+            grep -F "package: name='com.liaoyinglong.dalma'" "$apk.badging.txt"
+            grep -F "application-label:'D-Alma'" "$apk.badging.txt"
+            grep -F "native-code: 'arm64-v8a'" "$apk.badging.txt"
+          done
+          # The same generated test key actually signed all three products.
+          for name in candidate-lite candidate-full; do
+            diff <(grep 'Signer #1 certificate SHA-256 digest:' "$dir/baseline-lite.apk.signing.txt") \
+                 <(grep 'Signer #1 certificate SHA-256 digest:' "$dir/$name.apk.signing.txt")
+          done
+          python3 candidate/scripts/android-apk-profile-audit.py \
+            --baseline-lite "$dir/baseline-lite.apk" \
+            --candidate-lite "$dir/candidate-lite.apk" \
+            --candidate-full "$dir/candidate-full.apk" \
+            --font-dir candidate/android-native/app/src/main/res/font \
+            --output "$dir/comparison.json" | tee "$dir/comparison.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: arm64-apk-size-audit
+          # Keep measured evidence, not executable releases.
+          path: |
+            ${{ runner.temp }}/apk-size-audit/*.json
+            ${{ runner.temp }}/apk-size-audit/*.txt
+          if-no-files-found: error

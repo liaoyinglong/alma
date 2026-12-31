@@ -757,7 +757,7 @@ private fun AdvancedRows(app: AppModel, paired: Boolean, push: (String) -> Unit)
     // The computer's own setting (agents/HerdrSleepSetting.kt).
     app.agents?.let { AgentSleepRow(it) }
     // The hint over a working agent offering a game (X: @Orz_C).
-    IosRow(separator = paired, contentPadding = SettingsGrid.controlRowPadding) {
+    if (me.yetone.alma.LiteProfile.herdrAvailable) IosRow(separator = paired, contentPadding = SettingsGrid.controlRowPadding) {
         T("Games hint", IosFont.body, Theme.Text.primary, Modifier.weight(1f), maxLines = 1)
         IosToggle(!me.yetone.alma.agents.GamesHint.off, { me.yetone.alma.agents.GamesHint.turnOff(!it) })
     }

@@ -1626,7 +1626,7 @@ private fun AgentChatView(
                     }
                     // The games' hint stands over the bar, its tail at Alma.
                     AnimatedVisibility(
-                        showsWorking && bubbleTip && !bubblesOpened && !stopping && !keyboardCrowds &&
+                        me.yetone.alma.LiteProfile.herdrAvailable && showsWorking && bubbleTip && !bubblesOpened && !stopping && !keyboardCrowds &&
                             GamesHint.shows(GamesHint.off, GamesHint.snoozedUntil),
                         enter = scaleIn(tween(240, easing = Motion.enter), initialScale = 0.92f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)) + fadeIn(tween(240, easing = Motion.enter)),
                         exit = scaleOut(tween(160, easing = Motion.enter), targetScale = 0.92f, transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 1f)) + fadeOut(tween(160, easing = Motion.enter)),
@@ -1741,7 +1741,7 @@ private fun AgentChatView(
         // A message on its way between the chat and the queue.
         BubbleHandoverLayer(model.handover, toCome = { glide.toCome() })
     }
-    bubbles?.let { start ->
+    if (me.yetone.alma.LiteProfile.herdrAvailable) bubbles?.let { start ->
         BubbleWrapSheet(pane.agentName, pane.agentStatus, showsWorking, statusLine?.text ?: activity, start, needsYou = showsBanner) { bubbles = null }
     }
     val openSubagent = openSubagentId?.let { id ->
@@ -2468,6 +2468,7 @@ private fun WorkingBar(
     val due by rememberUpdatedState(tipDue)
     DisposableEffect(Unit) { onDispose { due(false) } }
     LaunchedEffect(start) {
+        if (!me.yetone.alma.LiteProfile.herdrAvailable) return@LaunchedEffect
         val dev = me.yetone.alma.support.DevFlags.env("ALMA_DEV_BUBBLES")
         if (dev != null) {
             due(true)
@@ -2485,7 +2486,9 @@ private fun WorkingBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        AlmaBusy(modifier = Modifier.pressable(scale = 1f, dim = 1f) { Haptics.selection(); bubbles(start) }.semantics { contentDescription = "Bubble Wrap" })
+        AlmaBusy(modifier = if (me.yetone.alma.LiteProfile.herdrAvailable) {
+            Modifier.pressable(scale = 1f, dim = 1f) { Haptics.selection(); bubbles(start) }.semantics { contentDescription = "Bubble Wrap" }
+        } else Modifier)
         // Swapped at once: a crossfade under the shimmer showed both commands.
         T(
             if (stopping) "Stopping…" else activity ?: "Working…", IosFont.footnote, Theme.Text.secondary,

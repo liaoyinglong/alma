@@ -1247,7 +1247,7 @@ fun AgentsHomeView(
         if (computer.isNotEmpty()) add(MenuItem("This Computer", "desktopcomputer", children = computer))
         // Every game in one place: the working bar's hint offers them
         // only while an agent works.
-        add(
+        if (me.yetone.alma.LiteProfile.herdrAvailable) add(
             MenuItem(
                 "Games", "gamecontroller",
                 children = AgentGame.entries.map { g ->
@@ -2325,7 +2325,7 @@ fun AgentsHomeView(
         )
     }
     SimulatorLauncher(simulators, devHook = workspaceID == null)
-    if (gamesShown) BubbleWrapSheet { gamesShown = false }
+    if (me.yetone.alma.LiteProfile.herdrAvailable && gamesShown) BubbleWrapSheet { gamesShown = false }
     if (quotaShown) QuotaSheet(app, agents?.primary?.scope) { quotaShown = false }
     desktop?.let { d -> me.yetone.alma.artifacts.ComputerSheet(d, null) { desktop = null } }
 }
