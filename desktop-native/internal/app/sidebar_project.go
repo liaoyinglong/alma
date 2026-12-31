@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"math"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -358,6 +359,17 @@ func sbProjChats(ws *api.Workspace) bool {
 	return ws != nil && ws.IsDefault && ws.RemoteHostID == nil && (ws.Name == "" || ws.Name == "Default")
 }
 
+// sbChatsGroup is the listed group the chats of no project are in: the
+// built-in Default project's, or their own without one.
+func (a *App) sbChatsGroup() string {
+	for i := range a.sb.proj.groups {
+		if g := &a.sb.proj.groups[i]; g.chats {
+			return g.id
+		}
+	}
+	return sbUncat
+}
+
 func sbWsName(ws *api.Workspace) string {
 	if ws.Name != "" {
 		return ws.Name
@@ -680,10 +692,8 @@ func (a *App) sbProjBuild() {
 			g.remote = ws.RemoteHostID != nil
 			g.proposal = sbHasProposal(ws)
 			if sbProjChats(ws) {
-				g.name, g.chats = i18n.T("sidebar.project.chats", "Chats"), true
+				g.name, g.chats = mvUncatLabel(), true
 			}
-		} else {
-			g.name = i18n.T("sidebar.project.uncategorized", "Uncategorized")
 		}
 		g.glyph, g.emoji = sbGlyph(ws, g.name)
 		idx[id] = len(groups)
@@ -775,12 +785,18 @@ func (a *App) sbProjBuild() {
 		}
 		group(ws.ID, ws)
 	}
-	// Use the existing built-in default's identity for the combined display
-	// group. Null/missing workspace IDs are never rewritten.
-	if w := a.liteChatsDefault(); w != nil && len(uncat) > 0 {
-		gi := group(w.ID, w)
+	// A chat in no project reads the same as one in the built-in Default
+	// project: they are the plain chats, under one Chats heading. The former
+	// had a heading of their own, Uncategorized, drawn as one more project
+	// (X: @LockUrLep).
+	if len(uncat) > 0 {
+		gi := slices.IndexFunc(groups, func(g sbProjGroup) bool { return g.chats })
+		if gi < 0 {
+			g := sbProjGroup{id: sbUncat, name: mvUncatLabel(), chats: true}
+			g.glyph, g.emoji = sbGlyph(nil, g.name)
+			gi, groups = len(groups), append(groups, g)
+		}
 		groups[gi].threads = append(groups[gi].threads, uncat...)
-		uncat = nil
 	}
 	sort.SliceStable(groups, func(i, j int) bool {
 		if groups[i].chats != groups[j].chats {
@@ -788,11 +804,6 @@ func (a *App) sbProjBuild() {
 		}
 		return strings.Compare(strings.ToLower(groups[i].name), strings.ToLower(groups[j].name)) < 0
 	})
-	if len(uncat) > 0 {
-		g := sbProjGroup{id: sbUncat, name: a.chatsLabel(), threads: uncat, chats: a.liteUnifiedChats()}
-		g.glyph = "U" // getWorkspaceGlyph(null), in every language
-		groups = append(groups, g)
-	}
 	for gi := range groups {
 		th := groups[gi].threads
 		if groups[gi].ws != nil { // n1: starred threads lead their project
@@ -806,6 +817,15 @@ func (a *App) sbProjBuild() {
 		rank := make(map[string]int, len(order))
 		for i, id := range order {
 			rank[id] = i
+		}
+		if i, ok := rank[sbUncat]; ok { // placed when the chats of no project were a group apart
+			for gi := range groups {
+				if id := groups[gi].id; groups[gi].chats && id != sbUncat {
+					if at, has := rank[id]; !has || i < at {
+						rank[id] = i
+					}
+				}
+			}
 		}
 		sort.SliceStable(groups, func(i, j int) bool {
 			ri, oki := rank[groups[i].id]
@@ -1050,7 +1070,7 @@ func (a *App) sbNewThreadIn(wsID string) {
 	s := &a.sb
 	gid := a.ux39Root(wsID)
 	if gid == "" {
-		gid = sbUncat
+		gid = a.sbChatsGroup()
 	}
 	if s.projCollapsed[gid] {
 		a.sbProjToggle(gid)
@@ -1105,7 +1125,7 @@ func (a *App) sbNewThreadIn(wsID string) {
 				}
 			}
 			if err != nil {
-				a.showError("Couldn't create chat: " + err.Error())
+				a.showError(i18n.T("errors.createChat", "Couldn't create chat: {{error}}", "error", err.Error()))
 				return
 			}
 			a.mergeThreadMeta(*t)
@@ -1361,7 +1381,7 @@ func (a *App) sbWsDisplayName(id *string) string {
 			return sbWsName(ws)
 		}
 	}
-	return i18n.T("sidebar.project.uncategorized", "Uncategorized")
+	return mvUncatLabel()
 }
 
 // sbPinnedRow is a pinned thread: the title over its project's name.
@@ -1970,13 +1990,14 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 				}
 			}
 			left.Children(func() {
-				img := a.ux55Image(g.ws) // ux55_project_favicon.go
+				logo := a.ux55ImageURL(g.ws) // ux55_project_favicon.go
+				img, _ := pjDataImage(logo)
 				sbHeadLead(c, p, !closed, func() {
 					switch {
 					case w3On():
 						w3Folder(c, closed) // w3_tree.go
 					case img != nil:
-						ui.Image(c, img).Size(16, 16).Fit(ui.Contain).Radius(3.25)
+						hdsLogoAlone(c, p, logo, img, 16, 3.25)
 					case g.emoji:
 						ui.Text(c, g.glyph).FontSize(11).LineHeight(1)
 					case g.chats:
@@ -2074,6 +2095,7 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 			}
 		case h.Clicked() && c.Modifiers()&ui.Alt != 0: // pa_projall.go: Option-click folds or opens them all
 			a.paSetAll(!s.projCollapsed[g.id])
+		case h.Clicked() && a.pjSideIconClose(g.id): // a press beside its open icon popover
 		case h.Clicked():
 			a.sbProjToggle(g.id)
 		}
@@ -2081,7 +2103,9 @@ func (a *App) sbGroupHeader(c *ui.Context, p *theme.Palette, g *sbProjGroup) {
 			b := h.Bounds()
 			x, y, _ := h.PointerPosition()
 			s.wsMenu = &sbWsMenuState{wsID: g.id, x: b.X + x, y: b.Y + y}
+			a.pjSideIconClose(g.id)
 		}
+		a.pjSideIcon(c, p, g.ws, h) // pj_sideicon.go
 	})
 }
 
@@ -2142,30 +2166,22 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 	x := a.sbExtraOf(id)
 	show := hovered || menuOpen || a.armedDelete == id
 	split := !a.sbBusy(id) && a.sbInSplit(id)
-	// What stands at the line's end over the time: it gives way to them.
-	over := renaming || show || split || a.sbBusy(id) || a.threadUnread(id)
-	// The hover × and the armed Delete stand in the row's flow, at its end:
-	// laid over it they covered the title's end (the armed Delete half of
-	// it), and the title, no shorter for them, ran on under them.
-	inflow := show && !renaming && !split && !a.sbBusy(id)
-	if inflow {
-		row.PaddingEnd(4.875)
-	}
 	row.Children(func() {
 		if !it.nest.isLgLeaf && it.nest.depth > 0 {
 			leadNestConnector(c, p, w3Num(mgNavSubH, 43.9))
 		}
 		col := ui.Column(c).Grow(1).MinWidth(0)
-		switch {
-		case inflow:
-		case w3On():
-			col.PaddingEnd(9.75)
-		case over:
-			col.PaddingEnd(16)
-		}
+		over := false
 		col.Children(func() {
 			ui.Row(c).Gap(rowGap).AlignItems(ui.Center).Children(func() {
-				foldClicked = a.sbNestChevron(c, p, id, it.nest.kids, fg) // fork_nest.go: a source folds its forks
+				var arrow func()
+				if it.nest.kids > 0 { // fork_nest.go: a source folds its forks
+					arrow = func() {
+						var on bool
+						foldClicked, on = a.sbNestFold(c, id, fg)
+						show = a.sbFoldStill(it.key, on, show)
+					}
+				}
 				var star sbInk
 				if t.IsFavorited { // in the icon column, the title under the project's name
 					sbHeadMark(c, rowGap, func() { star, starClicked = a.sbStarMark(c, id, 13) }) // sb_marks.go: a click unfavourites
@@ -2173,15 +2189,22 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 				var lit *sbLit // the torch lights the row's icons with its title
 				if renaming {
 					a.sbRenameInput(c, p, id, title, fg)
+					if arrow != nil {
+						arrow()
+					}
 				} else {
-					wt, fg := a.sbTitleFace(p, id, active || sideActive, a.threadUnread(id), fg)
-					tt := ui.Text(c, title).Grow(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjTitleFs).LineHeight(16.25 / sbProjTitleFs).
-						FontWeight(wt).TextColor(fg)
-					lit = a.sbLamp(c, p, row, tt, id, fg, active || sideActive || menuOpen) // sidebar_lamp.go
-					lit.lightAll(star)
-					a.gwcRedact(tt, fg, gwcBar)
+					sbFoldAfter(c, func() ui.Element {
+						wt, fg := a.sbTitleFace(p, id, active || sideActive, a.threadUnread(id), fg)
+						tt := ui.Text(c, title).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").FontSize(sbProjTitleFs).LineHeight(16.25 / sbProjTitleFs).
+							FontWeight(wt).TextColor(fg)
+						lit = a.sbLamp(c, p, row, tt, id, fg, active || sideActive || menuOpen) // sidebar_lamp.go
+						lit.lightAll(star)
+						return a.gwcRedact(tt, fg, gwcBar)
+					}, arrow)
 					lit.lightAll(a.sbDraftPen(c, p, id, 12))
 				}
+				// What stands at the line's end over the time: it gives way to them.
+				over = renaming || show || split || a.sbBusy(id) || a.threadUnread(id)
 				if it.merged {
 					col := sbVioletLight.Alpha(0.6)
 					if p.Dark {
@@ -2210,6 +2233,17 @@ func (a *App) sbProjRow(c *ui.Context, p *theme.Palette, it *sbProjItem, t *api.
 			a.sbPartnerLine(c, p, id, x, 13)
 			sbWaitingLines(c, p, x, 1, 0.1)
 		})
+		// The hover × and the armed Delete stand in the row's flow, at its
+		// end: laid over it they covered the title's end (the armed Delete
+		// half of it), and the title, no shorter for them, ran on under them.
+		switch {
+		case show && !renaming && !split && !a.sbBusy(id):
+			row.PaddingEnd(4.875)
+		case w3On():
+			col.PaddingEnd(9.75)
+		case over:
+			col.PaddingEnd(16)
+		}
 		switch {
 		case renaming:
 		case split:

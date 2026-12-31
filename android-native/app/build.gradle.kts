@@ -53,8 +53,8 @@ android {
         minSdk = 28
         targetSdk = 36
         // Kept in step with the iOS app's MARKETING_VERSION.
-        versionCode = 795
-        versionName = "11.40"
+        versionCode = 797
+        versionName = "11.42"
 
         // Same build profile default as desktop and Go. No new preference or app identity.
         buildConfigField("boolean", "LITE_PROFILE", liteProfile.toString())

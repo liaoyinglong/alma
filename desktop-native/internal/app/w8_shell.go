@@ -44,7 +44,11 @@ func (a *App) w8Tick(c *ui.Context, p *theme.Palette) {
 func (a *App) w8Unread(c *ui.Context, st *w8State) {
 	if !st.unreadLoaded {
 		st.unreadLoaded = true
-		if raw, ok := cvLocalGet(w8UnreadKey); ok {
+		raw, ok := cvLocalGet(a.w8UnreadStore())
+		if !ok { // another computer's marks were with this one's before
+			raw, ok = cvLocalGet(w8UnreadKey)
+		}
+		if ok {
 			var ids []string
 			if json.Unmarshal([]byte(raw), &ids) == nil {
 				for _, id := range ids {
@@ -88,9 +92,19 @@ func (a *App) w8Unread(c *ui.Context, st *w8State) {
 		}
 		sort.Strings(ids)
 		if b, err := json.Marshal(ids); err == nil {
-			cvLocalSet(w8UnreadKey, string(b))
+			cvLocalSet(a.w8UnreadStore(), string(b))
 		}
 	}
+}
+
+// w8UnreadStore is where a's marks are kept. Each computer's App has its
+// own: All computers runs them side by side, and under one key the last to
+// save would drop the others' marks.
+func (a *App) w8UnreadStore() string {
+	if a.rc.parent != nil {
+		return w8UnreadKey + ":" + a.rc.host
+	}
+	return w8UnreadKey
 }
 
 // w8UnreadSig is a cheap fingerprint of the marks (no allocation): their

@@ -41,6 +41,8 @@ func (a *App) sbReveal(id string, toProjects bool) {
 			return
 		}
 		a.setSidebarMode("project")
+	} else if a.rcAllShown() && toProjects {
+		a.rcShowHost(a.rcHostID()) // rc_allhosts.go: its projects are in its own list
 	}
 	a.sidebarShown = true
 	if a.current != id {

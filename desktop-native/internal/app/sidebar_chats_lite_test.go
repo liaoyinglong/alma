@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
 func TestLiteCollaborationUnifiedChats(t *testing.T) {
@@ -56,6 +57,17 @@ func TestLiteCollaborationUnifiedChats(t *testing.T) {
 	}
 	if got := a.ux42Items("Chats"); !slices.Equal(got, []string{"builtin"}) {
 		t.Fatalf("scope search produced %q", got)
+	}
+	// Chats is the visible name; the old localized name stays searchable.
+	for _, alias := range []struct{ lang, query string }{{"en", "Uncategorized"}, {"zh", "未分类"}} {
+		t.Run("legacy scope search "+alias.lang, func(t *testing.T) {
+			prev := i18n.Language()
+			defer i18n.SetLanguage(prev)
+			i18n.SetLanguage(alias.lang)
+			if got := a.ux42Items(alias.query); !slices.Equal(got, []string{"builtin"}) {
+				t.Fatalf("search %q produced %q", alias.query, got)
+			}
+		})
 	}
 	ids := a.ux42Items("")
 	if slices.Contains(ids, sbUncat) || !slices.Contains(ids, "real") || !slices.Contains(ids, "renamed") || !slices.Contains(ids, "remote") {

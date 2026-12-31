@@ -201,12 +201,13 @@ func (a *App) sbmoRowMotion(c *ui.Context, e ui.Element, id string, g *sbGhost, 
 }
 
 // sbmoSimpleRow wraps a Simple row in the box its fold plays on.
-func (a *App) sbmoSimpleRow(c *ui.Context, id string, g *sbGhost, collapsed bool, row func()) {
+func (a *App) sbmoSimpleRow(c *ui.Context, id string, g *sbGhost, collapsed bool, row func()) ui.Element {
 	b := ui.Box(c.Key(sbmoRowKey{id}))
 	if !collapsed && (g != nil || len(a.sb.mo.x.enter) > 0) {
 		a.sbmoRowMotion(c, b, id, g, a.sbmoSimpleH(id))
 	}
 	b.Children(row)
+	return b
 }
 
 // sbmoSimpleH is a Simple row's pitch: 29.3 + mb 3.7, or the pb-1
