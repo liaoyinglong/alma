@@ -146,18 +146,24 @@ func discoverLocal(ctx context.Context, rows []api.Workspace, ledger string, cre
 		}
 		k := inv.Key(f.Path)
 		w, exists := byPath[k]
-		if !exists && skip[k] {
+		wt, isWT := snap.Trees[k]
+		isChild := isWT && !wt.Main
+		if isChild {
+			rk := inv.Key(wt.Root)
+			r, hasRoot := byPath[rk]
+			// Do not resurrect the children of a removed, skipped, or archived primary project.
+			if hasRoot && r.ArchivedAt != nil || !hasRoot && (seen[rk] || skip[rk]) {
+				continue
+			}
+			// When the primary project is imported and active, automatically include
+			// its child worktrees even if they were previously unchecked in the old picker.
+			if !exists && skip[k] && (!hasRoot || r.ArchivedAt != nil) {
+				continue
+			}
+		} else if !exists && skip[k] {
 			continue
 		}
 		if !exists && !seen[k] && writable {
-			// Do not resurrect the children of a removed/archived primary project.
-			if wt, ok := snap.Trees[k]; ok && !wt.Main {
-				rk := inv.Key(wt.Root)
-				r, ok := byPath[rk]
-				if ok && r.ArchivedAt != nil || !ok && seen[rk] {
-					continue
-				}
-			}
 			made, e := create(ctx, f.Path, f.Name)
 			if e != nil || made == nil || made.ID == "" {
 				continue
