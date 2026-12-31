@@ -76,7 +76,7 @@ export function startChat(mountView) {
         const unique = new Map();
         for (const m of models) {
             const id = m.providerId + ':' + m.id;
-            if (!unique.has(id)) unique.set(id, { id, title: m.name || m.id, provider: m.providerName || m.providerId, providerId: m.providerId, providerType: m.providerType, description: typeof m.description === 'string' ? m.description : '' });
+            if (!unique.has(id)) unique.set(id, { id, title: m.name || m.id, provider: m.providerName || m.providerId, providerId: m.providerId, providerType: m.providerType, providerIcon: typeof m.providerIcon === 'string' ? m.providerIcon : '', modelId: m.id, capabilities: m.capabilities || {}, description: typeof m.description === 'string' ? m.description : '' });
         }
         const opts = [...unique.values()];
         if (model && !unique.has(model)) opts.push({ id: model, title: model, provider: 'Current model' });
@@ -161,6 +161,15 @@ export function startChat(mountView) {
                             projectSelectorPresent: !!$('projects'),
                             workspaceName: catalog.workspaceName,
                             modelGroups: [...document.querySelectorAll('.model-group-title')].map(x=>x.textContent),
+                            modelRows: [...document.querySelectorAll('.model-select')].map(x=>({id:x.dataset.modelId,text:x.innerText,selected:x.getAttribute('aria-selected')==='true',nameWidth:x.querySelector('.model-name')?.clientWidth,nameScroll:x.querySelector('.model-name')?.scrollWidth})),
+                            modelSearchFocused: document.activeElement===$('modelSearch'),
+                            modelStarCount:[...document.querySelectorAll('.model-star')].filter(x=>x.getAttribute('aria-pressed')==='true').length,
+                            modelDonePresent: !!$('modelDone'),
+                            modelPickerBounds: $('modelPopup')?.getBoundingClientRect().toJSON(),
+                            reasoningOpen: !!$('effortPopup'),
+                            modelFast: !!(draftOf().fast ?? thread?.fastMode),
+                            modelHighlighted: $('modelSearch')?.getAttribute('aria-activedescendant'),
+                            modelGroupPage: $('modelGroupPage')?.innerText || '',
                             permission:modelSettings.permission, favorites:modelSettings.favorites,
                             queue: draftOf().queue.map(q=>q.text),
                             modelOpen: !!$('modelPopup'),
@@ -633,7 +642,12 @@ export function startChat(mountView) {
             else if (target === 'toolsMenu') $('composerAdd')?.click();
             else if (target === 'permission') [...document.querySelectorAll('.composer-more button')].find(x=>x.textContent===m.value)?.click();
             else if (target === 'modelOpen') $('modelButton').click();
-            else if (target === 'modelDone') $('modelDone')?.click();
+            else if (target === 'modelDone') $('modelSearch')?.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+            else if (target === 'modelKey') $('modelSearch')?.dispatchEvent(new KeyboardEvent('keydown',{key:m.value,bubbles:true,cancelable:true}));
+            else if (target === 'modelGroup') [...document.querySelectorAll('[data-model-group]')].find(x=>x.dataset.modelGroup===m.value)?.click();
+            else if (target === 'modelOutside') $('draft').dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));
+            else if (target === 'effortOpen') $('effortButton')?.click();
+            else if (target === 'fast') document.querySelector('.reasoning-fast')?.click();
             else if (target === 'copySession') $('copySession').click();
             else if (target === 'reviewPick') $('reviewChip')?.click();
             else if (target === 'reviewClear') $('reviewClear')?.click();

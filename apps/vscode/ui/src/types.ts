@@ -30,6 +30,9 @@ export interface Option {
     provider?: string;
     providerId?: string;
     providerType?: string;
+    providerIcon?: string;
+    modelId?: string;
+    capabilities?: {vision?: boolean; functionCalling?: boolean; functionCallingViaXml?: boolean; reasoning?: boolean; contextWindow?: number};
     description?: string;
     updatedAt?: string;
 }

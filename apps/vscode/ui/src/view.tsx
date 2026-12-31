@@ -1,6 +1,7 @@
 import { createSignal, createMemo, createEffect, For, Show, Switch, Match, type Accessor } from 'solid-js';
 import { render } from '@solidjs/web';
 import { Markdown, localFile } from './markdown';
+import { ModelPicker, ReasoningPicker, ModelGlyph, ProviderGlyph, effortTitle } from './model-picker';
 import {
     initialView,
     type Actions,
@@ -694,71 +695,27 @@ function AttachmentTray(props: { state: ViewState; actions: Actions }) {
         </>
     );
 }
-function ModelPicker(props: { state: ViewState; actions: Actions; close():void }) {
-    const [query,setQuery]=createSignal(''), [folded,setFolded]=createSignal<Set<string>>(new Set());
-    const matches = () => {
-        const q=query().trim().toLowerCase();
-        return props.state.models.filter(m=>[m.title,m.id,m.provider,m.description].some(v=>v?.toLowerCase().includes(q)));
-    };
-    const groups=createMemo(()=>{
-        const result = new Map<string,{name:string;models:Option[]}>();
-        for (const m of matches()) {
-            const key=m.providerId || m.provider || 'other';
-            if(!result.has(key))result.set(key,{name:m.provider || 'Models',models:[]});
-            result.get(key)!.models.push(m);
-        }
-        return [...result.entries()].sort((a,b)=>Number(b[1].models.some(m=>m.id===props.state.model))-Number(a[1].models.some(m=>m.id===props.state.model)));
-    });
-    const favorites=()=>matches().filter(m=>props.state.favorites.includes(m.id));
-    function Row(p:{model:Option}) {
-        return <div class={'model-option '+(p.model.id===props.state.model?'chosen':'')}>
-            <button class="model-select" data-model-id={p.model.id} title={p.model.description || p.model.id}
-                onClick={()=>props.actions.model(p.model.id)}>
-                <span class="model-name">{p.model.title}</span>
-                <Show when={p.model.id===props.state.model}><span class="model-check" aria-label="Selected">✓</span></Show>
-            </button>
-            <button class="model-star" title={props.state.favorites.includes(p.model.id)?'Remove favorite':'Favorite model'} aria-label={'Favorite '+p.model.title}
-                onClick={()=>props.actions.favorite(p.model.id)}>{props.state.favorites.includes(p.model.id)?'★':'☆'}</button>
-        </div>;
-    }
-    return <div id="modelPopup" class="popup model-popup" onKeyDown={e=>{if(e.key==='Escape')props.close()}}>
-        <div class="model-search-row"><input type="search" aria-label="Search models" placeholder="Search models…" value={query()} onInput={e=>setQuery(e.currentTarget.value)} ref={el=>queueMicrotask(()=>el.focus())}/></div>
-        <div class="model-results">
-            <Show when={favorites().length}><div class="model-group-title">Favorites</div><For each={favorites()}>{m=><Row model={m}/>}</For></Show>
-            <For each={groups()} fallback={<div class="muted">No matching models. Configure a model in Alma.</div>}>{([key,g])=>
-                <section class="model-group">
-                    <button class="model-group-title" aria-expanded={!folded().has(key)||!!query()?"true":"false"} onClick={()=>{const n=new Set(folded());n.has(key)?n.delete(key):n.add(key);setFolded(n)}}><span>{g.name}</span><span class="model-count">{g.models.length} {folded().has(key)?'›':'⌄'}</span></button>
-                    <Show when={!folded().has(key)||!!query()}><For each={g.models}>{m=><Row model={m}/>}</For></Show>
-                </section>
-            }</For>
-        </div>
-        <Show when={!props.state.effortDisabled}>
-            <div class="reasoning-row"><span>Reasoning</span><div class="reasoning-options"><For each={props.state.efforts}>{e=>
-                <button class={e.id===props.state.effort?'chosen':''} data-effort-id={e.id} onClick={()=>props.actions.effort(e.id)}>{e.title}</button>
-            }</For></div></div>
-        </Show>
-        <Show when={props.state.supportsFast}><button class="popup-item" onClick={()=>props.actions.fast()}>Fast mode <span class="right">{props.state.fast?'On':'Off'}</span></button></Show>
-        <button class="model-done" id="modelDone" onClick={props.close}>Done</button>
-    </div>;
-}
 function Composer(props: { state: ViewState; actions: Actions }) {
     let input!: HTMLTextAreaElement;
     let composing = false;
-    const [modelOpen, setModelOpen] = createSignal(false), [moreOpen,setMoreOpen]=createSignal(false), [mention,setMention]=createSignal<{start:number;end:number;query:string;kind:"file"|"slash"}|null>(null);
+    const [modelOpen, setModelOpen] = createSignal(false), [effortOpen,setEffortOpen]=createSignal(false), [moreOpen,setMoreOpen]=createSignal(false), [mention,setMention]=createSignal<{start:number;end:number;query:string;kind:"file"|"slash"}|null>(null);
     let filesInput!: HTMLInputElement;
     createEffect(
-        () => modelOpen() || moreOpen(),
+        () => modelOpen() || moreOpen() || effortOpen(),
         open => {
             if (!open) return;
             const closeOutside = (e: PointerEvent) => {
-                if (e.target instanceof Node && !document.querySelector('.composer-toolbar')?.contains(e.target)) {setModelOpen(false);setMoreOpen(false);}
+                if (e.target instanceof Node && !document.querySelector('.composer-toolbar')?.contains(e.target)) {setModelOpen(false);setMoreOpen(false);setEffortOpen(false);}
             };
             document.addEventListener('pointerdown', closeOutside);
             return () => document.removeEventListener('pointerdown', closeOutside);
         }
     );
-    const modelLabel = () => props.state.models.find(m => m.id === props.state.model)?.title || 'Model';
-    const effortLabel = () => props.state.efforts.find(e => e.id === props.state.effort)?.title || props.state.effort;
+    const currentModel = () => props.state.models.find(m => m.id === props.state.model);
+    const modelLabel = () => currentModel()?.title || 'Model';
+    const effortLabel = () => effortTitle(props.state.efforts.find(e => e.id === props.state.effort)?.title || props.state.effort,true);
+    function closeModel(){setModelOpen(false);queueMicrotask(()=>document.getElementById('modelButton')?.focus());}
+    function closeEffort(){setEffortOpen(false);queueMicrotask(()=>document.getElementById('effortButton')?.focus());}
     function growFallback() {
         if (CSS.supports('field-sizing', 'content')) return;
         input.style.height = 'auto';
@@ -852,7 +809,7 @@ function Composer(props: { state: ViewState; actions: Actions }) {
                     }}
                 />
                 <div class="bar composer-toolbar">
-                    <button class="icon-btn add-action" id="composerAdd" title="Add attachments or choose tools" aria-label="Add attachments or choose tools" disabled={!props.state.active} onClick={()=>{setMoreOpen(!moreOpen());setModelOpen(false);}}><Icon name="plus"/></button>
+                    <button class="icon-btn add-action" id="composerAdd" title="Add attachments or choose tools" aria-label="Add attachments or choose tools" disabled={!props.state.active} onClick={()=>{setMoreOpen(!moreOpen());setModelOpen(false);setEffortOpen(false);}}><Icon name="plus"/></button>
                     <input id="files" ref={filesInput} type="file" multiple aria-label="Attach files" hidden onChange={e=>{for(const f of Array.from(e.currentTarget.files||[]))props.actions.upload(f);e.currentTarget.value='';}}/>
                     <Show when={moreOpen()}>
                         <div class="popup composer-more">
@@ -870,22 +827,19 @@ function Composer(props: { state: ViewState; actions: Actions }) {
                             </Show>
                         </div>
                     </Show>
-                    <button
-                        id="modelButton"
-                        class="model-trigger"
-                        title={modelLabel() + (effortLabel() ? ' · ' + effortLabel() : '') + ' · Model and reasoning'}
-                        aria-label="Model and reasoning"
-                        aria-expanded={modelOpen() ? 'true' : 'false'}
-                        disabled={!props.state.active}
-                        onClick={() => {if(!modelOpen())props.actions.refreshModels();setModelOpen(!modelOpen());setMoreOpen(false);}}
-                    >
-                        <span>
-                            {modelLabel()}
-                            {effortLabel() ? ' · ' + effortLabel() : ''}
-                        </span>
-                        <Icon name="chevron" />
+                    <button id="modelButton" class="model-trigger"
+                        title={modelLabel()+(currentModel()?.provider?' · '+currentModel()?.provider:'')}
+                        aria-label="Choose model" aria-haspopup="dialog" aria-expanded={modelOpen()?'true':'false'} disabled={!props.state.active}
+                        onClick={()=>{if(!modelOpen())props.actions.refreshModels();setModelOpen(!modelOpen());setMoreOpen(false);setEffortOpen(false);}}>
+                        <ProviderGlyph model={currentModel()}/><span>{modelLabel()}<Show when={currentModel()?.provider}><span class="model-provider-name"> · {currentModel()?.provider}</span></Show></span>
+                        <ModelGlyph name="down"/>
                     </button>
-                    <Show when={modelOpen()}><ModelPicker state={props.state} actions={props.actions} close={()=>setModelOpen(false)}/></Show>
+                    <Show when={modelOpen()}><ModelPicker state={props.state} actions={props.actions} close={closeModel}/></Show>
+                    <Show when={!props.state.effortDisabled||props.state.supportsFast}>
+                        <button id="effortButton" class="effort-trigger" title={'Reasoning'+(effortLabel()?' · '+effortLabel():'')} aria-label="Reasoning" aria-haspopup="dialog" aria-expanded={effortOpen()?'true':'false'}
+                            onClick={()=>{setEffortOpen(!effortOpen());setModelOpen(false);setMoreOpen(false);}}><ModelGlyph name="bulb"/><span>{effortLabel()||'Effort'}</span><Show when={props.state.fast}><ModelGlyph name="zap" filled/></Show></button>
+                        <Show when={effortOpen()}><ReasoningPicker state={props.state} actions={props.actions} close={closeEffort}/></Show>
+                    </Show>
                     <Show when={props.state.permission && props.state.permission!=='ask'}><button class="permission-badge" title="Permission mode" onClick={()=>setMoreOpen(!moreOpen())}>{props.state.permission}</button></Show>
                     <span class="toolbar-spacer" />
                     <Show when={props.state.contextUsage}><span class="context-usage" title={props.state.contextUsage!.totalTokens.toLocaleString()+' / '+props.state.contextUsage!.contextWindow.toLocaleString()+' context tokens'} aria-label="Context usage">{Math.round(props.state.contextUsage!.usagePercent)}%</span></Show>

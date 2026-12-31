@@ -32,7 +32,7 @@ async function run() {
     const foreign = { ...thread, id: 'foreign-thread', title: 'Foreign project secret', workspaceId: 'other-project' };
     const global = { ...thread, id: 'global-thread', title: 'Global history secret', workspaceId: '' };
     const createdThreads=[];
-    let favorites=[],permission='ask';
+    let favorites=['magpie:gemini-helium','magpie:gemini-4-neon'],permission='ask',compactModelCatalog=false;
     let sentEcho, queueEcho;
     const message = (id, role, content, depth) => ({
         id,
@@ -88,16 +88,28 @@ async function run() {
                             providerId: 'fixture',
                             providerName: 'Fixture',
                             providerType: 'openai',
-                            capabilities: { reasoning: true, vision: true, reasoningLevels: ['low', 'high'] },
+                            capabilities: { reasoning: true, vision: true, functionCalling:true, contextWindow:200000, reasoningLevels: ['low', 'high'] },
                         },
                         {
                             id: 'model2',
                             name: 'Second Model',
                             providerId: 'fixture',
                             providerName: 'Fixture',
-                            capabilities: { reasoning: true, reasoningLevels: ['low', 'high'] },
+                            capabilities: { reasoning: true, functionCalling:true, contextWindow:400000, reasoningLevels: ['low', 'high'] },
                         },
-                    ],
+                        ...[
+                            ['gemini-helium','Gemini Helium'],
+                            ['gemini-4-neon','Gemini Neon'],
+                            ['workbuddy-ai/deepseek-v4.1-flash','DeepSeek V4.1 Flash · WorkBuddy AI'],
+                            ['google-vertex/gemini-3.1-flash-lite','Gemini 3.1 Flash Lite · Google Vertex AI'],
+                            ['google/gemini-3.1-pro','Gemini 3.1 Pro · Google Vertex AI'],
+                            ['openai/gpt-5.6-luna','GPT-5.6 Luna · zd'],
+                            ['anthropic/claude-opus-5','Claude Opus 5 · Enterprise'],
+                            ['google/gemini-long-context-enterprise-preview-2026-12-31','Gemini long context enterprise preview with an exceptionally long model display name'],
+                        ].map(([id,name])=>({id,name,providerId:'magpie',providerName:'Magpie',providerType:'custom',providerIcon:'magpie',capabilities:{vision:true,functionCalling:true,reasoning:true,contextWindow:1000000,reasoningLevels:['low','medium','high']}})),
+                        {id:'codex',name:'Codex · ACP',providerId:'codex',providerName:'Codex',providerType:'acp',capabilities:{reasoning:true,acpEffortLevels:['medium','high','ultra'],acpFastMode:true,contextWindow:400000}},
+                        {id:'claude-sonnet',name:'Claude Sonnet',providerId:'anthropic-account',providerName:'Anthropic',providerType:'anthropic',capabilities:{vision:true,functionCalling:true,reasoning:true,contextWindow:200000,reasoningLevels:['medium','high']}},
+                    ].filter(m=>!compactModelCatalog||['fixture','magpie'].includes(m.providerId)),
                 })
             );
         else if (u.pathname === '/api/settings' && req.method==='PUT') {
@@ -530,29 +542,111 @@ async function run() {
 
         await chat.tell({ kind: 'testClick', target: 'pasteFile' });
         await until(() => chat.testState?.draft.includes('review notes.txt'), 'pasted nonimage becomes persisted path');
-        await chat.tell({ kind: 'testClick', target: 'modelOpen' });
-        await until(() => chat.testState?.modelOpen, 'searchable Alma model/reasoning popup');
-        await until(()=>chat.testState?.modelGroups.some(t=>t.includes('Fixture')),'provider group in actual DOM');
+        async function pickerOpen(){
+            await chat.tell({kind:'testClick',target:'modelOpen'});
+            await until(()=>chat.testState?.modelOpen&&chat.testState?.modelSearchFocused,'actual focused Alma model combobox');
+            assert(!chat.testState.modelDonePresent,'no redundant Done button');
+        }
+        async function pickerClose(){
+            await chat.tell({kind:'testClick',target:'modelKey',value:'Escape'});
+            await until(()=>!chat.testState?.modelOpen,'Escape closes actual popup');
+        }
+        function assertPicker(label){
+            const state=chat.testState,b=state.modelPickerBounds,w=state.viewport.width;
+            assert(b&&b.x>=0&&b.right<=w+1&&b.width<=311&&b.height<=336,label+' compact bounded popover '+JSON.stringify(b));
+            assert(state.viewport.sendRight<=w,label+' send remains visible');
+            assert(!state.reasoningOpen,label+' reasoning is a different control');
+        }
+        await pickerOpen();
+        await until(()=>chat.testState?.modelGroups.some(t=>t.includes('Fixture'))&&chat.testState.modelRows.some(r=>r.id==='magpie:gemini-helium'),'real provider groups and ordered favorites');
+        assert(chat.testState.modelRows[0].id==='magpie:gemini-helium'&&chat.testState.modelRows[0].text.includes('1M'));
+        assert(chat.testState.modelStarCount>=2);
+        assertPicker('400 dark many providers');
+        await shot('vscode-model-picker');
+        await chat.tell({kind:'testClick',target:'modelGroup',value:'magpie'});
+        await until(()=>chat.testState?.modelGroupPage.includes('Magpie')&&chat.testState.modelGroups.some(t=>t.includes('Google'))&&chat.testState.modelRows.length===8,'router vendor groups actually opened');
+        assert(chat.testState.modelRows.some(r=>r.id.includes('enterprise-preview')&&r.nameScroll>r.nameWidth),'long display name ellipsizes in real DOM');
+        await shot('vscode-model-router-dark');
+        await chat.tell({kind:'testClick',target:'modelKey',value:'ArrowLeft'});
+        await until(()=>!chat.testState?.modelGroupPage&&chat.testState.modelGroups.some(t=>t.includes('Magpie')),'keyboard returns to provider list');
         await chat.tell({kind:'testClick',target:'modelSearch',value:'Second'});
-        await pause(120);
+        await until(()=>chat.testState?.modelRows.length===1&&chat.testState.modelRows[0].id==='fixture:model2','search yields model in real DOM');
         await shot('vscode-alma-model-search');
         await chat.tell({kind:'testClick',target:'favorite',value:'Second Model'});
-        await until(()=>favorites.includes('fixture:model2'),'favorite is persisted to Alma settings');
-        await chat.tell({kind:'testClick',target:'modelSearch',value:''});
-        const geometry = chat.testState.viewport;
-        assert(
-            geometry.composerRight <= geometry.width &&
-                geometry.sendRight <= geometry.width &&
-                geometry.modelPopupRight <= geometry.width &&
-                geometry.reviewRight <= geometry.width,
-            'all composer/model/review controls fit in actual sidebar ' + JSON.stringify(geometry)
-        );
-        await shot('vscode-model-picker');
-        await chat.tell({ kind: 'testClick', target: 'model', value: 'fixture:model2' });
-        await until(() => thread.model === 'fixture:model2' && chat.testState?.model === 'fixture:model2', 'model update persisted');
+        await until(()=>favorites.includes('fixture:model2')&&chat.testState.modelOpen&&chat.testState.modelStarCount>=1,'favorite persisted without selecting or closing');
+        assert.equal(thread.model,'fixture:model');
+        await chat.tell({kind:'testClick',target:'modelKey',value:'ArrowDown'});
+        await until(()=>chat.testState?.modelHighlighted,'keyboard focus highlight');
+        await chat.tell({kind:'testClick',target:'modelKey',value:'Enter'});
+        await until(()=>thread.model==='fixture:model2'&&chat.testState?.model==='fixture:model2'&&!chat.testState.modelOpen,'Enter selects model, closes, persists');
+        await pickerOpen();
+        await chat.tell({kind:'testClick',target:'modelSearch',value:'Second'});
+        await until(()=>chat.testState?.modelRows.some(r=>r.id==='fixture:model2'&&r.selected),'true selected check state');
+        await shot('vscode-model-selected');
+        await chat.tell({kind:'testClick',target:'modelOutside'});
+        await until(()=>!chat.testState?.modelOpen,'outside click closes');
+        await chat.tell({kind:'testClick',target:'effortOpen'});
+        await until(()=>chat.testState?.reasoningOpen&&!chat.testState.modelOpen,'separate reasoning menu');
+        await shot('vscode-reasoning-picker');
         await chat.tell({ kind: 'testClick', target: 'effort', value: 'high' });
-        await until(() => thread.reasoningEffort === 'high', 'reasoning level persisted');
-        await chat.tell({ kind: 'testClick', target: 'modelDone' });
+        await until(()=>thread.reasoningEffort==='high'&&!chat.testState.reasoningOpen,'reasoning level persisted and separate menu closed');
+        // Real VS Code light/dark, narrow/mid/wide sidebar geometry.
+        for(const theme of ['Dark Modern','Light Modern']){
+            await vscode.workspace.getConfiguration('workbench').update('colorTheme',theme,vscode.ConfigurationTarget.Global);
+            await pause(500);await chat.tell({kind:'testProbe'});
+            await until(()=>chat.testState.layout.theme.includes(theme.startsWith('Dark')?'vscode-dark':'vscode-light'),'actual model theme');
+            for(const width of [300,440,520]){
+                await resizeSidebar(width);await pickerOpen();
+                await until(()=>chat.testState.modelGroups.some(t=>t.includes('Magpie')),'provider groups visible');
+                assertPicker(width+' '+theme);
+                await shot('vscode-model-'+width+'-'+theme.split(' ')[0].toLowerCase());
+                if(width===300&&theme==='Light Modern'){
+                    await chat.tell({kind:'testClick',target:'modelSearch',value:'enterprise preview'});
+                    await until(()=>chat.testState?.modelRows.some(r=>r.id.includes('enterprise-preview')),'multi-word model search');
+                    assert(chat.testState.modelRows.some(r=>r.nameScroll>r.nameWidth));
+                    await shot('vscode-model-long-name-300-light');
+                }
+                await pickerClose();
+            }
+        }
+        // A small/medium catalog expands provider/vendor headers exactly as
+        // the native list; the large-catalog drill page is sidebar-specific.
+        await pickerOpen();await chat.tell({kind:'testClick',target:'modelSearch',value:'Second'});
+        await until(()=>chat.testState.modelRows.some(r=>r.id==='fixture:model2'&&r.selected),'favorite model remains selected');
+        await chat.tell({kind:'testClick',target:'favorite',value:'Second Model'});
+        await until(()=>!favorites.includes('fixture:model2')&&chat.testState.modelOpen,'favorite removal persisted');
+        await chat.tell({kind:'testClick',target:'modelSearch',value:'GPT-5.6 Luna'});
+        await until(()=>chat.testState.modelRows.some(r=>r.id==='magpie:openai/gpt-5.6-luna'),'real style model search');
+        await chat.tell({kind:'testClick',target:'model',value:'magpie:openai/gpt-5.6-luna'});
+        await until(()=>thread.model==='magpie:openai/gpt-5.6-luna'&&!chat.testState.modelOpen,'select router model');
+        compactModelCatalog=true;
+        await resizeSidebar(440);await pickerOpen();
+        await until(()=>chat.testState.modelRows.some(r=>r.id==='magpie:google-vertex/gemini-3.1-flash-lite')&&chat.testState.modelGroups.some(t=>t.includes('Google'))&&!chat.testState.modelGroups.some(t=>t.includes('Codex')),'native expanded provider/vendor layout');
+        assertPicker('440 light inline providers');
+        await shot('vscode-model-native-expanded-light');
+        await pickerClose();compactModelCatalog=false;
+        await vscode.workspace.getConfiguration('workbench').update('colorTheme','Dark Modern',vscode.ConfigurationTarget.Global);await pause(500);await resizeSidebar(400);
+        // ACP advertised model effort, including Fast, still uses real route.
+        await pickerOpen();await chat.tell({kind:'testClick',target:'modelSearch',value:'Codex'});
+        await until(()=>chat.testState.modelRows.some(r=>r.id==='codex:codex'),'ACP model searchable');
+        await chat.tell({kind:'testClick',target:'model',value:'codex:codex'});
+        await until(()=>thread.model==='codex:codex'&&!chat.testState.modelOpen,'ACP model click persists and closes');
+        await chat.tell({kind:'testClick',target:'effortOpen'});
+        await until(()=>chat.testState.reasoningOpen,'ACP reasoning popup');
+        await chat.tell({kind:'testClick',target:'fast'});
+        await until(()=>thread.fastMode===true&&chat.testState.modelFast,'ACP advertised fast switch persists');
+        await chat.tell({kind:'testClick',target:'fast'});
+        await until(()=>thread.fastMode===false&&!chat.testState.modelFast,'ACP fast switch can turn off');
+        await chat.tell({kind:'testClick',target:'effort',value:'ultra'});
+        await until(()=>thread.reasoningEffort==='ultra'&&!chat.testState.reasoningOpen,'ACP advertised effort persists');
+        await pickerOpen();await chat.tell({kind:'testClick',target:'modelSearch',value:'Second'});
+        await until(()=>chat.testState.modelRows.some(r=>r.id==='fixture:model2'),'return to previous model');
+        await chat.tell({kind:'testClick',target:'model',value:'fixture:model2'});
+        await until(()=>thread.model==='fixture:model2'&&!chat.testState.modelOpen,'restore selected model');
+        await chat.tell({kind:'testClick',target:'effortOpen'});
+        await until(()=>chat.testState.reasoningOpen,'restore reasoning');
+        await chat.tell({kind:'testClick',target:'effort',value:'high'});
+        await until(()=>thread.reasoningEffort==='high'&&!chat.testState.reasoningOpen,'restore high effort');
         await chat.tell({kind:'testClick',target:'toolsMenu'});
         await pause(120);
         await shot('vscode-alma-composer-tools');
