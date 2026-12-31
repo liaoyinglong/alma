@@ -21,7 +21,7 @@ class PlanTests(unittest.TestCase):
             "README.md": set(),
             "website/index.html": set(),
             "apps/vscode/ui/src/tool-activity.tsx": {"vscode"},
-            "apps/vscode/ui/package-lock.json": {"vscode"},
+            "apps/vscode/ui/pnpm-lock.yaml": {"vscode"},
             "android-native/app/src/main/Foo.kt": ci.ANDROID,
             "android-native/app/build.gradle.kts": ci.ANDROID,
             "scripts/android-lite-apk-fence.py": ci.ANDROID,

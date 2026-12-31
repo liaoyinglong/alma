@@ -23,7 +23,7 @@
     "build:android": "node scripts/build-android.mjs",
     "build:android:debug": "node scripts/build-android.mjs --debug",
     "install:android": "node scripts/build-android.mjs --install",
-    "build:vscode": "npm --prefix apps/vscode/ui run typecheck && npm --prefix apps/vscode/ui run build",
+    "build:vscode": "pnpm --dir apps/vscode/ui install --frozen-lockfile --ignore-scripts && pnpm --dir apps/vscode/ui run typecheck && pnpm --dir apps/vscode/ui run build",
     "link:vscode": "node scripts/link-vscode.mjs",
     "package:vscode": "node apps/vscode/package.cjs",
     "build": "pnpm build:server && cd desktop-native && go build .",

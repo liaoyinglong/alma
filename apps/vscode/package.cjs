@@ -3,9 +3,9 @@
 const fs=require('node:fs'),path=require('node:path'),cp=require('node:child_process');
 const here=__dirname,ui=path.join(here,'ui'),generated=path.join(here,'media');
 const run=(name,args,cwd=here)=>{const r=cp.spawnSync(process.platform==='win32'?name+'.cmd':name,args,{cwd,stdio:'inherit',shell:process.platform==='win32'});if(r.status!==0)process.exit(r.status??1)};
-run('npm',['ci','--ignore-scripts','--no-audit','--no-fund'],ui);
-run('npm',['run','typecheck'],ui);
-run('npm',['run','build'],ui);
+run('pnpm',['install','--frozen-lockfile','--ignore-scripts'],ui);
+run('pnpm',['run','typecheck'],ui);
+run('pnpm',['run','build'],ui);
 for(const [pkg,file] of [['marked','MARKED-LICENSE.md'],['solid-js','SOLID-LICENSE'],['@solidjs/web','SOLID-WEB-LICENSE']]){
  const base=path.join(ui,'node_modules',pkg),source=['LICENSE','LICENSE.md','LICENSE.txt'].find(n=>fs.existsSync(path.join(base,n)));
  if(!source)throw Error('Missing dependency license: '+pkg);
@@ -16,7 +16,7 @@ fs.copyFileSync(path.resolve(here,'../../LICENSE'),path.join(here,'LICENSE'));
 // locally pinned ws runtime (including license) is packaged, no network in
 // the Webview and no dependency resolution when the extension starts.
 fs.rmSync(path.join(generated,'ws'),{recursive:true,force:true});
-fs.cpSync(path.join(ui,'node_modules','ws'),path.join(generated,'ws'),{recursive:true});
+fs.cpSync(path.join(ui,'node_modules','ws'),path.join(generated,'ws'),{recursive:true,dereference:true});
 
 // Same authoritative Lite skill policy as the desktop and backend, in the VSIX.
 const profile=path.resolve(here,'../../server-go/internal/liteprofile');

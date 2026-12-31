@@ -34,13 +34,13 @@ const run = (cmd, args, cwd) => {
 
 if (!fs.existsSync(uiNodeModules)) {
   console.log('Installing VS Code webview dependencies...');
-  run('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund'], uiDir);
+  run('pnpm', ['install', '--frozen-lockfile', '--ignore-scripts'], uiDir);
 }
 
 if (!fs.existsSync(mediaBundle)) {
   console.log('Building VS Code webview bundle...');
-  run('npm', ['run', 'typecheck'], uiDir);
-  run('npm', ['run', 'build'], uiDir);
+  run('pnpm', ['run', 'typecheck'], uiDir);
+  run('pnpm', ['run', 'build'], uiDir);
 }
 
 const extensionsDir = path.join(os.homedir(), '.vscode', 'extensions');
