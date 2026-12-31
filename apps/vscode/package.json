@@ -38,6 +38,10 @@
     "configuration": {
       "title": "Alma",
       "properties": {
+        "alma.jiraBaseUrl": {
+          "type":"string", "default":"", "scope":"machine",
+          "description":"Optional trusted Jira site (including a context path). Makes bare issue keys in chat clickable. Reopen the chat view after changing."
+        },
         "alma.port": {
           "type": "integer",
           "minimum": 1024,

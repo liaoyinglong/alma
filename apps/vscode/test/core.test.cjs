@@ -105,3 +105,15 @@ test('older extension hosts use the pinned local WebSocket fallback',()=>{
  try {globalThis.WebSocket=undefined;assert.equal(typeof hostWebSocket(),'function');}
  finally {globalThis.WebSocket=prior}
 });
+
+test('reply destinations preserve positions and do not guess Jira tenants',()=>{
+ const {parseReference:parse,jiraUrl}=require('../link-reference.cjs');
+ assert.deepEqual(parse('file:///tmp/a%20b.ts#L17C4-L34C8'),{value:'/tmp/a b.ts',line:17,col:4,endLine:34,endCol:8});
+ assert.deepEqual(parse('src/demo.ts:3-8'),{value:'src/demo.ts',line:3,col:1,endLine:8,endCol:null});
+ assert.deepEqual(parse('file:///C:/repo/a.ts#L2'),{value:'C:/repo/a.ts',line:2,col:1});
+ for (const unsafe of ['command:foo','javascript:alert(1)','file://host/share/a.js','//host/share/a.js','data:text/plain,foo','src/a%00.ts']) assert.equal(parse(unsafe),null);
+ assert.equal(splitLocation('CMakeLists').value,'CMakeLists');
+ assert.equal(jiraUrl('https://jira.example.invalid/team/','DAC-3903'),'https://jira.example.invalid/team/browse/DAC-3903');
+ for (const base of ['', 'javascript:alert(1)','https://u:p@jira.example.invalid/']) assert.equal(jiraUrl(base,'DAC-3903'),null);
+ assert.equal(jiraUrl('https://jira.example.invalid','../bad'),null);
+});

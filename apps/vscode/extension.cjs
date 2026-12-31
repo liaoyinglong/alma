@@ -8,6 +8,8 @@ const { promisify } = require('node:util');
 const { HostTransport } = require('./transport.cjs');
 const { directHTML } = require('./direct.cjs');
 const { retry } = require('./bridge-mailbox.js');
+const {jiraUrl}=require('./link-reference.cjs');
+const jiraBase=()=>vscode.workspace.getConfiguration('alma').get('jiraBaseUrl','');
 const { splitLocation, contained } = require('./review.cjs');
 const { Reviews } = require('./native-review.cjs');
 const { canonical, bindWorkspace, threadEvent, offeredSkills } = require('./workspace-scope.cjs');
@@ -102,7 +104,7 @@ class Chat {
                 view.webview,
                 dir,
                 p => view.webview.asWebviewUri(vscode.Uri.file(p)).toString(),
-                this.context.extensionMode === vscode.ExtensionMode.Test
+                this.context.extensionMode === vscode.ExtensionMode.Test, !!jiraUrl(jiraBase(),"TEST-1")
             );
             const refresh = () => this.refresh().catch(() => this.tell({ kind: 'offline' }));
             view.onDidChangeVisibility(() => {
@@ -427,12 +429,16 @@ class Chat {
             case 'file':
             case 'diff':
                 if (m.threadId === this.active && this.owns(this.active) && typeof m.value === 'string' && m.value.length < 4096) {
-                    if (m.kind === 'file' && /^https?:\/\//i.test(m.value)) await vscode.env.openExternal(vscode.Uri.parse(m.value));
+                    if (m.kind === 'file' && m.value.startsWith('jira:')) {
+                        const url=jiraUrl(jiraBase(),m.value.slice(5));
+                        if (url) await this.openExternal(vscode.Uri.parse(url));
+                    } else if (m.kind === 'file' && /^https?:\/\//i.test(m.value)) await this.openExternal(vscode.Uri.parse(m.value));
                     else await openLink(this, m.value, m.kind === 'diff');
                 }
                 break;
         }
     }
+    openExternal(uri) { return vscode.env.openExternal(uri); }
     async command(kind, threadId, value) {
         if (!this.view) throw Error('Open Alma first');
         const view = this.view,
@@ -535,7 +541,9 @@ async function openLink(chat, raw, diff) {
     const editor = await vscode.window.showTextDocument(doc);
     const line = Math.min(doc.lineCount - 1, loc.line - 1),
         col = Math.min(doc.lineAt(line).text.length, loc.col - 1);
-    editor.selection = new vscode.Selection(line, col, line, col);
+    const end = loc.endLine ? Math.max(line,Math.min(doc.lineCount-1,loc.endLine-1)) : line;
+    const endCol = loc.endLine ? Math.min(doc.lineAt(end).text.length,loc.endCol ? loc.endCol-1 : Infinity) : col;
+    editor.selection = new vscode.Selection(line, col, end, end===line?Math.max(col,endCol):endCol);
     editor.revealRange(editor.selection);
 }
 async function openToolChange(chat, m) {

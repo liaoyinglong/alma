@@ -16,16 +16,9 @@ interface Token {
     header?: Token[];
     rows?: Token[][];
 }
-export function localFile(s: unknown): s is string {
-    return (
-        typeof s === 'string' &&
-        s.length < 4096 &&
-        !s.startsWith('//') &&
-        !s.startsWith('\\\\') &&
-        !/^https?:|^file:|^data:|^javascript:|^command:|^mailto:/i.test(s) &&
-        /\.[\w+-]+(?::\d+(?::\d+)?)?$/.test(s)
-    );
-}
+import { parseReference, jiraKey } from '../../link-reference.cjs';
+export function localFile(s: unknown): s is string { return typeof s === 'string' && !!parseReference(s); }
+function ticket(s: string) { return document.body.dataset.jira === 'true' && jiraKey.test(s); }
 function node(tag: string, text?: string) {
     const n = document.createElement(tag);
     if (text !== undefined) n.textContent = text;
@@ -50,7 +43,8 @@ function inline(parent: HTMLElement, tokens: Token[] | undefined, fallback: stri
         } else if (t.type === 'image') parent.append(node('span', '[Image: ' + (t.text || '') + ']'));
         else if (t.type === 'codespan') {
             const c = node('code', t.text);
-            if (localFile(t.text)) c.replaceChildren(link(t.text, t.text, open));
+            if (t.text && ticket(t.text)) c.replaceChildren(link(t.text, 'jira:' + t.text, open));
+            else if (localFile(t.text)) c.replaceChildren(link(t.text, t.text, open));
             parent.append(c);
         } else if (t.type === 'br') parent.append(node('br'));
         else if (['strong', 'em', 'del'].includes(t.type)) {
@@ -59,8 +53,19 @@ function inline(parent: HTMLElement, tokens: Token[] | undefined, fallback: stri
             parent.append(c);
         } else if (t.tokens) inline(parent, t.tokens, t.text || '', open);
         else {
-            const pieces = String(t.text ?? t.raw ?? '').split(/((?:[A-Za-z0-9_.@-]+[\\/])+[A-Za-z0-9_.@ -]+\.[A-Za-z0-9]+(?::\d+(?::\d+)?)?)/g);
-            for (const [i, x] of pieces.entries()) parent.append(i % 2 && localFile(x) ? link(x, x, open) : document.createTextNode(x));
+            const text = String(t.text ?? t.raw ?? '');
+            // Delimited Markdown destinations / code spans above can contain spaces.
+            // Don't consume adjacent words or link just a suffix of an absolute path.
+            const refs = /(?:file:\/\/\/|[A-Za-z]:[\\/]|\.{0,2}\/)?(?:[\p{L}\p{N}_.@%+-]+[\\/])+[\p{L}\p{N}_.@%+-]+\.[\w+-]+(?:#L?\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?|:\d+(?:[:-]\d+)?)?|\b[A-Z][A-Z0-9_]+-[1-9]\d*\b/gu;
+            let offset=0;
+            for (const match of text.matchAll(refs)) {
+                const i=match.index!, raw=match[0];
+                if (i && /[\w:/\\]/.test(text[i-1])) continue;
+                parent.append(document.createTextNode(text.slice(offset,i)));
+                parent.append(ticket(raw) ? link(raw,'jira:'+raw,open) : localFile(raw) ? link(raw,raw,open) : document.createTextNode(raw));
+                offset=i+raw.length;
+            }
+            parent.append(document.createTextNode(text.slice(offset)));
         }
     }
 }

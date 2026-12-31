@@ -1,5 +1,6 @@
 import { createSignal, Show } from 'solid-js';
 import type { Part, Actions } from './types';
+import { ToolTickets } from './ticket-text';
 import { localFile } from './markdown';
 
 const paths = {
@@ -42,7 +43,7 @@ export function ToolGroupLabel(p:{parts:Part[]}) {
 }
 function Field(p:{label:string;value:unknown;actions:Actions}) {
     const [all,setAll]=createSignal(false), value=()=>format(p.value);
-    return <section class="activity-field"><div class="activity-field-label"><span>{p.label}</span><button type="button" aria-label={'Copy '+p.label} onClick={()=>p.actions.copy(value())}>Copy</button></div><pre tabindex="0">{all()?value():value().slice(0,2400)}</pre><Show when={value().length>2400}><button type="button" onClick={()=>setAll(!all())}>{all()?'Show less':'Show full '+p.label.toLowerCase()}</button></Show></section>;
+    return <section class="activity-field"><div class="activity-field-label"><span>{p.label}</span><button type="button" aria-label={'Copy '+p.label} onClick={()=>p.actions.copy(value())}>Copy</button></div><pre tabindex="0"><ToolTickets text={all()?value():value().slice(0,2400)} actions={p.actions}/></pre><Show when={value().length>2400}><button type="button" onClick={()=>setAll(!all())}>{all()?'Show less':'Show full '+p.label.toLowerCase()}</button></Show></section>;
 }
 export function ToolPart(p:{part:Part;actions:Actions}) {
     const [open,setOpen]=createSignal(false), info=()=>presentation(p.part);
@@ -50,8 +51,8 @@ export function ToolPart(p:{part:Part;actions:Actions}) {
     const err=()=>p.part.errorText||p.part.stream?.stderr;
     return <details class="activity-row" onToggle={e=>setOpen(e.currentTarget.open)}>
         <summary title={[name(p.part),info().preview,phase(p.part)].filter(Boolean).join(' · ')}>
-            <span class="activity-kind"><Icon name={info().icon}/></span><span class="activity-title">{name(p.part)}</span>
-            <Show when={info().preview}><code>{info().preview}</code></Show>
+            <span class="activity-kind"><Icon name={info().icon}/></span><span class="activity-title"><ToolTickets text={name(p.part)} actions={p.actions}/></span>
+            <Show when={info().preview}><code><ToolTickets text={info().preview} actions={p.actions}/></code></Show>
             <small data-state={phase(p.part)}>{phase(p.part)}</small><span class="disclosure"><Icon name="chevron"/></span>
         </summary>
         <Show when={open()}><div class="activity-detail">

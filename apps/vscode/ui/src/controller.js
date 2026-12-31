@@ -627,7 +627,11 @@ export function startChat(mountView) {
             snapshotState();
         } else if (test && m.kind === 'testClick') {
             const target = m.target;
-            if (target === 'link') [...$('messages').querySelectorAll('.filelink')].find(b => b.textContent.endsWith(':2'))?.click();
+            if (target === 'replyReferenceGroup') {
+                const group=[...$('messages').querySelectorAll('.tools-group')].find(g=>g.querySelector('.activity-title')?.textContent==='shell');
+                if(group && !group.open) group.querySelector('summary').click();
+            } else if (target === 'replyReference') [...$('messages').querySelectorAll('.filelink')].find(b=>b.textContent===m.value && b.checkVisibility())?.click();
+            else if (target === 'link') [...$('messages').querySelectorAll('.filelink')].find(b => b.textContent.endsWith(':2'))?.click();
             else if (target === 'changes') {
                 if (!$('changeButton')) $('moreButton').click();
                 setTimeout(() => $('changeButton')?.click(), 50);
