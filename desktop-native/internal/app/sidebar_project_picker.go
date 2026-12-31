@@ -105,11 +105,8 @@ func projectOffers(ctx context.Context, rows []api.Workspace, open []inv.Folder)
 		if b, ok := snap.Trees[k]; ok {
 			o.root = inv.Key(b.Root)
 			o.child = !b.Main
-			if o.child && o.title == filepath.Base(f.Path) {
+			if o.child && (o.title == "" || o.title == "~" || o.title == filepath.Base(f.Path)) {
 				o.title = b.Branch
-			}
-			if o.child && o.title != b.Branch {
-				o.title += " · " + b.Branch
 			}
 		}
 		if o.child {

@@ -77,7 +77,13 @@ func (a *App) discoverProjects(force bool) {
 		prefs := loadProjectPrefs(home)
 		folders := inv.HerdrFolders()
 		offers := projectOffers(ctx, rows, folders)
-		branches, added := discoverLocal(ctx, rows, filepath.Join(home, "project-imports-v1.json"), c.CreateWorkspace, prefs.blocked())
+		herdrNames := map[string]string{}
+		for _, f := range folders {
+			if k := inv.Key(f.Path); k != "" && strings.TrimSpace(f.Name) != "" {
+				herdrNames[k] = f.Name
+			}
+		}
+		branches, added := discoverLocal(ctx, rows, filepath.Join(home, "project-imports-v1.json"), c.CreateWorkspace, prefs.blocked(), herdrNames)
 		a.update(func() {
 			d.busy = false
 			if a.client != c {
@@ -115,7 +121,11 @@ func (a *App) discoverProjects(force bool) {
 
 // Check the stable workspace IDs first, including archives. The private ledger
 // prevents a project the user removed from being silently imported on restart.
-func discoverLocal(ctx context.Context, rows []api.Workspace, ledger string, create func(context.Context, string, string) (*api.Workspace, error), skip map[string]bool) (map[string]projectBranch, bool) {
+func discoverLocal(ctx context.Context, rows []api.Workspace, ledger string, create func(context.Context, string, string) (*api.Workspace, error), skip map[string]bool, herdrNames ...map[string]string) (map[string]projectBranch, bool) {
+	var names map[string]string
+	if len(herdrNames) > 0 {
+		names = herdrNames[0]
+	}
 	seen := map[string]bool{}
 	old, err := os.ReadFile(ledger)
 	writable := os.IsNotExist(err) || err == nil
@@ -188,9 +198,32 @@ func discoverLocal(ctx context.Context, rows []api.Workspace, ledger string, cre
 		if !ok || !has || w.IsTemporary || r.IsTemporary || r.ArchivedAt != nil || w.ArchivedAt != nil {
 			continue
 		}
-		branches[w.ID] = projectBranch{w.ID, r.ID, wt.Branch, w.Path, wt.Main}
+		branches[w.ID] = projectBranch{w.ID, r.ID, checkoutLabel(wt, w, r, names), w.Path, wt.Main}
 	}
 	return branches, added
+}
+
+func checkoutLabel(wt inv.Checkout, w, root api.Workspace, herdrNames map[string]string) string {
+	base := filepath.Base(wt.Path)
+	pick := func(name string) string {
+		name = strings.TrimSpace(name)
+		if name == "" || name == "~" || name == base {
+			return ""
+		}
+		if wt.Main && (name == root.Name || name == filepath.Base(root.Path)) {
+			return ""
+		}
+		return name
+	}
+	if name := pick(herdrNames[inv.Key(wt.Path)]); name != "" {
+		return name
+	}
+	if !wt.Main {
+		if name := pick(w.Name); name != "" {
+			return name
+		}
+	}
+	return wt.Branch
 }
 func saveSeen(path string, seen map[string]bool) {
 	b, e := json.Marshal(seen)

@@ -356,4 +356,24 @@ func TestProjectOffersAndDiscoveryGroupWorktrees(t *testing.T) {
 	if !added || len(created) != 1 || inv.Key(created[0]) != inv.Key(child) || bs["wt-id"].Root != "dac-id" {
 		t.Fatalf("expected child worktree auto-import, added=%v created=%v bs=%v", added, created, bs)
 	}
+
+	// Prefer the Herdr space name over the raw Git branch name for child worktrees,
+	// while keeping the primary checkout's branch label when Herdr uses the repo name.
+	herdrNames := map[string]string{
+		inv.Key(main):  "d-a-c",
+		inv.Key(child): "DAC-3872 transaction enhancements",
+	}
+	bs, added = discoverLocal(context.Background(), rows, filepath.Join(root, "seen.json"), create, nil, herdrNames)
+	if added || bs["dac-id"].Label != "main" || bs["wt-id"].Label != "DAC-3872 transaction enhancements" {
+		t.Fatalf("expected Herdr child name and primary branch label, got %+v", bs)
+	}
+
+	// Project picker keeps the Herdr child name without appending the Git branch.
+	offers = projectOffers(context.Background(), nil, []inv.Folder{
+		{Path: main, Name: "d-a-c"},
+		{Path: child, Name: "DAC-3872 transaction enhancements"},
+	})
+	if len(offers) != 1 || len(offers[0].children) != 1 || offers[0].children[0].title != "DAC-3872 transaction enhancements" {
+		t.Fatalf("expected picker to prefer Herdr child name without branch suffix, got %+v", offers)
+	}
 }
