@@ -145,7 +145,7 @@ export PATH=$t/bin:$PATH
 step 'build almapack and the native app (signed, not notarized)'
 go build -o "$t/almapack" ./cmd/almapack
 cp -R "$fixture/minirepo" "$t/minirepo"
-(cd "$t/minirepo" && npm install --no-audit --no-fund --loglevel=error)
+(cd "$t/minirepo" && pnpm install --ignore-workspace --config.node-linker=hoisted --no-frozen-lockfile)
 # The helper apps origin ships (x4_machelpers.go), as stand-ins.
 for h in caltool/CalTool simtool/SimTool haptictool/HapticTool; do
 	app=$t/minirepo/${h%/*}/${h#*/}.app
@@ -172,9 +172,9 @@ grep -q "^path: $(basename "$zip")$" "$rel/latest-mac.yml" || fail 'latest-mac.y
 step "build the old Electron app $old and sign it with the same identity"
 mkdir -p "$t/fx"
 (cd "$fixture" && tar cf - --exclude=./minirepo --exclude=./node_modules --exclude=./out --exclude=./dist .) | tar xf - -C "$t/fx"
-(cd "$t/fx" && npm install --no-audit --no-fund --loglevel=error && node build.mjs &&
+(cd "$t/fx" && pnpm install --ignore-workspace --config.node-linker=hoisted --no-frozen-lockfile && node build.mjs &&
 	CSC_IDENTITY_AUTO_DISCOVERY=false Z1_FEED_URL="http://127.0.0.1:$port/" Z1_OUT="$t/old" \
-		npx electron-builder --mac dir --arm64 --config electron-builder.config.cjs --publish never)
+		pnpm exec electron-builder --mac dir --arm64 --config electron-builder.config.cjs --publish never)
 oldapp=$(ls -d "$t"/old/mac*/Alma.app)
 if [ ! -f "$oldapp/Contents/Resources/app-update.yml" ]; then
 	# What electron-builder writes for the generic provider.

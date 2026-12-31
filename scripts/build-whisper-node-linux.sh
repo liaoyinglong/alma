@@ -15,7 +15,7 @@ set -euo pipefail
 out=$(realpath -m "${1:?usage: $0 <out.node> [whisper.node dir]}")
 src=$(realpath "${2:-node_modules/@fugood/whisper.node}")
 ver=$(node -p "require('$src/package.json').version")
-sha=$(npm view "@fugood/whisper.node@$ver" gitHead)
+sha=$(pnpm view "@fugood/whisper.node@$ver" gitHead)
 [ -n "$sha" ] || { echo "no gitHead for @fugood/whisper.node@$ver" >&2; exit 1; }
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -38,8 +38,8 @@ fs.writeFileSync("CMakeLists.txt", s.replace(target, target + "\nif (CMAKE_SYSTE
 '
 fi
 # CMakeLists.txt applies scripts/whisper.cpp.patch to the submodule itself.
-npm install --no-save --no-package-lock --no-audit --no-fund --ignore-scripts --loglevel=error cmake-js@7 node-addon-api@8
-npx --no-install cmake-js rebuild \
+pnpm add --ignore-scripts --config.node-linker=hoisted cmake-js@7 node-addon-api@8
+pnpm exec cmake-js rebuild \
 	--CDGGML_NATIVE=OFF --CDGGML_OPENMP=OFF \
 	--CDGGML_AVX=ON --CDGGML_AVX2=ON --CDGGML_FMA=ON --CDGGML_F16C=ON \
 	-p "$(nproc)"

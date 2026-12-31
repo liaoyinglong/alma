@@ -48,8 +48,8 @@ try {
     if (-not $Repo) {
         Copy-Item -Recurse 'scripts\z1-electron-fixture\minirepo' "$t\minirepo"
         Push-Location "$t\minirepo"
-        npm install --no-audit --no-fund --loglevel=error
-        if ($LASTEXITCODE) { Fail 'npm install (minirepo)' }
+        pnpm install --ignore-workspace --config.node-linker=hoisted --no-frozen-lockfile
+        if ($LASTEXITCODE) { Fail 'pnpm install (minirepo)' }
         Pop-Location
         $Repo = "$t\minirepo"
         $extra = @('-server-patches', 'none', '-vendor', 'none')

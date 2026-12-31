@@ -1,0 +1,20 @@
+id: only-pnpm-javascript
+language: JavaScript
+severity: error
+message: Use pnpm for the repository's own commands.
+files:
+  - scripts/**
+  - apps/vscode/**
+  - desktop-native/scripts/**
+ignores:
+  - '**/*.test.*'
+  - '**/test/**'
+rule:
+  any:
+    - pattern: '$CALL($COMMAND, $$$ARGS)'
+    - pattern: '$CALL($COMMAND)'
+constraints:
+  CALL:
+    regex: '^(?:(?:child_process|cp)\.)?(?:spawn|spawnSync|exec|execSync|execFile|execFileSync|run|runSync|command)$'
+  COMMAND:
+    regex: '^["\x27`]((?:npm|npx|yarn)(?:[[:space:]"\x27`]|\.cmd["\x27`])|bun[[:space:]]+(?:install|add|x|run))'

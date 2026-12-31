@@ -59,11 +59,6 @@ jobs:
         with:
           go-version-file: server-go/go.mod
           cache-dependency-path: server-go/go.sum
-      - name: Isolated host test dependencies
-        if: env.RUN_HOST == 'true'
-        run: |
-          mkdir -p apps/vscode/test/.deps
-          npm install --prefix apps/vscode/test/.deps ws@8
       - name: Download VS Code and virtual display
         id: code_download
         if: env.RUN_HOST == 'true'

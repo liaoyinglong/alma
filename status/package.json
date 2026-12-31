@@ -1,12 +1,13 @@
 {
     "name": "alma-status",
     "private": true,
+    "packageManager": "pnpm@10.14.0",
     "description": "status.alma.now — checks Alma's relay, TURN, updates, website and accounts every minute",
     "type": "module",
     "scripts": {
         "test": "node --test test/*.test.mjs",
-        "dev": "npx wrangler@4 dev --test-scheduled",
-        "deploy": "npx wrangler@4 deploy"
+        "dev": "pnpm dlx wrangler@4.156.0 dev --test-scheduled",
+        "deploy": "pnpm dlx wrangler@4.156.0 deploy"
     },
     "engines": {
         "node": ">=20"

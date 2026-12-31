@@ -89,8 +89,8 @@ try {
     if ($LASTEXITCODE) { Fail 'go build' }
     Copy-Item -Recurse "$fixture\minirepo" "$t\minirepo"
     Push-Location "$t\minirepo"
-    npm install --no-audit --no-fund --loglevel=error
-    if ($LASTEXITCODE) { Fail 'npm install (minirepo)' }
+    pnpm install --ignore-workspace --config.node-linker=hoisted --no-frozen-lockfile
+    if ($LASTEXITCODE) { Fail 'pnpm install (minirepo)' }
     Pop-Location
     & "$t\almapack.exe" -repo "$t\minirepo" -version $new -server-patches none -vendor none -feed-url "http://127.0.0.1:$Port/" -out "$t\native"
     if ($LASTEXITCODE) { Fail "almapack $new" }
@@ -104,13 +104,13 @@ try {
     New-Item -ItemType Directory "$t\fx" | Out-Null
     Get-ChildItem $fixture -Exclude minirepo, node_modules, out, dist | Copy-Item -Destination "$t\fx" -Recurse
     Push-Location "$t\fx"
-    npm install --no-audit --no-fund --loglevel=error
-    if ($LASTEXITCODE) { Fail 'npm install (fixture)' }
+    pnpm install --ignore-workspace --config.node-linker=hoisted --no-frozen-lockfile
+    if ($LASTEXITCODE) { Fail 'pnpm install (fixture)' }
     node build.mjs
     if ($LASTEXITCODE) { Fail 'esbuild' }
     $env:Z1_FEED_URL = "http://127.0.0.1:$Port/"
     $env:Z1_OUT = "$t\old"
-    npx electron-builder --win --x64 --config electron-builder.config.cjs --publish never
+    pnpm exec electron-builder --win --x64 --config electron-builder.config.cjs --publish never
     if ($LASTEXITCODE) { Fail 'electron-builder' }
     Pop-Location
     $setupOld = "$t\old\alma-$old-win-x64.exe"

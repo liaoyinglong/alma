@@ -24,19 +24,19 @@ can't connect sees whether the relay is down or their route to it is.
 
 ```sh
 cd status
-npm test                       # node:test, no dependencies
-npm run dev                    # wrangler dev; trigger a run with
+pnpm test                       # node:test, no dependencies
+pnpm run dev                    # wrangler dev; trigger a run with
 curl 'http://localhost:8787/__scheduled?cron=*+*+*+*+*'
 ```
 
 ## Deploy
 
 ```sh
-cd status && npm run deploy    # wrangler deploy; custom domain status.alma.now
+cd status && pnpm run deploy    # wrangler deploy; custom domain status.alma.now
 ```
 
 The TURN probe needs the relay's Cloudflare TURN key as two secrets:
-`npx wrangler@4 secret put TURN_KEY_ID` and `… TURN_KEY_API_TOKEN`.
+`pnpm dlx wrangler@4.156.0 secret put TURN_KEY_ID` and `… TURN_KEY_API_TOKEN`.
 
 Results live in one SQLite Durable Object (`StatusStore`): raw runs for two
 days, per-day run counts and incidents for about 100 days.

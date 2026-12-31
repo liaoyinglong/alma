@@ -23,7 +23,7 @@ if [ -n "${1:-}" ]; then
 	set --
 else
 	cp -r scripts/z1-electron-fixture/minirepo "$t/minirepo"
-	(cd "$t/minirepo" && npm install --no-audit --no-fund --loglevel=error)
+	(cd "$t/minirepo" && pnpm install --ignore-workspace --config.node-linker=hoisted --no-frozen-lockfile)
 	repo=$t/minirepo
 	set -- -server-patches none -vendor none
 fi

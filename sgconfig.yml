@@ -1,0 +1,4 @@
+ruleDirs:
+  - rules/package-manager
+testConfigs:
+  - testDir: rule-tests

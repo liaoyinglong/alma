@@ -12,11 +12,11 @@ in that repo. Changes to the relay itself land there first, then get pinned here
 
 ```sh
 cd relay-server
-npm ci
-npm run deploy        # wrangler deploy, from cloudflare/
+ppnpm install --frozen-lockfile
+pnpm run deploy        # wrangler deploy, from cloudflare/
 ```
 
-To upgrade, bump the tag in `package.json`, run `npm install`, run Alma's relay
+To upgrade, bump the tag in `package.json`, run `pnpm install`, run Alma's relay
 tests (below), and deploy.
 
 What relay.alma.now sets on top of the defaults:

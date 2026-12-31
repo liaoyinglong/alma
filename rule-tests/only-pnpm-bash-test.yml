@@ -1,0 +1,11 @@
+id: only-pnpm-bash
+valid:
+  - "pnpm install --frozen-lockfile"
+  - "echo 'npm install'"
+invalid:
+  - "npm ci"
+  - "cd app && npx tsc"
+  - "CI=1 yarn install"
+  - "bun install"
+  - "sudo npm install"
+  - "command npx tsc"

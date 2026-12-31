@@ -1,0 +1,11 @@
+id: only-pnpm-typescript
+valid:
+  - "spawn('pnpm', ['install'])"
+  - "new URL('https://registry.npmjs.org')"
+  - "const example = 'npm install';"
+  - "spawn(userCommand, args)"
+invalid:
+  - "spawn('npm', ['install'])"
+  - "execSync('npx tsx script.ts')"
+  - "run('yarn', ['build'])"
+  - "spawnSync('npm.cmd', ['ci'])"

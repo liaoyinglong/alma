@@ -1,11 +1,11 @@
-#!/usr/bin/env npx tsx
+#!/usr/bin/env -S pnpm exec tsx
 /**
  * Convert base46 Lua themes to JSON
  *
  * This script fetches all base46 themes from NvChad's GitHub repository
  * and converts them to a single JSON file for use in Alma.
  *
- * Usage: npx tsx scripts/convert-base46-themes.ts
+ * Usage: pnpm exec tsx scripts/convert-base46-themes.ts
  */
 
 import * as fs from 'fs';

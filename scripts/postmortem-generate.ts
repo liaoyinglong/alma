@@ -1,4 +1,4 @@
-#!/usr/bin/env npx tsx
+#!/usr/bin/env -S pnpm exec tsx
 
 /**
  * Post-release Postmortem Generator
@@ -8,10 +8,10 @@
  * Uses the DeepSeek API (OpenAI-compatible Chat Completions endpoint).
  *
  * Usage:
- *   DEEPSEEK_API_KEY=xxx npx tsx scripts/postmortem-generate.ts [base_ref] [head_ref]
+ *   DEEPSEEK_API_KEY=xxx pnpm exec tsx scripts/postmortem-generate.ts [base_ref] [head_ref]
  *
  * Example:
- *   npx tsx scripts/postmortem-generate.ts v0.0.200 v0.0.205
+ *   pnpm exec tsx scripts/postmortem-generate.ts v0.0.200 v0.0.205
  */
 
 import OpenAI from 'openai';
@@ -413,8 +413,8 @@ async function main() {
     const dryRun = process.argv.includes('--dry-run');
 
     if (!baseRef) {
-        console.error('Usage: npx tsx scripts/postmortem-generate.ts <base_ref> [head_ref] [--dry-run]');
-        console.error('Example: npx tsx scripts/postmortem-generate.ts v0.0.200 v0.0.205');
+        console.error('Usage: pnpm exec tsx scripts/postmortem-generate.ts <base_ref> [head_ref] [--dry-run]');
+        console.error('Example: pnpm exec tsx scripts/postmortem-generate.ts v0.0.200 v0.0.205');
         process.exit(1);
     }
 

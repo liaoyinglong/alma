@@ -44,7 +44,8 @@ chmod +x "$ALMA_DIR/node-linux-$NODE_ARCH"
 [ -e "$ALMA_DIR/node-linux-x64" ] || ln -s "node-linux-$NODE_ARCH" "$ALMA_DIR/node-linux-x64"
 
 step "pnpm $PNPM_VERSION"
-npm install -g "pnpm@$PNPM_VERSION" >/dev/null
+corepack enable
+corepack prepare "pnpm@$PNPM_VERSION" --activate
 pnpm --version
 
 step "dependencies"
@@ -60,8 +61,8 @@ export npm_config_nodedir=/usr/local
 # (A blanket `pnpm rebuild` dies with spawn E2BIG on this tree.)
 pnpm install --frozen-lockfile --ignore-scripts
 node scripts/patch-ai-clone.mjs
-npx patch-package >/dev/null 2>&1 || true
-npm rebuild better-sqlite3 node-pty
+pnpm exec patch-package >/dev/null 2>&1 || true
+pnpm rebuild better-sqlite3 node-pty
 node -e "require('better-sqlite3')(':memory:').prepare('select 1 as ok').get(); require('node-pty'); console.log('native modules ok')"
 
 step "headless bundle"

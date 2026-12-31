@@ -9,6 +9,8 @@
   "homepage": "https://alma.now",
   "main": "out/main.mjs",
   "private": true,
+  "packageManager": "pnpm@10.14.0",
+  "pnpm": { "onlyBuiltDependencies": ["electron", "esbuild"] },
   "dependencies": {
     "electron-updater": "6.6.2"
   },

@@ -1,0 +1,13 @@
+id: only-pnpm-go
+language: Go
+severity: error
+message: Use pnpm for repository packaging commands.
+files:
+  - desktop-native/cmd/almapack/**
+rule:
+  any:
+    - pattern: 'exec.Command($COMMAND, $$$ARGS)'
+    - pattern: 'command($DIR, $ENV, $COMMAND, $$$ARGS)'
+constraints:
+  COMMAND:
+    regex: '^"(npm|npx|yarn)(\.cmd)?"$'

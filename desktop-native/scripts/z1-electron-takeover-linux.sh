@@ -93,7 +93,7 @@ sudo -n true || fail 'needs passwordless sudo'
 step 'build almapack and the native app'
 go build -o "$t/almapack" ./cmd/almapack
 cp -r "$fixture/minirepo" "$t/minirepo"
-(cd "$t/minirepo" && npm install --no-audit --no-fund --loglevel=error)
+(cd "$t/minirepo" && pnpm install --ignore-workspace --config.node-linker=hoisted --no-frozen-lockfile)
 "$t/almapack" -repo "$t/minirepo" -version $new -server-patches none -vendor none -rpm=false \
 	-feed-url "http://127.0.0.1:$port/" -out "$t/native"
 rel=$t/native/release
@@ -106,8 +106,8 @@ grep -q "^path: $(basename "$img")$" "$rel/latest-linux.yml" || fail 'latest-lin
 step "build the old Electron app $old"
 mkdir -p "$t/fx"
 (cd "$fixture" && tar cf - --exclude=./minirepo --exclude=./node_modules --exclude=./out --exclude=./dist .) | tar xf - -C "$t/fx"
-(cd "$t/fx" && npm install --no-audit --no-fund --loglevel=error && node build.mjs &&
-	Z1_FEED_URL="http://127.0.0.1:$port/" Z1_OUT="$t/old" npx electron-builder --linux deb AppImage --x64 \
+(cd "$t/fx" && pnpm install --ignore-workspace --config.node-linker=hoisted --no-frozen-lockfile && node build.mjs &&
+	Z1_FEED_URL="http://127.0.0.1:$port/" Z1_OUT="$t/old" pnpm exec electron-builder --linux deb AppImage --x64 \
 		--config electron-builder.config.cjs --publish never)
 oldimg=$(ls "$t/old"/alma-$old-linux-*.AppImage)
 olddeb=$(ls "$t/old"/alma-$old-linux-*.deb)
