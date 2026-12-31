@@ -29,6 +29,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/i18n"
 	"github.com/yetone/alma/desktop-native/internal/ledger"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
@@ -567,7 +568,7 @@ func (a *App) fetchThreads() {
 				return
 			}
 			if err != nil {
-				a.showError("Couldn't load chats: " + err.Error())
+				a.showError(i18n.T("errors.loadChats", "Couldn't load chats: {{error}}", "error", err.Error()))
 				return
 			}
 			live := ts[:0:0]
@@ -722,6 +723,9 @@ func (a *App) loadSettingsRun(c *api.Client, seq uint64, reqCtx context.Context,
 // lives in this computer's settings and rcSync copies it from the parent
 // every frame, so the parent switches it.
 func (a *App) setSidebarMode(mode string) {
+	if a.rcAllShown() {
+		a.rcShowHost(a.rcHostID()) // rc_allhosts.go: All computers has one layout
+	}
 	a.sidebarMode = mode
 	if mode == "smart" {
 		a.sb.smart.autoTriggered = false

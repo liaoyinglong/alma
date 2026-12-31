@@ -23,7 +23,11 @@ func (a *App) sidebar(c *ui.Context, p *theme.Palette, op float32) {
 		a.rcRoot().hdsSidebar(c, p, op)
 		return
 	}
-	switch a.sidebarMode {
+	mode := a.sidebarMode
+	if a.rcAllOn() {
+		mode = "" // every computer's chats have one layout (rc_allhosts.go)
+	}
+	switch mode {
 	case "project":
 		a.sbProjectCard(c, p, op)
 	case "gtd":
@@ -62,7 +66,11 @@ func (a *App) sbSimpleCard(c *ui.Context, p *theme.Palette, op float32) {
 		if !collapsed {
 			a.hdsToggle(c, p, 0) // Alma/Herdr (hds_toggle.go)
 		}
-		a.threadListView(c, p, collapsed)
+		if a.rcAllOn() {
+			a.rcAllList(c, p) // rc_allhosts.go
+		} else {
+			a.threadListView(c, p, collapsed)
+		}
 		if !collapsed {
 			a.sbFooter(c, p)
 		}
@@ -467,6 +475,9 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 	case menuOpen || hovered:
 		row.Background(sbHoverFill(p))
 	}
+	if !renaming && !collapsed {
+		a.sbPairDropTarget(p, row, t) // sb_groups.go
+	}
 	fg := p.SidebarForeground
 	if active || sideActive {
 		fg = p.SidebarAccFg
@@ -483,9 +494,16 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 		if nestedChild {
 			leadNestConnector(c, p, denH)
 		}
+		show := hovered || menuOpen || a.armedDelete == id || a.sb.sz.rowMenu == id // ThreadDeleteButton: group-hover only, renaming or not
 		titleLine := func() {
-			// lead_nest.go: a lead folds its threads
-			foldClicked = a.leadNestChevron(c, p, id, fg)
+			var arrow func()
+			if a.leadHub().nest.kids[id] > 0 { // lead_nest.go: a lead folds its threads
+				arrow = func() {
+					var over bool
+					foldClicked, over = a.sbNestFold(c, id, fg)
+					show = a.sbFoldStill(id, over, show)
+				}
+			}
 
 			var marks []sbInk // the torch lights the row's icons with its title
 			var lit *sbLit
@@ -504,6 +522,9 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 			}
 			if renaming {
 				a.sbRenameInput(c, p, id, title, fg)
+				if arrow != nil {
+					arrow()
+				}
 			} else {
 				// MinWidth(0): the title gives way to the row's end. At its
 				// min-content width (its longest word) a narrow sidebar pushed
@@ -512,10 +533,17 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 				// Grow's 0, so a narrow row shortens the project tag before
 				// the title.
 				wt, fg := a.sbTitleFace(p, id, active || sideActive, a.threadUnread(id), fg)
-				tt := ui.Text(c, m1TitleText(c, id, title)).Grow(1).MinWidth(0).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
-					FontSize(mgText).LineHeight(lhSm).FontWeight(wt).TextColor(fg)
+				var tt ui.Element
+				box := sbFoldAfter(c, func() ui.Element {
+					tt = ui.Text(c, m1TitleText(c, id, title)).TextAlign(ui.Start).MaxLines(1).Ellipsis("…").
+						FontSize(mgText).LineHeight(lhSm).FontWeight(wt).TextColor(fg)
+					return tt
+				}, arrow)
 				if w, _ := c.MeasureText(0, ui.Span{Text: title, Size: mgText, Weight: wt}); w > 0 {
-					tt.Basis(w)
+					if arrow != nil {
+						w += sbFoldGap + sbFoldW
+					}
+					box.Basis(w)
 				}
 				m1TitleDecorate(c, p, tt, id, title, false, false)                      // m1_title.go: thinking shimmer, typewriter caret
 				lit = a.sbLamp(c, p, row, tt, id, fg, active || sideActive || menuOpen) // sidebar_lamp.go
@@ -534,17 +562,9 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 			}
 			lit.lightAll(a.sbDraftPen(c, p, id, 12))
 		}
-		show := hovered || menuOpen || a.armedDelete == id || a.sb.sz.rowMenu == id // ThreadDeleteButton: group-hover only, renaming or not
-		split := !a.sbBusy(id) && a.sbInSplit(id)
-		end := jump > 0 || show && !split || a.sbBusy(id) || a.threadUnread(id) && !(split && hovered)
-		if !end && !x.any() {
-			row.PaddingEnd(sbHeadEnd)
-		}
+		var col ui.Element
 		if x.any() {
-			col := ui.Column(c).Grow(1).MinWidth(0)
-			if !end {
-				col.PaddingEnd(sbHeadEnd - sbRowBtnEnd)
-			}
+			col = ui.Column(c).Grow(1).MinWidth(0)
 			col.Children(func() {
 				ui.Row(c).Gap(4.875).AlignItems(ui.Center).Children(titleLine)
 				a.sbPartnerLine(c, p, id, x, 13)
@@ -552,6 +572,15 @@ func (a *App) threadRow(c *ui.Context, p *theme.Palette, t *api.Thread, collapse
 			})
 		} else {
 			titleLine()
+		}
+		split := !a.sbBusy(id) && a.sbInSplit(id)
+		end := jump > 0 || show && !split || a.sbBusy(id) || a.threadUnread(id) && !(split && hovered)
+		switch {
+		case end:
+		case x.any():
+			col.PaddingEnd(sbHeadEnd - sbRowBtnEnd)
+		default:
+			row.PaddingEnd(sbHeadEnd)
 		}
 		switch {
 		case jump > 0:

@@ -425,6 +425,11 @@ func (a *App) cmpModelMenu(c *ui.Context, p *theme.Palette, anchor ui.Element, k
 					a.cmpCloseSub()
 				}
 			})
+			if len(items) == 0 && a.cmp.modelQ == "" && a.cvNoModel() && a.client != nil {
+				// Nothing to find yet: say what is missing, and where it is.
+				ui.Row(c).Padding(19.5, 13, 13, 13).Justify(ui.Center).Children(func() { a.cmpNoModelHint(c, p) })
+				return
+			}
 			if len(items) == 0 {
 				ui.Text(c, i18n.T("chat.noModelFound", "No model found.")).FontSize(textSm).LineHeight(lhSm).
 					TextColor(p.MutedForeground).TextAlign(ui.Center).Padding(19.5, 0)

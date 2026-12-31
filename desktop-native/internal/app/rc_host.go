@@ -73,6 +73,8 @@ type rcState struct {
 	// aligned: the two remembered picks (this one and Herdr's, kept apart
 	// before one computer served both sides) were made one, once.
 	aligned bool
+	// all is the list of every computer's chats (rc_allhosts.go).
+	all rcAllState
 
 	// On a remote chat: the host's own sidebar settings (rcHostUIKeys of
 	// its settings.ui), read when its chat connects. Its sidebar reads
