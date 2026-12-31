@@ -2,6 +2,7 @@ package app
 
 import (
 	"strings"
+	"unicode"
 )
 
 // The split viewer is a projection of Alma's recorded edits or the exact
@@ -94,7 +95,8 @@ func (d *sideDiffDoc) header(text string, change bool) {
 }
 
 // appendHunk converts the unified edit script into two display sequences.
-// Each contiguous edit run is paired, in source order, to max(D,A) rows.
+// Each contiguous edit run is aligned in source order, with extra peers
+// kept absent when a nearby line is a more plausible replacement.
 // Missing sides remain absent, not blank lines or invented numbers. In
 // unified mode removals precede additions, as in the original patch.
 func (d *sideDiffDoc) appendHunk(lines []artGLine, oldN, newN int, noEOL map[int]bool) {
@@ -127,17 +129,21 @@ func (d *sideDiffDoc) appendHunk(lines []artGLine, oldN, newN int, noEOL map[int
 			d.changes = append(d.changes, len(d.rows))
 			d.unifiedChanges = append(d.unifiedChanges, len(d.unified))
 		}
-		for i := 0; i < min(len(dels), len(adds)); i++ {
-			a, b := artExpandTabs(dels[i].text), artExpandTabs(adds[i].text)
-			dels[i].markStart, dels[i].markEnd, adds[i].markStart, adds[i].markEnd = sideDiffChangedRange(a, b)
-		}
-		for j := 0; j < max(len(dels), len(adds)) && len(d.rows) < sideDiffMaxRows; j++ {
-			r := sideDiffRow{}
-			if j < len(dels) {
-				r.left = dels[j]
+		for _, pair := range sideDiffPairs(dels, adds) {
+			if len(d.rows) >= sideDiffMaxRows {
+				d.truncated = true
+				break
 			}
-			if j < len(adds) {
-				r.right = adds[j]
+			r := sideDiffRow{}
+			if pair.old >= 0 && pair.new >= 0 {
+				a, b := artExpandTabs(dels[pair.old].text), artExpandTabs(adds[pair.new].text)
+				dels[pair.old].markStart, dels[pair.old].markEnd, adds[pair.new].markStart, adds[pair.new].markEnd = sideDiffChangedRange(a, b)
+			}
+			if pair.old >= 0 {
+				r.left = dels[pair.old]
+			}
+			if pair.new >= 0 {
+				r.right = adds[pair.new]
 			}
 			d.rows = append(d.rows, r)
 		}
@@ -329,4 +335,120 @@ func sideDiffChangedRange(a, b string) (as, ae, bs, be int) {
 		q++
 	}
 	return len(string(x[:p])), len(string(x[:len(x)-q])), len(string(y[:p])), len(string(y[:len(y)-q]))
+}
+
+// The line-level Myers script is authoritative. This optional second pass
+// aligns *within* an existing replacement run: similar statements across
+// inserted lines stay together, as in a split editor. It never changes
+// the original patch order/counts. Bounded dynamic programming applies
+// only to small runs; a generated/unrelated large block remains positional.
+const sideDiffAlignCells = 4096
+
+type sideDiffPair struct{ old, new int } // -1 denotes a missing peer
+type sideDiffShape struct {
+	text   []rune
+	tokens map[string]int
+	n      int
+}
+
+func sideDiffShapeOf(s string) sideDiffShape {
+	s = strings.TrimSpace(s)
+	v := sideDiffShape{text: []rune(s), tokens: map[string]int{}}
+	for _, token := range strings.FieldsFunc(s, func(r rune) bool { return !(unicode.IsLetter(r) || unicode.IsNumber(r) || r == '_') }) {
+		v.tokens[token]++
+		v.n++
+	}
+	return v
+}
+func sideDiffSimilarity(a, b sideDiffShape) float32 {
+	p, q := 0, 0
+	for p < min(len(a.text), len(b.text)) && a.text[p] == b.text[p] {
+		p++
+	}
+	for q < min(len(a.text)-p, len(b.text)-p) && a.text[len(a.text)-q-1] == b.text[len(b.text)-q-1] {
+		q++
+	}
+	if len(a.text) == 0 && len(b.text) == 0 {
+		return 1
+	}
+	edge := float32(p+q) / float32(max(1, max(len(a.text), len(b.text))))
+	common := 0
+	for k, n := range a.tokens {
+		common += min(n, b.tokens[k])
+	}
+	word := float32(common) / float32(max(1, max(a.n, b.n)))
+	return max(edge, word*.82)
+}
+func sideDiffPairs(before, after []sideDiffCell) []sideDiffPair {
+	n, m := len(before), len(after)
+	if n == 0 || m == 0 || n > sideDiffAlignCells/max(1, m) || n+m > 512 {
+		out := make([]sideDiffPair, 0, max(n, m))
+		for i := 0; i < max(n, m); i++ {
+			p := sideDiffPair{-1, -1}
+			if i < n {
+				p.old = i
+			}
+			if i < m {
+				p.new = i
+			}
+			out = append(out, p)
+		}
+		return out
+	}
+	left, right := make([]sideDiffShape, n), make([]sideDiffShape, m)
+	for i, c := range before {
+		left[i] = sideDiffShapeOf(c.text)
+	}
+	for i, c := range after {
+		right[i] = sideDiffShapeOf(c.text)
+	}
+	stride := m + 1
+	cost := make([]float32, (n+1)*(m+1))
+	step := make([]byte, n*m)
+	for i := n - 1; i >= 0; i-- {
+		for j := m - 1; j >= 0; j-- {
+			// A low positive baseline pairs otherwise unrelated individual
+			// replacements, but lets strong similarities win over gaps.
+			pair := 1 + 6*sideDiffSimilarity(left[i], right[j]) + cost[(i+1)*stride+j+1]
+			del, add := cost[(i+1)*stride+j], cost[i*stride+j+1]
+			at := i*stride + j
+			switch {
+			case pair >= del && pair >= add:
+				cost[at] = pair
+				step[i*m+j] = 'p'
+			case del >= add:
+				cost[at] = del
+				step[i*m+j] = 'd'
+			default:
+				cost[at] = add
+				step[i*m+j] = 'a'
+			}
+		}
+	}
+	out := make([]sideDiffPair, 0, max(n, m))
+	i, j := 0, 0
+	for i < n || j < m {
+		switch {
+		case i == n:
+			out = append(out, sideDiffPair{-1, j})
+			j++
+		case j == m:
+			out = append(out, sideDiffPair{i, -1})
+			i++
+		default:
+			switch step[i*m+j] {
+			case 'p':
+				out = append(out, sideDiffPair{i, j})
+				i++
+				j++
+			case 'd':
+				out = append(out, sideDiffPair{i, -1})
+				i++
+			default:
+				out = append(out, sideDiffPair{-1, j})
+				j++
+			}
+		}
+	}
+	return out
 }

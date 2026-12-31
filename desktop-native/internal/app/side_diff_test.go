@@ -163,6 +163,36 @@ func sideDiffNeed(t *testing.T, tt *ui.Tester, text string) ui.Rect {
 	return rs[len(rs)-1]
 }
 
+func TestSideDiffSimilarityPadding(t *testing.T) {
+	old, next := sideDiffFixtureText()
+	d := sideDiffSnapshot("request.ts", "excerpt", old, next, 1, nil)
+	found, insert := false, false
+	for _, r := range d.rows {
+		if strings.Contains(r.left.text, "return fetch") {
+			if !strings.Contains(r.right.text, "return fetch") {
+				t.Fatalf("return paired with unrelated insertion: %+v", r)
+			}
+			found = true
+		}
+		if strings.Contains(r.right.text, "const headers =") {
+			if r.left.present {
+				t.Fatalf("inserted headers should have absent peer: %+v", r)
+			}
+			insert = true
+		}
+	}
+	if !found || !insert {
+		t.Fatal("expected paired return and independent insertion")
+	}
+	// Bound the optional similarity table: large replacement runs remain
+	// in deterministic source order without quadratic work.
+	a, b := make([]sideDiffCell, 1000), make([]sideDiffCell, 999)
+	pairs := sideDiffPairs(a, b)
+	if len(pairs) != 1000 || pairs[998] != (sideDiffPair{998, 998}) || pairs[999] != (sideDiffPair{999, -1}) {
+		t.Fatal("large run fallback lost a source row")
+	}
+}
+
 func TestSideDiffChangesNative(t *testing.T) {
 	old, next := sideDiffFixtureText()
 	for _, dark := range []bool{false, true} {
@@ -193,6 +223,15 @@ func TestSideDiffChangesNative(t *testing.T) {
 			r := sideDiffNeed(t, tt, "  timeoutMs: number;")
 			if l.X >= r.X || l.Y != r.Y {
 				t.Fatalf("rows not aligned: %+v %+v", l, r)
+			}
+			returnBefore := sideDiffNeed(t, tt, "  return fetch(input.endpoint, { method });")
+			returnAfter := sideDiffNeed(t, tt, "  return fetch(input.endpoint, { method, headers });")
+			if returnBefore.Y != returnAfter.Y {
+				t.Fatalf("similar return statements not aligned: %+v %+v", returnBefore, returnAfter)
+			}
+			inserted := sideDiffNeed(t, tt, "  const headers = input.headers ?? {};")
+			if inserted.Y >= returnAfter.Y || inserted.Y <= l.Y {
+				t.Fatal("insertion misplaced in paired view")
 			}
 			artThumbShot(t, tt, "side-diff-changes-"+label)
 			hs := sideDiffNeed(t, tt, "Scroll both code panes horizontally")
