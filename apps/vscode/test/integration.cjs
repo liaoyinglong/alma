@@ -40,9 +40,12 @@ async function run() {
         metadata: { depth },
         message: { id, role, parts: [{ type: 'text', text: content }] },
     });
+    const replyPath=path.join(root,'src','app','[locale]','(standalone)','questions.ts');
+    await fs.mkdir(path.dirname(replyPath),{recursive:true});
+    await fs.writeFile(replyPath,'export const first = 1;\nexport const second = 2;\n');
     const messages = [
         message('m1', 'user', 'Review this change in src/App.tsx.', 0),
-        message('m2', 'assistant', 'The implementation is in [src/App.tsx:2](src/App.tsx:2).\n\nUse the existing shared type.\n\nSee [selected lines](' + vscode.Uri.file(path.join(root,'src/App.tsx')).toString() + '#L1C3-L2C5) for DAC-3903.', 1),
+        message('m2', 'assistant', 'The implementation is in [src/App.tsx:2](src/App.tsx:2).\n\nUse the existing shared type.\n\nSee [selected lines](' + vscode.Uri.file(replyPath).toString() + '#L1C3-L2C5) for DAC-3903.', 1),
     ];
     await fs.mkdir(path.join(root,'other-worktree'));
     const workspaces = [{ id: 'fixture-project', name: 'Alma demo checkout', path: root, showInList: true },
@@ -386,7 +389,7 @@ async function run() {
         await chat.tell({kind:'testClick',target:'replyReference',value:'selected lines'});
         await until(()=>vscode.window.activeTextEditor?.selection.start.character===2 && vscode.window.activeTextEditor?.selection.end.character===4,'real file URI and selection');
         const selected = vscode.window.activeTextEditor;
-        assert.equal(selected.document.uri.fsPath,path.join(root,'src/App.tsx')); assert.equal(selected.selection.start.line,0); assert.equal(selected.selection.end.line,1);
+        assert.equal(selected.document.uri.fsPath,replyPath); assert.equal(selected.selection.start.line,0); assert.equal(selected.selection.end.line,1);
         const destinations=[]; const originalOpen=chat.openExternal;
         try {
             chat.openExternal=uri=>{destinations.push(uri.toString());return Promise.resolve(true)};
