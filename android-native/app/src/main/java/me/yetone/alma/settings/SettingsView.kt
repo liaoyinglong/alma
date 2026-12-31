@@ -576,13 +576,23 @@ private fun VersionRow() {
             detectTapGestures(onLongPress = { Haptics.impact(Haptics.Impact.Light); menu = true })
         },
     ) {
-        Labeled("Version", Platform.versionString)
+        if (Platform.buildMeta.isNotBlank()) {
+            IosRow {
+                Column(Modifier.weight(1f)) {
+                    T("Version", IosFont.body, Theme.Text.primary, maxLines = 1)
+                    T(Platform.buildMeta, IosFont.footnote, Sys.secondaryLabel, maxLines = 1)
+                }
+                T(Platform.versionString, IosFont.body, Sys.secondaryLabel, maxLines = 1)
+            }
+        } else {
+            Labeled("Version", Platform.versionString)
+        }
     }
     IosContextMenu(
         menu, { menu = false },
         listOf(MenuItem("Copy", "doc.on.doc") {
             val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-            cm.setPrimaryClip(android.content.ClipData.newPlainText("Version", Platform.versionString))
+            cm.setPrimaryClip(android.content.ClipData.newPlainText("Version", Platform.versionDetail))
         }),
         anchor,
     ) {

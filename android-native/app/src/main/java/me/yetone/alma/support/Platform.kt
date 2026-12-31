@@ -27,6 +27,10 @@ object Platform {
     }
 
     val versionString: String get() = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+    val buildMeta: String
+        get() = listOf(BuildConfig.GIT_COMMIT, BuildConfig.BUILD_TIME).filter { it.isNotBlank() }.joinToString(" · ")
+    val versionDetail: String
+        get() = buildMeta.takeIf { it.isNotBlank() }?.let { "$versionString ($it)" } ?: versionString
     val versionCode: Long get() = BuildConfig.VERSION_CODE.toLong()
     val deviceName: String get() = Build.MODEL ?: "Android"
 }

@@ -39,6 +39,23 @@ val sherpaAar: File? = if (liteProfile) null else file("libs/sherpa-onnx-static-
 val mappedFonts = listOf("inter_regular.ttf", "inter_italic.ttf", "inter_medium.ttf", "inter_semibold.ttf", "inter_bold.ttf",
     "jetbrainsmononerdfontmono_regular.ttf", "jetbrainsmononerdfontmono_bold.ttf")
 
+fun resolveGitCommit(): String {
+    val envCommit = System.getenv("ALMA_BUILD_COMMIT")?.trim().orEmpty()
+    if (envCommit.isNotEmpty()) return envCommit
+    return runCatching {
+        val repoRoot = rootProject.projectDir.parentFile
+        val rev = ProcessBuilder("git", "-C", repoRoot.absolutePath, "rev-parse", "--short", "HEAD")
+            .redirectErrorStream(true).start()
+        val hash = rev.inputStream.bufferedReader().readText().trim()
+        if (rev.waitFor() != 0 || hash.isEmpty()) return@runCatching ""
+        val status = ProcessBuilder("git", "-C", repoRoot.absolutePath, "status", "--porcelain")
+            .redirectErrorStream(true).start()
+        val dirty = status.inputStream.bufferedReader().readText().isNotBlank()
+        status.waitFor()
+        if (dirty) "$hash-dirty" else hash
+    }.getOrDefault("")
+}
+
 android {
     namespace = "me.yetone.alma"
     compileSdk = 36
@@ -55,6 +72,12 @@ android {
         // Kept in step with the iOS app's MARKETING_VERSION.
         versionCode = 797
         versionName = "11.42"
+
+        val buildCommit = resolveGitCommit().replace("\"", "").replace("\\", "")
+        val buildTime = System.getenv("ALMA_BUILD_TIME")?.trim().takeUnless { it.isNullOrEmpty() }
+            ?: java.time.Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS).toString()
+        buildConfigField("String", "GIT_COMMIT", "\"$buildCommit\"")
+        buildConfigField("String", "BUILD_TIME", "\"$buildTime\"")
 
         // Same build profile default as desktop and Go. No new preference or app identity.
         buildConfigField("boolean", "LITE_PROFILE", liteProfile.toString())
