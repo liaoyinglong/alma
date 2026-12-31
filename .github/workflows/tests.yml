@@ -9,6 +9,8 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
 
 concurrency:
   group: tests-${{ github.ref }}
@@ -23,7 +25,43 @@ env:
   ALMA_LITE: '0'
 
 jobs:
+  scope:
+    name: Plan test scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      unit: ${{ steps.plan.outputs.unit }}
+      native: ${{ steps.plan.outputs.native }}
+      windows: ${{ steps.plan.outputs.windows }}
+      server: ${{ steps.plan.outputs.server }}
+      lite: ${{ steps.plan.outputs.lite }}
+      desktop: ${{ steps.plan.outputs.desktop }}
+      android_jvm: ${{ steps.plan.outputs.android_jvm }}
+      android_ui: ${{ steps.plan.outputs.android_ui }}
+      browser: ${{ steps.plan.outputs.browser }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # For a PR, checkout is the tested merge commit. Its first parent
+          # is the PR base. If that commit is unexpectedly unavailable, all
+          # suites run rather than trusting a truncated path inventory.
+          fetch-depth: 2
+          # Only route scripts are needed; tree-level diff doesn't fetch blobs.
+          sparse-checkout: .github/ci
+          persist-credentials: false
+      - name: Validate routing rules (no external dependencies)
+        run: python3 .github/ci/test_ci_plan.py
+      - name: Determine suites from the actual Git diff
+        id: plan
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
+        run: python3 .github/ci/ci-plan.py
+
   unit:
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.unit != 'false') }}
     name: Unit tests
     runs-on: macos-15
     timeout-minutes: 20
@@ -65,6 +103,8 @@ jobs:
         run: pnpm exec vitest run
 
   native:
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.native != 'false') }}
     # Native-runtime suite (vitest.native.config.ts, *.etest.ts): runs vitest
     # under plain Node 22 so tests exercise the REAL better-sqlite3 native
     # binding (e.g. rule-9 replaceAtSlot atomicity tests).
@@ -94,6 +134,8 @@ jobs:
         run: pnpm test:native
 
   windows-project-inventory:
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.windows != 'false') }}
     name: Windows Herdr project inventory fixtures
     runs-on: windows-latest
     timeout-minutes: 12
@@ -122,6 +164,8 @@ jobs:
         run: go test -count=1 ./internal/quotas ./internal/acproutes -run '^TestQuota'
 
   server-go:
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.server != 'false') }}
     # The Go server: everything compiles for the three systems, and the
     # packages that own the data (store, schema, chats, bots, memories) and
     # the agents' processes keep their tests green. Kept to the packages that
@@ -175,12 +219,15 @@ jobs:
 
       # The runner has Chrome, and Ubuntu's own rules about its sandbox.
       - name: The server's browser, on a real Chrome
+        if: ${{ needs.scope.result != 'success' || needs.scope.outputs.browser != 'false' }}
         working-directory: server-go
         env:
           ALMA_TEST_BROWSER: '1'
         run: go test -count=1 -timeout 5m ./internal/iabchrome ./internal/iabhost ./internal/chromelive
 
   lite-core-regressions:
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.lite != 'false') }}
     name: Lite core Chat, ACP and local Relay regression matrix
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -213,6 +260,8 @@ jobs:
           if-no-files-found: ignore
 
   desktop-native-fences:
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.desktop != 'false') }}
     # Regression fences of the native desktop's chat list that a rewrite
     # keeps losing: the thread ledger (PM-011) and the sent bubble's
     # entry motion, which played twice whenever per-message UI state was
@@ -285,6 +334,8 @@ jobs:
           path: ${{ runner.temp }}/lite-shots/*.png
 
   android-chat-fences:
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.android_jvm != 'false') }}
     # The Android chat list's row identity (postmortem/364): rows keyed by
     # send, never by id, and the thread ledger they sit on. JVM unit tests
     # only; the full Android suite runs on the test Macs.
@@ -312,6 +363,8 @@ jobs:
         run: ./gradlew --no-daemon :app:testDebugUnitTest --tests 'me.yetone.alma.LiteProfileTest' --tests 'me.yetone.alma.chat.VoiceNoteTest'
 
   android-lite-ui:
+    needs: scope
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.android_ui != 'false') }}
     # The Lite build uses a fresh ephemeral emulator, never a real phone or
     # saved pairing. The selected tests use UI composition, fake backends
     # and isolated loopback sockets, not external agents or FCM services.
@@ -333,6 +386,7 @@ jobs:
         run: |
           ./gradlew --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest \
             --tests 'me.yetone.alma.LiteProfileTest' \
+            --tests 'me.yetone.alma.artifacts.LocalASRProfileBoundaryTest' \
             --tests 'me.yetone.alma.app.AlmaWidgetRouteTest' \
             --tests 'me.yetone.alma.chat.RowKeysTest' \
             --tests 'me.yetone.alma.chat.LiveOrderTest' \
@@ -340,6 +394,7 @@ jobs:
             --tests 'me.yetone.alma.chat.AttachmentChipTest' \
             --tests 'me.yetone.alma.chat.ComposerApprovalsTest' \
             --tests 'me.yetone.alma.chat.ThreadCacheTest' \
+            --tests 'me.yetone.alma.threads.ProjectTreeTest' \
             --tests 'me.yetone.alma.chat.FileViewerTest' \
             --tests 'me.yetone.alma.relay.AeadStreamOrderTest' \
             --tests 'me.yetone.alma.relay.StreamedBodiesFrameTest' \
@@ -360,6 +415,10 @@ jobs:
           "$aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/d-alma-manifest.txt"
           grep -F 'd-alma' "$RUNNER_TEMP/d-alma-manifest.txt"
           grep -F 'com.liaoyinglong.dalma.files' "$RUNNER_TEMP/d-alma-manifest.txt"
+          # The APK is already built above. A cheap ZIP/Dex fence stops
+          # disabled binary resources creeping back without another build.
+          test ! -e android-native/app/libs/sherpa-onnx-static-link-onnxruntime-2.0.1.aar
+          python3 scripts/android-lite-apk-fence.py "$apk" --font-dir android-native/app/src/main/res/font
 
       - uses: actions/upload-artifact@v4
         with:
@@ -444,6 +503,16 @@ jobs:
         # prevent the independent functional instrumentation from running.
         continue-on-error: true
         run: bash scripts/android-lite-screenshots.sh --visual
+
+      - name: Android project worktree tree interaction
+        if: always() && steps.android_fixture_install.outcome == 'success'
+        run: |
+          [[ "$(adb shell settings get global airplane_mode_on | tr -d '\r')" == 1 ]]
+          adb shell am instrument -w -r -e class me.yetone.alma.threads.ProjectTreeUiTest com.liaoyinglong.dalma.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/project-tree-test.txt"
+          grep -Eq 'OK \(1 test\)' "$RUNNER_TEMP/project-tree-test.txt"
+          mkdir -p "$RUNNER_TEMP/lite-android-shots"
+          adb exec-out run-as com.liaoyinglong.dalma cat files/lite-shots/project-tree.png > "$RUNNER_TEMP/lite-android-shots/project-tree.png"
+          test -s "$RUNNER_TEMP/lite-android-shots/project-tree.png"
 
       - uses: actions/upload-artifact@v4
         if: always() && steps.android_fixture_install.outcome == 'success'

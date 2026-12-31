@@ -19,6 +19,7 @@ type sideDiffCell struct {
 	number             int // zero means the source did not supply a line number
 	kind               artGLineKind
 	text               string
+	newAnchor          int // new-side location for a removed line or old context
 	source             int // source side/hunk, index into that side's lines
 	index              int
 	noEOL              bool
@@ -34,7 +35,8 @@ type sideDiffDoc struct {
 	path, scope, before, after string
 	rows, unified              []sideDiffRow
 	changes, unifiedChanges    []int
-	sources                    [][]string
+	sources, rawSources        [][]string
+	git                        bool
 	added, deleted             int
 	maxCols                    float32
 	maxLine                    int
@@ -58,6 +60,7 @@ func (d *sideDiffDoc) addSource(lines []string) int {
 		d.maxCols = max(d.maxCols, artGCells(artExpandTabs(safe[i])))
 	}
 	d.sources = append(d.sources, safe)
+	d.rawSources = append(d.rawSources, lines)
 	return idx
 }
 
@@ -170,7 +173,9 @@ func (d *sideDiffDoc) appendHunk(lines []artGLine, oldN, newN int, noEOL map[int
 		}
 		switch l.kind {
 		case artGDel:
-			dels = append(dels, d.cell(os, oi, oldN, artGDel, noEOL[li]))
+			cell := d.cell(os, oi, oldN, artGDel, noEOL[li])
+			cell.newAnchor = newN
+			dels = append(dels, cell)
 			oi++
 			if oldN > 0 {
 				oldN++
@@ -184,6 +189,7 @@ func (d *sideDiffDoc) appendHunk(lines []artGLine, oldN, newN int, noEOL map[int
 		default:
 			flush()
 			r := sideDiffRow{left: d.cell(os, oi, oldN, artGCtx, noEOL[li]), right: d.cell(ns, ni, newN, artGCtx, noEOL[li])}
+			r.left.newAnchor = newN
 			d.push(r, r, true)
 			oi++
 			ni++
@@ -299,6 +305,7 @@ func sideDiffSnapshot(path, scope, old, next string, start int, cached *artDiffR
 
 func sideDiffGit(path, scope, before, after string, f *artGDiffFile) *sideDiffDoc {
 	d := sideDiffNew(path, scope, "Before · "+before, "After · "+after)
+	d.git = true
 	d.added, d.deleted = f.add, f.del
 	for i, h := range f.chunks {
 		if d.truncated {

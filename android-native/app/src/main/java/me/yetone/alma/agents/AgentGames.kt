@@ -116,6 +116,7 @@ fun BubbleWrapSheet(
     needsYou: Boolean = false,
     onDismiss: () -> Unit,
 ) {
+    if (!me.yetone.alma.LiteProfile.herdrAvailable) return
     val sound = remember { PopSound() }
     DisposableEffect(Unit) {
         sound.start()
@@ -343,6 +344,7 @@ object GamesHint {
  *  [close], the ×: the hint goes for a day. */
 @Composable
 fun BubbleWrapTip(modifier: Modifier = Modifier, close: () -> Unit = {}, open: () -> Unit) {
+    if (!me.yetone.alma.LiteProfile.herdrAvailable) return
     val game = AgentGame.current
     // The pictures are decoded once; start while the game is only offered.
     val density = androidx.compose.ui.platform.LocalDensity.current.density

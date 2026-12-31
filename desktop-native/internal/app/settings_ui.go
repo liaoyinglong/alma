@@ -288,8 +288,12 @@ func (a *App) settingsUI(c *ui.Context, p *theme.Palette) {
 			switchRow("settings-ui-line-numbers", "ui.showLineNumbers", T("settings.ui.showLineNumbers", "Show line numbers"),
 				T("settings.ui.showLineNumbersDesc", ""))
 			switchRow("settings-ui-word-wrap", "ui.wordWrap", T("settings.ui.wordWrap", "Word wrap"), T("settings.ui.wordWrapDesc", ""))
-			switchRow("settings-ui-diff-preview", "ui.showEditDiffPreview", T("settings.ui.showEditDiffPreview", "Show edit diff preview"),
-				T("settings.uiShort.diffPreview", "Edit and Write calls as full diffs; turn off on slow machines"))
+			if !sideDiffLite() {
+				switchRow("settings-ui-diff-preview", "ui.showEditDiffPreview", T("settings.ui.showEditDiffPreview", "Show edit diff preview"),
+					T("settings.uiShort.diffPreview", "Edit and Write calls as full diffs; turn off on slow machines"))
+			} else {
+				a2Mark(c, p, "settings-ui-diff-preview", sRowOf(c.Key("settings-ui-diff-preview"), p, sRowSpec{title: "File comparison", desc: "Changes open in the shared comparison viewer; choose Unified inside the viewer."}))
+			}
 		})
 
 		sGroup(c.Key("terminal"), p, T("settings.groups.terminal", "Terminal"), func() {

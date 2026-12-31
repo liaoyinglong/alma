@@ -144,6 +144,9 @@ func w6DiffTrim(now time.Time, budget int) {
 
 // w6DiffSetting is settings.ui.showEditDiffPreview (default on).
 func (a *App) w6DiffSetting() bool {
+	if sideDiffLite() {
+		return true
+	} // the Lite summary is always available
 	v := a.settingAt("ui.showEditDiffPreview")
 	return v == nil || truthy(v)
 }
@@ -339,6 +342,14 @@ func (a *App) w6Diff(c *ui.Context, p *theme.Palette, key, old, nw, path string,
 // names the file already (hdc_changed.go): no path bar (the path still
 // picks the language), and it starts at its top, not following its end.
 func (a *App) w6DiffView(c *ui.Context, p *theme.Palette, key, old, nw, path string, start int, settled bool) {
+	if sideDiffLite() {
+		scope := "Recorded tool snapshot · line numbers from the recorded start"
+		if settled {
+			scope = "Recorded change · relative line numbers"
+		}
+		a.sideDiffSummary(c, p, key, path, scope, old, nw, start)
+		return
+	}
 	st := w6Diffs[key]
 	if st == nil {
 		if len(w6Diffs) > 512 {

@@ -368,6 +368,7 @@ func hdcUserWithSkillChips(text string) string {
 	}
 	return badge + " " + hdcUserLinkedMarkdown(rest)
 }
+
 // quoted and bare absolute file paths so clicking them previews in the dock.
 func hdcUserLinkedMarkdown(text string) string {
 	if !strings.ContainsAny(text, "/\\") {
@@ -1651,7 +1652,11 @@ func (a *App) hdcToolDetail(c *ui.Context, p *theme.Palette, t *herdr.ToolCall) 
 		case "Edit":
 			o, _ := hdcStr(in["old_string"])
 			n, _ := hdcStr(in["new_string"])
-			hdcDiff(c, p, o, n, filePath)
+			if sideDiffLite() {
+				a.sideDiffSummary(c, p, "herdr-edit", filePath, "Recorded agent edit · relative line numbers", o, n, 1)
+			} else {
+				hdcDiff(c, p, o, n, filePath)
+			}
 		case "MultiEdit":
 			edits, _ := in["edits"].([]any)
 			for i, e := range edits {
@@ -1662,15 +1667,25 @@ func (a *App) hdcToolDetail(c *ui.Context, p *theme.Palette, t *herdr.ToolCall) 
 				if ep == "" {
 					ep = filePath
 				}
-				ui.Column(c.Key(i)).FillWidth().Children(func() { hdcDiff(c, p, o, n, ep) })
+				ui.Column(c.Key(i)).FillWidth().Children(func() {
+					if sideDiffLite() {
+						a.sideDiffSummary(c, p, "herdr-multi-"+itoa(i), ep, "Recorded agent edit · relative line numbers", o, n, 1)
+					} else {
+						hdcDiff(c, p, o, n, ep)
+					}
+				})
 			}
 		case "Write":
 			if s, ok := hdcStr(in["content"]); ok {
-				lang := "text"
-				if i := strings.LastIndex(filePath, "."); i >= 0 {
-					lang = filePath[i+1:]
+				if sideDiffLite() {
+					a.sideDiffSummary(c, p, "herdr-write", filePath, "Recorded write content · before not supplied", "", s, 1)
+				} else {
+					lang := "text"
+					if i := strings.LastIndex(filePath, "."); i >= 0 {
+						lang = filePath[i+1:]
+					}
+					a.hdcCode(c, p, s, lang)
 				}
-				a.hdcCode(c, p, s, lang)
 			}
 		case "TodoWrite", "todo_write", "todowrite":
 			hdcTodoList(c, p, herdr.ParseTodos(in["todos"]))
@@ -1696,7 +1711,7 @@ func (a *App) hdcToolDetail(c *ui.Context, p *theme.Palette, t *herdr.ToolCall) 
 		default:
 			hdcToolFields(c, p, in, hdcToolGist(t))
 		}
-		if filePath != "" && t.Name != "Edit" && t.Name != "MultiEdit" {
+		if filePath != "" && t.Name != "Edit" && t.Name != "MultiEdit" && !(sideDiffLite() && t.Name == "Write") {
 			ui.Text(c, filePath).Font(theme.FontMono).FontSize(11.5).TextColor(p.MutedForeground).Selectable()
 		}
 		isTodoTool := t.Name == "TodoWrite" || t.Name == "todo_write" || t.Name == "todowrite" || t.Name == "update_plan" || t.Name == "update_steps"

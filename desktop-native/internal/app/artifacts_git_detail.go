@@ -372,6 +372,21 @@ func (a *App) artGFileDiff(c *ui.Context, p *theme.Palette, s *artState) {
 		st.fileOf, st.fileParsed = st.fileDiff, artGParseSingle(st.fileDiff)
 	}
 	d := &st.fileParsed
+	if sideDiffLite() {
+		scope, before, after := "Git working tree · supplied hunks", "Index", "Working tree"
+		if f.Staged {
+			scope, before, after = "Git staged change · supplied hunks", "HEAD", "Index"
+		} else if f.Status == "untracked" {
+			before = "Absent (untracked)"
+		}
+		doc := sideDiffGit(f.Path, scope, before, after, d)
+		if len(d.chunks) == 0 {
+			doc.unavailable = "No textual hunks supplied for this file (it may be binary or metadata-only)."
+		}
+		a.sideDiffOpen(doc)
+		close() // return to pending list, not another hidden inline diff
+		return
+	}
 	if len(d.chunks) == 0 {
 		artGCloseState(c, p, i18n.T("artifactsUi.noChanges", "No changes"), close)
 		return
@@ -485,7 +500,9 @@ func (a *App) artGCommitDetail(c *ui.Context, p *theme.Palette, s *artState) {
 			if len(files) > 0 {
 				a.artGStatList(c, p, s, files, add, del)
 			}
-			a.artGFileBlocks(c, p, st, files)
+			if !sideDiffLite() {
+				a.artGFileBlocks(c, p, st, files)
+			}
 		})
 	})
 }
@@ -615,7 +632,13 @@ func (a *App) artGStatList(c *ui.Context, p *theme.Palette, s *artState, files [
 				b.Background(rowHover(p))
 			}
 			b.Transition(colorFade(hoverDuration))
+			if sideDiffLite() {
+				b.Label("Compare " + f.path).Tooltip("Open comparison: " + f.path)
+			}
 			b.Children(func() {
+				if sideDiffLite() {
+					ui.Icon(fc, artIFileDiff).Size(13, 13).TextColor(p.MutedForeground).Shrink(0)
+				}
 				pt := ui.Text(fc, f.path).Font(theme.FontMono).FontSize(textXs).LineHeight(lhXs).TextColor(p.Primary.Alpha(0.9)).
 					MaxLines(1).Grow(1).Shrink(1).MinWidth(0)
 				if hov {
@@ -631,7 +654,15 @@ func (a *App) artGStatList(c *ui.Context, p *theme.Palette, s *artState, files [
 			})
 			b.ContextMenu(func(m *ui.Menu) { artPathMenu(fc, m, s, f.path) })
 			if b.Clicked() {
-				st.detailJump = f.path
+				if sideDiffLite() {
+					doc := sideDiffGit(f.path, "Git commit "+st.detail.ShortHash+" · supplied hunks", "Parent", "Commit", f)
+					if len(f.chunks) == 0 {
+						doc.unavailable = "No textual hunks supplied for this file (it may be binary or metadata-only)."
+					}
+					a.sideDiffOpen(doc)
+				} else {
+					st.detailJump = f.path
+				}
 			}
 		}
 		if hi < len(files) {

@@ -67,11 +67,11 @@ object AlmaEngine {
      *  memory for it (about 900 MB while dictating; phones with 6 GB
      *  report a little under it). */
     val canRescore: Boolean
-        get() = android.os.Build.VERSION.SDK_INT >= 33 && ASRModel.senseVoice.isInstalled && AppMemory.physical >= (5L shl 30)
+        get() = me.yetone.alma.LiteProfile.voiceAvailable && android.os.Build.VERSION.SDK_INT >= 33 && ASRModel.senseVoice.isInstalled && AppMemory.physical >= (5L shl 30)
 
     /** Worth fetching the model for: it could be used here. */
     val couldRescore: Boolean
-        get() = android.os.Build.VERSION.SDK_INT >= 33 && AppMemory.physical >= (5L shl 30)
+        get() = me.yetone.alma.LiteProfile.voiceAvailable && android.os.Build.VERSION.SDK_INT >= 33 && AppMemory.physical >= (5L shl 30)
 }
 
 /** A growing float buffer. */

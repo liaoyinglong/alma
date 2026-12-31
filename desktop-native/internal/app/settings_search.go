@@ -377,6 +377,10 @@ func (a *App) settingsIndex() []settingsHit {
 		add(settingsHit{id: it.id, title: i18n.T(it.labelKey, it.label), tab: it.tab, anchor: deepAnchor(it)}, it.keywords...)
 	}
 	for _, it := range settingsExtra {
+		if sideDiffLite() && it.anchor == "settings-ui-diff-preview" {
+			add(settingsHit{id: "extra:" + it.key, title: "File comparison", tab: it.tab, anchor: it.anchor}, "diff edit preview", "side by side")
+			continue
+		}
 		if it.goos != "" && it.goos != runtime.GOOS ||
 			it.anchor == "settings-ui-large-corners" && !n1LargeCornersOffered() ||
 			it.anchor == "settings-general-daemon" && !a.daemonRowShown() {

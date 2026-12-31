@@ -3,6 +3,8 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/herdr"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
@@ -194,6 +197,7 @@ func TestSideDiffSimilarityPadding(t *testing.T) {
 }
 
 func TestSideDiffChangesNative(t *testing.T) {
+	t.Setenv("ALMA_LITE", "1")
 	old, next := sideDiffFixtureText()
 	for _, dark := range []bool{false, true} {
 		t.Run(fmt.Sprint(dark), func(t *testing.T) {
@@ -212,8 +216,10 @@ func TestSideDiffChangesNative(t *testing.T) {
 				ui.Column(c).Fill().Background(p.Background).Children(func() { ui.Column(c).Width(360).FillHeight().Children(func() { a.artChangesTab(c, p, s) }) })
 				a.sideDiffOverlay(c, p)
 			}, 1360, 850)
+			if tt.HasText("timeoutMs: number;") {
+				t.Fatal("legacy inline content visible before comparison")
+			}
 			sideDiffClick(t, tt, "request.ts")
-			sideDiffClick(t, tt, "Compare")
 			if a.sideDiff == nil {
 				t.Fatal("Changes action did not open the real comparison")
 			}
@@ -272,6 +278,7 @@ func TestSideDiffChangesNative(t *testing.T) {
 // Actual Git creates the two patches in a fresh throwaway repo. The
 // production pending/commit UI consumes precisely those supplied hunks.
 func TestSideDiffGitNative(t *testing.T) {
+	t.Setenv("ALMA_LITE", "1")
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git unavailable")
 	}
@@ -317,33 +324,59 @@ func TestSideDiffGitNative(t *testing.T) {
 		t.Run(fixture.name, func(t *testing.T) {
 			a := New()
 			defer a.Close()
+			a.current = "fixture-chat"
 			p := theme.Dark()
-			s := &artState{}
-			if fixture.commit {
-				s.gitp.selCommit = hash
-				s.gitp.detailFor = hash
-				s.gitp.detail = &api.ArtGitCommitDetail{ArtGitCommit: api.ArtGitCommit{Hash: hash, ShortHash: hash[:7], Message: "Update request option and retry policy", Author: "Fixture", AuthorEmail: "fixture@example.invalid"}, Diff: fixture.patch}
-			} else {
-				s.gitp.selFile = &api.ArtGitChange{Path: "request.ts", Staged: fixture.staged}
-				s.gitp.fileFor = "request.ts"
-				if fixture.staged {
-					s.gitp.fileFor += "\x00s"
+			s := &artState{wsID: "fixture"}
+			s.gitp.ws = s.wsID
+			s.gitp.fileBusy = map[string]bool{}
+			jobs := make(chan func(), 32)
+			a.post = func(fn func()) { jobs <- fn }
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if !strings.HasSuffix(r.URL.Path, "/git/diff") {
+					http.NotFound(w, r)
+					return
 				}
-				s.gitp.fileDiff = fixture.patch
+				if r.URL.Query().Get("path") != "request.ts" || (r.URL.Query().Get("staged") == "true") != fixture.staged {
+					t.Errorf("wrong Git patch request %s", r.URL.String())
+				}
+				json.NewEncoder(w).Encode(map[string]any{"diff": fixture.patch})
+			}))
+			defer srv.Close()
+			a.client = api.NewClient(srv.URL)
+			f := api.ArtGitChange{Path: "request.ts", Status: "modified", Staged: fixture.staged}
+			if fixture.commit {
+				s.gitp.selCommit, s.gitp.detailFor = hash, hash
+				s.gitp.detail = &api.ArtGitCommitDetail{ArtGitCommit: api.ArtGitCommit{Hash: hash, ShortHash: hash[:7], Message: "Update request option and retry policy", Author: "Fixture", AuthorEmail: "fixture@example.invalid"}, Diff: fixture.patch}
 			}
 			tt := ui.NewTester(func(c *ui.Context) {
 				ui.Column(c).Fill().Background(p.Background).Children(func() {
 					ui.Column(c).Width(420).FillHeight().Children(func() {
 						if fixture.commit {
 							a.artGCommitDetail(c, p, s)
-						} else {
+						} else if s.gitp.selFile != nil {
 							a.artGFileDiff(c, p, s)
+						} else {
+							a.artGFileItem(c, p, s, f)
 						}
 					})
 				})
 				a.sideDiffOverlay(c, p)
 			}, 1280, 800)
-			sideDiffClick(t, tt, "Compare")
+			if tt.HasText("timeoutMs: number;") {
+				t.Fatal("legacy Git diff visible before comparison")
+			}
+			sideDiffClick(t, tt, "Compare request.ts")
+			for deadline := time.Now().Add(3 * time.Second); a.sideDiff == nil && time.Now().Before(deadline); {
+				select {
+				case fn := <-jobs:
+					fn()
+				default:
+					time.Sleep(5 * time.Millisecond)
+				}
+				tt.Frame()
+				tt.Advance(30 * time.Millisecond)
+			}
+			tt.Frame()
 			if a.sideDiff == nil || len(a.sideDiff.doc.changes) < 2 || !strings.Contains(a.sideDiff.doc.scope, "supplied hunks") {
 				t.Fatal("actual Git compare missing or not labelled")
 			}
@@ -357,7 +390,24 @@ func TestSideDiffGitNative(t *testing.T) {
 			sideDiffNeed(t, tt, "Before · "+b)
 			sideDiffNeed(t, tt, "After · "+af)
 			artThumbShot(t, tt, "side-diff-git-"+fixture.name)
-			sideDiffClick(t, tt, "Close")
+			if fixture.staged {
+				sideDiffClick(t, tt, "Select After line 3")
+				if err := tt.ClickWith(ui.Shift, "Select After line 4"); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+				sideDiffClick(t, tt, "Copy selection")
+				if got := tt.Clipboard(); got != "  timeoutMs: number;\n  headers?: Record<string, string>;" {
+					t.Fatalf("copied wrong lines %q", got)
+				}
+				artThumbShot(t, tt, "side-diff-selection")
+				sideDiffClick(t, tt, "Quote selection")
+				if q := a.tk.quote; q == nil || q.filePath != "request.ts" || q.start != 3 || q.end != 4 || q.content != tt.Clipboard() {
+					t.Fatalf("wrong real Git quote %+v", q)
+				}
+			} else {
+				sideDiffClick(t, tt, "Close")
+			}
 			if a.sideDiff != nil {
 				t.Fatal("Close did not dismiss")
 			}
@@ -366,6 +416,7 @@ func TestSideDiffGitNative(t *testing.T) {
 }
 
 func TestSideDiffInlineNarrowNative(t *testing.T) {
+	t.Setenv("ALMA_LITE", "1")
 	a := New()
 	defer a.Close()
 	p := theme.Light()
@@ -376,7 +427,10 @@ func TestSideDiffInlineNarrowNative(t *testing.T) {
 		})
 		a.sideDiffOverlay(c, p)
 	}, 600, 720)
-	sideDiffClick(t, tt, "Compare")
+	if tt.HasText("timeoutMs: number;") {
+		t.Fatal("old inline code in Lite chat")
+	}
+	sideDiffClick(t, tt, "Compare src/http/request.ts")
 	sideDiffNeed(t, tt, "Unified · narrow")
 	sideDiffNeed(t, tt, "Before / After")
 	if a.sideDiff.doc.rows[0].left.number != 7 {
@@ -391,6 +445,7 @@ func TestSideDiffInlineNarrowNative(t *testing.T) {
 }
 
 func TestSideDiffVirtualNative(t *testing.T) {
+	t.Setenv("ALMA_LITE", "1")
 	a := New()
 	defer a.Close()
 	p := theme.Dark()
@@ -404,6 +459,7 @@ func TestSideDiffVirtualNative(t *testing.T) {
 	if a.sideDiff.built > 100 {
 		t.Fatalf("view built %d rows", a.sideDiff.built)
 	}
+	sideDiffClick(t, tt, "Select After line 1")
 	a.sideDiff.sc.Y = 14900 * sideDiffRowH
 	tt.Frame()
 	tt.Frame()
@@ -411,4 +467,90 @@ func TestSideDiffVirtualNative(t *testing.T) {
 		t.Fatalf("not virtualized or not scrollable: %d %f", a.sideDiff.built, a.sideDiff.sc.Y)
 	}
 	sideDiffNeed(t, tt, "line 14900")
+	if err := tt.ClickWith(ui.Shift, "Select After line 14901"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	sideDiffClick(t, tt, "Copy selection")
+	got := tt.Clipboard()
+	if strings.Count(got, "\n") != 14900 || !strings.HasPrefix(got, "line 00000\n") || !strings.HasSuffix(got, "line 14900") {
+		t.Fatalf("range across virtualized rows lost/reordered: %d lines", strings.Count(got, "\n")+1)
+	}
+}
+
+// Every actual tool/record entrypoint uses the single modal in Lite.
+// No duplicate +/- old/new code is constructed below its compact row.
+func TestSideDiffAllEntryPoints(t *testing.T) {
+	t.Setenv("ALMA_LITE", "1")
+	old, next := "const recordBefore = 1;\n", "const recordAfter = 2;\n"
+	file := "src/example.ts"
+	edit := rfPart(t, `{"type":"tool-Edit","toolCallId":"edit-fixture","state":"output-available","input":{"file_path":"src/example.ts","old_string":"const recordBefore = 1;\n","new_string":"const recordAfter = 2;\n"},"output":{"file_path":"src/example.ts","replacements":1,"start_line":14}}`)
+	write := rfPart(t, `{"type":"tool-Write","toolCallId":"write-fixture","state":"output-available","input":{"file_path":"src/example.ts","content":"const recordAfter = 2;\n"},"output":"ok"}`)
+	acp := rfPart(t, `{"type":"tool-update","toolCallId":"acp-fixture","state":"output-available","input":{},"output":[{"type":"diff","path":"src/example.ts","oldText":"const recordBefore = 1;\n","newText":"const recordAfter = 2;\n"}]}`)
+	f := hdcChangedFile{path: file, add: 2, del: 2, changes: []hdcChange{{old, next}, {"const recordAfter = 2;\n", "const recordFinal = 3;\n"}}}
+	tests := []struct {
+		name, click string
+		draw        func(*App, *ui.Context, *theme.Palette)
+		multi       bool
+	}{
+		{"edit", "Compare " + file, func(a *App, c *ui.Context, p *theme.Palette) { a.toolBlockBody(c, p, &edit) }, false},
+		{"write", "Compare " + file, func(a *App, c *ui.Context, p *theme.Palette) { a.toolBlockBody(c, p, &write) }, false},
+		{"acp", "Compare " + file, func(a *App, c *ui.Context, p *theme.Palette) { a.toolBlockBody(c, p, &acp) }, false},
+		{"activity-rail", "Compare " + file, func(a *App, c *ui.Context, p *theme.Palette) { a.msgDiffBare(c, p, &edit, "Edit") }, false},
+		{"changed-files", "example.ts", func(a *App, c *ui.Context, p *theme.Palette) { a.w5ChangedRow(c, p, "fixture", &f, "") }, true},
+		{"herdr-changed-files", "example.ts", func(a *App, c *ui.Context, p *theme.Palette) {
+			ps := &hdcPaneSt{key: "fixture"}
+			a.hdcChangedShown = map[string]bool{hdcChangedKey(ps, "id"): true}
+			a.hdcChangedCard(c, p, ps, "id", []hdcChangedFile{f})
+		}, true},
+		{"outputs-record", "Compare " + file, func(a *App, c *ui.Context, p *theme.Palette) {
+			st := &outPanelSt{viewFile: outFile{path: file, add: 2, del: 2, changes: []outChange{{hdcChange: f.changes[0]}, {hdcChange: f.changes[1]}}}}
+			a.outRecord(c, p, st, "Saved edits, not full file")
+		}, true},
+		{"herdr-tool", "Compare " + file, func(a *App, c *ui.Context, p *theme.Palette) {
+			a.hdcToolDetail(c, p, &herdr.ToolCall{Name: "Edit", Input: map[string]any{"file_path": file, "old_string": old, "new_string": next}})
+		}, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			a := New()
+			defer a.Close()
+			p := theme.Dark()
+			// A saved upstream "preview off" preference does not resurrect
+			// inline diff code or hide the new compare action.
+			a.settingsTree = map[string]any{"ui": map[string]any{"showEditDiffPreview": false}}
+			tt := ui.NewTester(func(c *ui.Context) {
+				ui.Column(c).Fill().Background(p.Background).Children(func() { ui.Column(c).Width(400).FillHeight().Children(func() { tc.draw(a, c, p) }) })
+				a.sideDiffOverlay(c, p)
+			}, 1200, 760)
+			if tt.HasText("recordBefore =") || tt.HasText("recordAfter =") || tt.HasText("diff preview disabled") {
+				t.Fatalf("old inline diff shown in %s: %v", tc.name, tt.Texts())
+			}
+			artThumbShot(t, tt, "side-diff-entry-"+tc.name)
+			sideDiffClick(t, tt, tc.click)
+			if a.sideDiff == nil {
+				t.Fatalf("%s did not open common viewer", tc.name)
+			}
+			sideDiffNeed(t, tt, "Before")
+			sideDiffNeed(t, tt, "After")
+			if !tt.HasText("recordAfter =") {
+				t.Fatalf("%s lost the actual change", tc.name)
+			}
+			if tc.multi {
+				sideDiffNeed(t, tt, "Recorded change 1 of 2")
+				sideDiffClick(t, tt, "Next recorded change")
+				sideDiffNeed(t, tt, "Recorded change 2 of 2")
+				if !tt.HasText("recordFinal =") {
+					t.Fatal("next recorded edit lost content")
+				}
+				sideDiffClick(t, tt, "Previous recorded change")
+				sideDiffNeed(t, tt, "Recorded change 1 of 2")
+			}
+			tt.Key(0, ui.KeyEscape)
+			tt.Frame()
+			if a.sideDiff != nil || tt.HasText("recordBefore =") || tt.HasText("recordAfter =") {
+				t.Fatal("closing did not return to concise summary")
+			}
+		})
+	}
 }

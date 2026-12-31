@@ -16,22 +16,32 @@ import (
 type sideDiffPageKey struct{ source, page int }
 
 type sideDiffState struct {
-	doc       *sideDiffDoc
-	sc        ui.ScrollState
-	x         float64
-	unified   bool
-	wasSingle bool
-	nav       int
-	jump      bool
-	lastY     float32
-	hl        map[sideDiffPageKey][][]ui.Span
-	hlDark    bool
-	hlGen     int
-	built     int // count visible rows, for the virtual-view regression
+	doc             *sideDiffDoc
+	records         []sideDiffRecord
+	record          int
+	recordNext      int
+	recordChange    bool
+	selectionCached bool
+	selectionKey    sideDiffSelection
+	selectionValue  sideDiffSelectionData
+	ownerThread     string
+	selection       sideDiffSelection
+	sc              ui.ScrollState
+	x               float64
+	unified         bool
+	wasSingle       bool
+	nav             int
+	jump            bool
+	lastY           float32
+	hl              map[sideDiffPageKey][][]ui.Span
+	hlDark          bool
+	hlGen           int
+	built           int // count visible rows, for the virtual-view regression
 }
 
 func (a *App) sideDiffOpen(doc *sideDiffDoc) {
-	a.sideDiff = &sideDiffState{doc: doc, jump: true}
+	a.tk.qPop.open = false
+	a.sideDiff = &sideDiffState{doc: doc, jump: true, ownerThread: a.current}
 }
 
 func (a *App) sideDiffClose() { a.sideDiff = nil }
@@ -123,6 +133,10 @@ func (a *App) sideDiffOverlay(c *ui.Context, p *theme.Palette) {
 	if s == nil {
 		return
 	}
+	if s.recordChange {
+		s.recordChange = false
+		s.selectRecord(s.recordNext)
+	}
 	d := s.doc
 	ww, wh := c.Size()
 	pw, ph := min(float32(1500), max(float32(1), ww-40)), max(float32(1), wh-48)
@@ -140,6 +154,8 @@ func (a *App) sideDiffOverlay(c *ui.Context, p *theme.Palette) {
 	}
 	if single != s.wasSingle {
 		s.wasSingle, s.jump, s.x = single, true, 0
+		s.selection = sideDiffSelection{}
+		s.selectionCached = false
 	}
 	s.nav = min(max(0, s.nav), max(0, len(nav)-1))
 	ui.Overlay(c, func() {
@@ -158,7 +174,11 @@ func (a *App) sideDiffOverlay(c *ui.Context, p *theme.Palette) {
 			panel.Children(func() {
 				ui.Row(c.Key("side-diff-title")).FillWidth().Height(42).Shrink(0).Padding(0, 12).Gap(8).AlignItems(ui.Center).Children(func() {
 					ui.Icon(c, artIFileDiff).Size(17, 17).TextColor(p.MutedForeground).Shrink(0)
-					ui.Text(c, d.path).Font(theme.FontMono).FontWeight(500).FontSize(textSm).MaxLines(1).Ellipsis("…").Tooltip(d.path).
+					title := d.path
+					if title == "" {
+						title = "Recorded change (path unavailable)"
+					}
+					ui.Text(c, title).Font(theme.FontMono).FontWeight(500).FontSize(textSm).MaxLines(1).Ellipsis("…").Tooltip(d.path).
 						TextColor(p.Foreground).Grow(1).MinWidth(0).Shrink(1)
 					if artGIconBtn(c.Key("close"), p, 27, 27, artGIX, 15, p.Foreground, false, i18n.T("common.close", "Close"), false).Clicked() {
 						a.sideDiffClose()
@@ -170,6 +190,19 @@ func (a *App) sideDiffOverlay(c *ui.Context, p *theme.Palette) {
 					ui.Text(c, "+"+itoa(d.added)).FontSize(textXs).FontWeight(500).TextColor(tone2(p, artGEmerald700, artGEmerald400))
 					ui.Text(c, "−"+itoa(d.deleted)).FontSize(textXs).FontWeight(500).TextColor(tone2(p, artGRose600, artGRose400))
 				})
+				if len(s.records) > 1 {
+					ui.Row(c.Key("record-nav")).FillWidth().Height(31).Shrink(0).Padding(0, 12).Gap(7).AlignItems(ui.Center).Children(func() {
+						if artGIconBtn(c.Key("record-prev"), p, 26, 26, luChevronLeft, 13, p.Foreground, false, "Previous recorded change", s.record == 0).Clicked() {
+							s.recordNext, s.recordChange = s.record-1, true
+							c.Services().Invalidate()
+						}
+						ui.Text(c, fmt.Sprintf("Recorded change %d of %d", s.record+1, len(s.records))).FontSize(textXs).TextColor(p.MutedForeground).Grow(1).MinWidth(0)
+						if artGIconBtn(c.Key("record-next"), p, 26, 26, artGIChevronRight, 13, p.Foreground, false, "Next recorded change", s.record+1 >= len(s.records)).Clicked() {
+							s.recordNext, s.recordChange = s.record+1, true
+							c.Services().Invalidate()
+						}
+					})
+				}
 				ui.Row(c.Key("side-diff-tools")).FillWidth().Height(38).Padding(0, 12).Gap(6).AlignItems(ui.Center).Shrink(0).
 					Background(p.Muted.Alpha(.35)).BorderWidth(1, 0, 1, 0).BorderColor(p.Border.Alpha(.65)).Children(func() {
 					if artGIconBtn(c.Key("prev"), p, 26, 26, artGIArrowUp, 14, p.Foreground, false, "Previous change", s.nav == 0 || len(nav) == 0).Clicked() {
@@ -226,6 +259,7 @@ func (a *App) sideDiffOverlay(c *ui.Context, p *theme.Palette) {
 				maxX := max(float64(0), float64(d.maxCols*w6DiffAdvance()+16-(width-numW)))
 				s.x = min(max(float64(0), s.x), maxX)
 				a.sideDiffBody(c, p, s, rows, nav, single, half, bothW, gutter)
+				a.sideDiffSelectionBar(c, p, s, rows)
 				if maxX > 0 {
 					ui.Row(c.Key("side-diff-horizontal")).FillWidth().Height(29).Shrink(0).Padding(0, 12).Gap(10).AlignItems(ui.Center).Background(p.Muted.Alpha(.3)).
 						BorderWidth(1, 0, 0, 0).BorderColor(p.Border.Alpha(.6)).Children(func() {
@@ -311,11 +345,11 @@ func (a *App) sideDiffBody(c *ui.Context, p *theme.Palette, s *sideDiffState, ro
 				// including pure insertions/deletions with an empty peer.
 				line.Children(func() {
 					if single {
-						a.sideDiffUnifiedCell(lc, p, s, r, bothW, gutter)
+						a.sideDiffUnifiedCell(lc, p, s, r, bothW, gutter, i)
 					} else {
-						a.sideDiffCell(lc.Key("before"), p, s, r.left, half, gutter)
+						a.sideDiffCell(lc.Key("before"), p, s, r.left, half, gutter, i, true)
 						ui.Box(lc.Key("divider")).Width(1).FillHeight().Background(p.Border.Alpha(.75))
-						a.sideDiffCell(lc.Key("after"), p, s, r.right, half, gutter)
+						a.sideDiffCell(lc.Key("after"), p, s, r.right, half, gutter, i, false)
 					}
 				})
 			}
@@ -336,12 +370,31 @@ func sideDiffLook(p *theme.Palette, cell sideDiffCell) (bg, gut, fg ui.Color) {
 	return p.Background, p.Muted.Alpha(.2), p.MutedForeground.Alpha(.8)
 }
 
-func sideDiffNumber(c *ui.Context, p *theme.Palette, cell sideDiffCell, gutter float32, bg, fg ui.Color) {
+func sideDiffNumber(c *ui.Context, p *theme.Palette, s *sideDiffState, cell sideDiffCell, gutter float32, bg, fg ui.Color, row int, before bool) {
 	num := ""
 	if cell.present && cell.number > 0 {
 		num = strconv.Itoa(cell.number)
 	}
-	box := ui.Row(c).Width(gutter).FillHeight().Shrink(0).Background(bg).AlignItems(ui.Center).Padding(0, 6).Gap(2)
+	var box ui.Element
+	if cell.present {
+		side := "After"
+		if before {
+			side = "Before"
+		}
+		label := fmt.Sprintf("Select %s line %d", side, cell.number)
+		box = ui.ButtonBase(c).Label(label).Tooltip(label+" · Shift-click a range").Width(gutter).FillHeight().Shrink(0).Background(bg).AlignItems(ui.Center).Padding(0, 6).Gap(2)
+		if s.selection.contains(row, before) {
+			box.Background(p.Primary.Alpha(.22))
+		}
+		if box.Hovered() {
+			box.Background(p.Primary.Alpha(.15))
+		}
+		if box.Clicked() {
+			s.selection.pick(row, before, box.ClickModifiers()&ui.Shift != 0)
+		}
+	} else {
+		box = ui.Row(c).Width(gutter).FillHeight().Shrink(0).Background(bg).AlignItems(ui.Center).Padding(0, 6).Gap(2)
+	}
 	box.Children(func() {
 		ui.Text(c, num).Font(theme.FontMono).FontSize(textXs).TextColor(fg).TextAlign(ui.End).NoWrap().Grow(1).MinWidth(0).Unselectable()
 		sign := " "
@@ -368,23 +421,29 @@ func (a *App) sideDiffCode(c *ui.Context, p *theme.Palette, s *sideDiffState, ce
 	})
 }
 
-func (a *App) sideDiffCell(c *ui.Context, p *theme.Palette, s *sideDiffState, cell sideDiffCell, width, gutter float32) {
+func (a *App) sideDiffCell(c *ui.Context, p *theme.Palette, s *sideDiffState, cell sideDiffCell, width, gutter float32, row int, before bool) {
 	bg, gut, fg := sideDiffLook(p, cell)
+	if cell.present && s.selection.contains(row, before) {
+		bg = p.Primary.Alpha(.12).Over(bg)
+	}
 	ui.Row(c).Width(width).FillHeight().Shrink(0).Background(bg).Clip().Children(func() {
-		sideDiffNumber(c, p, cell, gutter, gut, fg)
+		sideDiffNumber(c, p, s, cell, gutter, gut, fg, row, before)
 		a.sideDiffCode(c, p, s, cell, width-gutter)
 	})
 }
 
-func (a *App) sideDiffUnifiedCell(c *ui.Context, p *theme.Palette, s *sideDiffState, r sideDiffRow, width, gutter float32) {
+func (a *App) sideDiffUnifiedCell(c *ui.Context, p *theme.Palette, s *sideDiffState, r sideDiffRow, width, gutter float32, row int) {
 	cell := r.right
 	if !cell.present {
 		cell = r.left
 	}
 	bg, gut, fg := sideDiffLook(p, cell)
+	if r.left.present && s.selection.contains(row, true) || r.right.present && s.selection.contains(row, false) {
+		bg = p.Primary.Alpha(.12).Over(bg)
+	}
 	ui.Row(c).Width(width).FillHeight().Shrink(0).Background(bg).Clip().Children(func() {
-		sideDiffNumber(c.Key("old"), p, r.left, gutter, gut, fg)
-		sideDiffNumber(c.Key("new"), p, r.right, gutter, gut, fg)
+		sideDiffNumber(c.Key("old"), p, s, r.left, gutter, gut, fg, row, true)
+		sideDiffNumber(c.Key("new"), p, s, r.right, gutter, gut, fg, row, false)
 		a.sideDiffCode(c, p, s, cell, width-2*gutter)
 	})
 }

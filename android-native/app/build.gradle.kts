@@ -16,11 +16,14 @@ plugins {
 // D-Alma's package has no upstream Firebase registration. An explicit Full
 // upstream comparator may still use the checked-in upstream configuration.
 val forkClient = System.getenv("ALMA_ORIGINAL_CLIENT") != "1"
+val liteProfile = System.getenv("ALMA_LITE") != "0"
 if (!forkClient) apply(plugin = "com.google.gms.google-services")
 
 // sherpa-onnx's prebuilt AAR (38.5 MB, all four ABIs) is not checked in:
 // it is fetched from the sherpa-onnx release once and checked against its hash.
-val sherpaAar: File = file("libs/sherpa-onnx-static-link-onnxruntime-2.0.1.aar").also { aar ->
+// The default Lite build must not fetch this artifact at configuration
+// time, resolve it as a dependency, or compile code that can call its JNI.
+val sherpaAar: File? = if (liteProfile) null else file("libs/sherpa-onnx-static-link-onnxruntime-2.0.1.aar").also { aar ->
     val sha256 = "07e042d97f3a6bd5b7fe74d4eef0513dc01a714b16c15a903250095aba43a575"
     fun digest(f: File) = MessageDigest.getInstance("SHA-256").digest(f.readBytes()).joinToString("") { "%02x".format(it) }
     if (aar.isFile && digest(aar) == sha256) return@also
@@ -54,10 +57,9 @@ android {
         versionName = "11.40"
 
         // Same build profile default as desktop and Go. No new preference or app identity.
-        val lite = System.getenv("ALMA_LITE") != "0"
-        buildConfigField("boolean", "LITE_PROFILE", lite.toString())
-        manifestPlaceholders["almaShortcuts"] = if (lite) "@xml/shortcuts_lite" else "@xml/shortcuts"
-        manifestPlaceholders["almaQuickChatWidget"] = if (lite) "@xml/alma_quick_chat_widget_info_lite" else "@xml/alma_quick_chat_widget_info"
+        buildConfigField("boolean", "LITE_PROFILE", liteProfile.toString())
+        manifestPlaceholders["almaShortcuts"] = if (liteProfile) "@xml/shortcuts_lite" else "@xml/shortcuts"
+        manifestPlaceholders["almaQuickChatWidget"] = if (liteProfile) "@xml/alma_quick_chat_widget_info_lite" else "@xml/alma_quick_chat_widget_info"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -82,6 +84,13 @@ android {
         }
     }
 
+    // Keep existing variant/task names and app IDs. Only one product
+    // implementation is on the Kotlin source path of this invocation.
+    sourceSets.getByName("main") {
+        java.srcDir(if (liteProfile) "src/liteProduct/java" else "src/fullProduct/java")
+        if (!liteProfile) assets.srcDir("src/fullProduct/assets")
+    }
+
     buildTypes {
         release {
             // baseline-prof.txt names the libraries' code itself; their own rules
@@ -92,6 +101,7 @@ android {
             // Phones are arm64; the x86 and 32-bit speech libraries tripled the APK.
             ndk { abiFilters += listOf("arm64-v8a") }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            if (!liteProfile) proguardFiles("src/fullProduct/proguard-voice.pro")
             signingConfig = signingConfigs.getByName(if (releaseKey != null) "release" else "debug")
         }
     }
@@ -158,7 +168,7 @@ dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2025.07.00")
     implementation(composeBom)
     // sherpa-onnx (SenseVoice voice input, artifacts/SenseVoice.kt); the model itself downloads on demand.
-    implementation(files(sherpaAar))
+    if (sherpaAar != null) implementation(files(sherpaAar))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")

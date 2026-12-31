@@ -181,7 +181,7 @@ func (a *App) w5ChangedRow(c *ui.Context, p *theme.Palette, key string, f *hdcCh
 		dir = "~" + strings.TrimPrefix(dir, home)
 	}
 	diffs := len(f.changes) > 0
-	open := diffs && a.hdcChangedFlip[fkey]
+	open := diffs && !sideDiffLite() && a.hdcChangedFlip[fkey]
 	ui.Column(c.Key(fkey)).FillWidth().Children(func() {
 		row := ui.Row(c.Key("row")).FillWidth().Height(30).Padding(0, 6.5, 0, 0).AlignItems(ui.Center)
 		if row.Hovered() {
@@ -192,7 +192,9 @@ func (a *App) w5ChangedRow(c *ui.Context, p *theme.Palette, key string, f *hdcCh
 			t := ui.ButtonBase(c.Key("toggle")).Grow(1).MinWidth(0).FillHeight().Padding(0, 0, 0, 9.75).Gap(6.5).AlignItems(ui.Center).Justify(ui.Start).
 				Label(name).Description(dir).Tooltip(f.path)
 			if t.Clicked() {
-				if diffs {
+				if diffs && sideDiffLite() {
+					a.sideDiffOpenRecords(sideDiffRecordsForFile(f, "Recorded change · relative line numbers"))
+				} else if diffs {
 					if a.hdcChangedFlip == nil {
 						a.hdcChangedFlip = map[string]bool{}
 					}
@@ -202,7 +204,9 @@ func (a *App) w5ChangedRow(c *ui.Context, p *theme.Palette, key string, f *hdcCh
 				}
 			}
 			t.Children(func() {
-				if diffs {
+				if diffs && sideDiffLite() {
+					ui.Icon(c, artIFileDiff).Size(11.375, 11.375).TextColor(p.MutedForeground).Shrink(0)
+				} else if diffs {
 					w5ChangedChevron(c, p, open)
 				} else {
 					ui.Box(c).Size(11.375, 11.375).Shrink(0)
