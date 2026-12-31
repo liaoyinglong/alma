@@ -1,0 +1,195 @@
+"""Conservative PR routing. Full/manual runs and any unknown input run all suites.
+
+Use the actual checked-out PR merge result, not GitHub's path filter (which can
+truncate after 300 files). Disable rename detection: both old and new paths count.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+
+JOBS = frozenset({
+    "unit", "native", "windows", "server", "lite", "desktop",
+    "android_jvm", "android_ui", "vscode", "package", "browser",
+})
+NODE = {"unit", "native"}
+CORE = {"server", "lite"}
+CLIENTS = {"desktop", "android_jvm", "android_ui", "vscode"}
+ANDROID = {"android_jvm", "android_ui"}
+
+# API-facing packages participate in the client/server contracts. Internal
+# implementation changes still get the data/agent/streaming fences below.
+# Be conservative for new packages: outside the small private list, exercise
+# clients too rather than rely on import analysis of generated wire contracts.
+PRIVATE_GO = frozenset({
+    "bun", "gctune", "jieba", "jsonx", "tokenizer", "sqlitevec",
+    "winpath", "winshell", "macproc", "macnotify", "linuxnotify",
+    "perfbaseline", "pip", "nodepath", "tzcanon", "sysinfo",
+    # Prompt construction and internal model/tool execution are covered by
+    # the dedicated Go and Lite regressions; client wire fixtures won't
+    # exercise these implementations.
+    "turnprompt", "turnprep", "subagentprompt", "prompts", "persona",
+    "compaction", "embeddings", "embedrun", "localembed", "memplatform",
+    "mcpclient", "rtkstats", "toolanalysis", "toolgen",
+    "toolmodel", "toolcookies",
+})
+WINDOWS_GO = frozenset({
+    "quotas", "acproutes", "acphost", "acpsession", "winpath",
+    "winshell", "nodepath", "workspaces", "worktreedir", "worktrunk",
+    "server", "router", "startup", "nodebridge", "nodechild",
+})
+
+DOC_EXTS = (".md", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".pdf")
+ROOT_DOCS = {
+    "README.md", "AGENTS.md", "CLAUDE.md", "SECURITY.md", "LICENSE",
+    "CONTRIBUTING.md", "LITE_ROADMAP.md",
+}
+
+
+def path_jobs(p: str) -> set[str]:
+    if p in ROOT_DOCS or (p.startswith(("docs/", "postmortem/")) and p.endswith(DOC_EXTS)):
+        return set()
+    # Workflow/CI scripts are intentionally full coverage, even if a path
+    # might have been routed more narrowly under the previous version.
+    if p.startswith("website/"):
+        # Independent website deployment is not touched by this policy.
+        return set()
+    if p.startswith(".github/"):
+        return set(JOBS)
+    # Known platform-local scripts, not shared runtime/build scripts.
+    if p in {"scripts/android-lite-apk-fence.py", "scripts/android-lite-screenshots.sh", "scripts/build-android.mjs"}:
+        return set(ANDROID)
+    if p.startswith("apps/vscode/"):
+        return {"vscode"}
+    if p.startswith("android-native/"):
+        # Both Android jobs run targeted JVM tests under different
+        # profiles; the UI job also installs the identical APK pair offline.
+        return set(ANDROID)
+    if p.startswith("desktop-native/"):
+        out = {"desktop"}
+        if p.startswith(("desktop-native/internal/projectinventory/",
+                         "desktop-native/internal/sidecar/",
+                         "desktop-native/internal/clientidentity/",
+                         "desktop-native/internal/herdr/",
+                         "desktop-native/cmd/almapack/")) or p in (
+                             "desktop-native/go.mod", "desktop-native/go.sum",
+                         ):
+            out.add("windows")
+        if p.startswith(("desktop-native/internal/sidecar/", "desktop-native/internal/api/")):
+            out.update(CORE | {"vscode"})
+        if p.startswith(("desktop-native/cmd/almapack/", "desktop-native/packaging/",
+                         "desktop-native/resources/", "desktop-native/scripts/",
+                         "desktop-native/server-patches/",
+                         "desktop-native/internal/clientidentity/",
+                         "desktop-native/internal/nupdate/")) or p in (
+                             "desktop-native/go.mod", "desktop-native/go.sum",
+                             "desktop-native/internal/app/lite_skill_catalog_gen.go",
+                         ):
+            out.add("package")
+        return out
+    if p.startswith("server-go/"):
+        out = set(CORE)
+        # Test-only Go changes cannot introduce a client runtime regression.
+        # Contract fixture edits can change intended wire shape; keep clients.
+        if p.endswith("_test.go") and not p.startswith("server-go/contract/"):
+            if any(p.startswith(f"server-go/internal/{d}/") for d in WINDOWS_GO):
+                out.add("windows")
+            if p.startswith(("server-go/internal/iab", "server-go/internal/chrome")):
+                out.add("browser")
+            return out
+        m = re.match(r"server-go/internal/([^/]+)/", p)
+        pkg = m[1] if m else ""
+        if pkg not in PRIVATE_GO:
+            out.update(CLIENTS)
+        if pkg in WINDOWS_GO or not pkg:
+            out.add("windows")
+        if pkg.startswith(("iab", "chrome", "browser")) or pkg in {
+            "server", "router", "turns", "computeruse", "",
+        }:
+            out.add("browser")
+        if pkg in {"liteprofile", "skills", "skillspath", "nodepath", "startup", "selfupdate"} or p.startswith("server-go/cmd/") or p in ("server-go/go.mod", "server-go/go.sum"):
+            out.add("package")
+        return out
+    if p.startswith("bin/tui/"):
+        return NODE | {"package"}
+    if p.startswith("electron/") and p.endswith(".etest.ts"):
+        return {"native"}
+    if p.startswith("electron/") and p.endswith(".test.ts"):
+        return {"unit"}
+    if p.startswith(("shared/", "electron/")):
+        # UI and runtime share Node's types, server bridge and generated
+        # protocol; the safe broad default is both native clients and Go.
+        out = NODE | CORE | CLIENTS | {"windows", "browser"}
+        if p.startswith(("electron/skills/", "electron/headless/")):
+            out.add("package")
+        return out
+    if p.startswith("relay-server/"):
+        return CORE | ANDROID
+    # Build configs, dependencies, scripts, UI assets, unrecognized/new roots:
+    # opt into all. Narrow new paths only after reviewing affected contracts.
+    return set(JOBS)
+
+
+def plan(paths: list[str]) -> set[str]:
+    if not paths or any(not path or path.startswith("/") or ".." in path.split("/") for path in paths):
+        return set(JOBS)
+    jobs = set().union(*(path_jobs(path) for path in paths))
+    # Browser integration is a step of the Go job, never a stand-alone job.
+    if "browser" in jobs:
+        jobs.add("server")
+    return jobs
+
+
+def checkout_diff(base: str) -> list[str]:
+    if not re.fullmatch(r"[0-9a-fA-F]{40}", base or ""):
+        raise ValueError("missing/invalid PR base SHA")
+    head = subprocess.check_output(["git", "rev-parse", "--verify", "HEAD"], text=True).strip()
+    subprocess.run(["git", "merge-base", "--is-ancestor", base, head], check=True)
+    raw = subprocess.check_output(["git", "diff", "--name-only", "--no-renames", "-z", base, head, "--"])
+    if not raw or not raw.endswith(b"\0"):
+        raise ValueError("empty or malformed git diff")
+    return [p.decode("utf-8", errors="strict") for p in raw[:-1].split(b"\0")]
+
+
+def full_requested(event_path: str) -> bool:
+    # GitHub expression contains() is case-insensitive. Read the actual event
+    # inventory instead so only the exact opt-in label requests full coverage.
+    with open(event_path, encoding="utf-8") as f:
+        event = json.load(f)
+    labels = event["pull_request"]["labels"]
+    if not isinstance(labels, list) or not all(isinstance(label, dict) and isinstance(label.get("name"), str) for label in labels):
+        raise ValueError("missing or malformed label inventory")
+    return any(label["name"] == "ci:full" for label in labels)
+
+
+def main() -> None:
+    paths: list[str] = []
+    jobs = set(JOBS)
+    reason = "full run (push or manual)"
+    if os.environ.get("GITHUB_EVENT_NAME") == "pull_request":
+        try:
+            if full_requested(os.environ["GITHUB_EVENT_PATH"]):
+                reason = "explicit ci:full request"
+            else:
+                paths = checkout_diff(os.environ.get("PR_BASE_SHA", ""))
+                jobs = plan(paths)
+                reason = f"{len(paths)} changed paths"
+        except (ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError) as e:
+            reason = f"event or diff unavailable; run all ({e.__class__.__name__})"
+    # Keep the gate values explicit. Missing outputs or failed planner are
+    # additionally treated as "run" by workflows (never silently skip).
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+        for job in sorted(JOBS):
+            out.write(f"{job}={str(job in jobs).lower()}\n")
+    explanation = f"CI scope: {reason}\nRun: {', '.join(sorted(jobs)) or 'routing only'}\n"
+    print(explanation)
+    if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(summary, "a", encoding="utf-8") as out:
+            out.write("### " + explanation.replace("\n", "\n\n"))
+
+
+if __name__ == "__main__":
+    main()
