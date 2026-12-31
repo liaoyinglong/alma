@@ -757,3 +757,50 @@ Lite excludes the bundled Feishu/Lark channel binary and the bundled uv used to 
 ### Optional embedding and presentation runtime
 
 Lite keeps only message-scan and JPEG workers. It does not stage local embedding inference (transformers, ONNX Runtime and its sharp/libvips dependency chain) or the standalone PowerPoint compilation/rendering/material workers. Native generic file links and attachments still work, including bounded native OOXML fallback for existing decks; PDF and image rendering and the Canvas dependency remain. sqlite-vec is retained for compatibility with the shared database. Lite text memory is independent of the old vector inference runtime; existing downloaded models and data are not deleted. Full builds retain all seven workers and their original dependency list, endpoints and model support.
+
+### Why Lite still bundles Node and Bun
+
+These runtimes are not duplicate interchangeable copies. On Linux, the
+headless Node child runs the existing `bin/server.mjs`, its worker threads,
+and native modules. The packager installs and checks the modules for the
+bundled Node ABI. Desktop uses `sidecar.Resolve` / `ALMA_NODE_BIN` and the
+standalone launcher starts the same Node-backed server. Bun, on the other
+hand, runs the installed Alma CLI wrapper, the Go/Node Bun execution sandbox
+(`bun run <script.ts>`), package installation and workspace preview/plugin
+paths. The sandbox expressly accepts Bun-specific scripts. Removing its
+binary would break those paths even if ordinary Node-compatible scripts run.
+
+An isolated Linux test with CI's Node 22.23.5 (124,909,296 bytes) and the
+pinned Bun 1.3.14 x64 baseline (91,802,480 bytes), both checksum-verified,
+showed:
+
+- The real packaged dependency check (Jieba WASM + better-sqlite3 12.2.0
+  FTS5) passed on Node. The same native addon failed on Bun with
+  `ERR_DLOPEN_FAILED`: "better-sqlite3 is not yet supported in Bun".
+  Switching to `bun:sqlite` is not a runtime swap: the database wrapper,
+  transactions, native extensions and existing database behavior need
+  compatibility work.
+- Simple worker_threads, child_process and native node-pty exercises worked
+  on both. The Alma CLI `--help` outputs matched; this does not establish
+  full command compatibility. A sandbox TypeScript script using `Bun.hash`
+  succeeded under Bun and failed under Node (`Bun is not defined`).
+
+Keep the default packaged client self-contained. The source/dev workflow
+can reuse host tools via mise. A package using external runtimes would
+need an explicit ABI/version check and a shared host-runtime resolution
+contract across the Go sidecar, installed CLI, sandbox, preview and plugin
+paths. Do not silently substitute a host PATH executable for the packaged
+runtime; its availability in a desktop-launched environment is not
+guaranteed. No external-runtime packaging mode is added here.
+
+The Lite package pruner now also omits foreign-architecture ConPTY and
+WebSocket native prebuilds and unused platform-specific font helper
+executables. The actual Linux pruner was exercised using real package
+versions before/after: Node PTY still spawned a terminal, Chinese FTS still
+passed, UTF-8 validation and WebSocket mask/unmask still worked, and both
+font-list queries returned the same number of fonts (290). Other-platform
+fixtures test Windows ConPTY and Darwin universal prebuild preservation.
+All required target payloads and license files are retained. From the
+Linux x64 #51 manifest, this corresponds to a further 2,810,704 bytes of
+desktop payload, or 3,548,464 bytes of standalone-server payload before
+archive compression; final artifact audits report the compressed totals.
