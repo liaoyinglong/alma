@@ -539,6 +539,19 @@ func (p *packer) stage() error {
 		logf("Not checking the natives load: %s/%s does not run here", p.goos, p.goarch)
 	}
 	pruneNodeModules(filepath.Join(lib, "node_modules"), p.goos, p.goarch)
+	if p.profile == "lite" {
+		script := filepath.Join(p.wt, "..", "scripts", "prune-lite-runtime.mjs")
+		platform := map[string]string{"darwin": "darwin", "windows": "win32", "linux": "linux"}[p.goos]
+		arch := map[string]string{"amd64": "x64", "arm64": "arm64"}[p.goarch]
+		if err := command(p.repo, nil, "node", script, "prune", filepath.Join(lib, "node_modules"), platform, arch); err != nil {
+			return err
+		}
+		if p.native() {
+			if err := command(lib, nil, node, script, "check", filepath.Join(lib, "node_modules")); err != nil {
+				return err
+			}
+		}
+	}
 	if p.native() {
 		// After pruning: the binaries left are the ones the app loads.
 		if err := command(lib, nil, node, "-e", loadCheck); err != nil {
@@ -576,7 +589,7 @@ func (p *packer) stage() error {
 	}
 	vendorOS := map[string]string{"darwin": "darwin", "windows": "win32", "linux": "linux"}[p.goos]
 	vendorArch := map[string]string{"amd64": "x64", "arm64": "arm64"}[p.goarch]
-	for _, tool := range []string{"bun", "uv", "rtk", "lark-cli"} {
+	for _, tool := range p.profileVendorTools() {
 		if ok, err := p.k2StageVendor(tool, filepath.Join(rs, tool)); err != nil {
 			return err
 		} else if ok {

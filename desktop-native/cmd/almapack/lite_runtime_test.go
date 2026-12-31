@@ -121,3 +121,18 @@ func TestLiteOptionalClients(t *testing.T) {
 		}
 	}
 }
+
+func TestLiteVendorTools(t *testing.T) {
+	for _, profile := range []string{"lite", "full"} {
+		p := &packer{profile: profile}
+		tools := p.profileVendorTools()
+		if !slices.Contains(tools, "bun") || !slices.Contains(tools, "rtk") {
+			t.Fatal("shared runtime tools lost", tools)
+		}
+		for _, excluded := range []string{"uv", "lark-cli"} {
+			if slices.Contains(tools, excluded) != (profile == "full") {
+				t.Fatalf("%s wrong vendor list %v", profile, tools)
+			}
+		}
+	}
+}

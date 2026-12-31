@@ -1,6 +1,9 @@
 package mcpclient
 
 import (
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -37,5 +40,26 @@ func TestStdioEnvProxy(t *testing.T) {
 	}
 	if got := get(stdioEnv(nil, "socks5://h:1080", ""), "ALL_PROXY"); got != "socks5://h:1080" {
 		t.Errorf("ALL_PROXY = %q", got)
+	}
+}
+
+// Slim packages no longer provision uv for the removed TTS feature. Normal
+// MCP commands still resolve a separately installed uvx on host PATH.
+func TestStdioHostUVCommand(t *testing.T) {
+	dir := t.TempDir()
+	name := "uvx"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+		t.Setenv("PATHEXT", ".EXE")
+	}
+	exe := filepath.Join(dir, name)
+	if err := os.WriteFile(exe, []byte("fixture"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	t.Setenv("ALMA_RESOURCES_PATH", filepath.Join(dir, "absent-vendors"))
+	resolved, err := lookCommand("uvx", stdioEnv(nil, "", ""))
+	if err != nil || !envKeyEqual(filepath.Clean(resolved), filepath.Clean(exe)) {
+		t.Fatalf("host uvx = %q, %v; want %q", resolved, err, exe)
 	}
 }
