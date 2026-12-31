@@ -6,7 +6,7 @@
 
 export const PROMPT_OPTIMIZE_MAX_CHARS = 24_000;
 export const PROMPT_OPTIMIZE_TIMEOUT_MS = 45_000;
-export const PROMPT_OPTIMIZE_NO_MODEL = 'No model configured. Please configure a model in settings.';
+export const PROMPT_OPTIMIZE_NO_MODEL = 'Prompt optimization needs an API tool model. Add or select a non-ACP model in Settings → General → Tool model.';
 export const PROMPT_OPTIMIZE_TIMEOUT_MESSAGE = 'The operation was aborted due to timeout';
 
 export type PromptOptimizeMode = 'chat' | 'herdr';
@@ -98,6 +98,9 @@ export interface ResolvePromptOptimizeModelDeps<M> {
     threadId?: string;
     getToolModel: () => Promise<string | null | undefined>;
     getFallbackModel: (threadId: string, preferred?: string) => Promise<string | null | undefined>;
+    /** Other eligible enabled API models if the chat's automated fallback is an ACP agent. */
+    getFallbackModels?: () => Promise<readonly string[]>;
+    getProviderType?: (providerId: string) => Promise<string | null>;
     loadModel: (providerId: string, modelId: string) => Promise<M | null>;
     parseModel: (raw: string) => { providerId: string; modelId: string } | null;
 }
@@ -107,6 +110,7 @@ export interface ResolvePromptOptimizeModelDeps<M> {
  * 1. Effective tool model (configured or auto-detected)
  * 2. Request's `model` (if valid providerId:modelId)
  * 3. Automated turn fallback chain (preferred / thread model / defaultModel / recent / first enabled)
+ * 4. Remaining eligible enabled API models; never use an ACP session for a tool rewrite
  */
 export async function resolvePromptOptimizeModel<M>(
     deps: ResolvePromptOptimizeModelDeps<M>
@@ -118,6 +122,9 @@ export async function resolvePromptOptimizeModel<M>(
         tried.add(candidate);
         const parsed = deps.parseModel(candidate);
         if (!parsed) return null;
+        // Agent/ACP sessions are intentionally not tool models. In
+        // particular, do not run the prompt rewrite in a busy agent.
+        if ((await deps.getProviderType?.(parsed.providerId)) === 'acp') return null;
         const model = await deps.loadModel(parsed.providerId, parsed.modelId);
         if (!model) return null;
         return { model, modelString: `${parsed.providerId}:${parsed.modelId}` };
@@ -131,6 +138,9 @@ export async function resolvePromptOptimizeModel<M>(
 
     const fallback = await tryCandidate(await deps.getFallbackModel(deps.threadId ?? '', deps.requestedModel));
     if (fallback) return fallback;
-
+    for (const candidate of (await deps.getFallbackModels?.()) ?? []) {
+        const model = await tryCandidate(candidate);
+        if (model) return model;
+    }
     return null;
 }

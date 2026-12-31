@@ -30,7 +30,7 @@ const Group = "prompt"
 const MaxChars = 24_000
 
 const (
-	noModelMessage = "No model configured. Please configure a model in settings."
+	noModelMessage = "Prompt optimization needs an API tool model. Add or select a non-ACP model in Settings → General → Tool model."
 	timeoutMessage = "The operation was aborted due to timeout"
 )
 

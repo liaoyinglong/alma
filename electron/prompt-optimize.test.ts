@@ -147,3 +147,39 @@ describe('resolvePromptOptimizeModel', () => {
         expect(res).toBeNull();
     });
 });
+
+describe('ACP prompt optimization fallback', () => {
+    const parseModel = (raw: string) => {
+        const i = raw.indexOf(':');
+        return i > 0 ? { providerId: raw.slice(0, i), modelId: raw.slice(i + 1) } : null;
+    };
+    it('skips a configured/requested ACP agent and selects a remaining API model without loading ACP', async () => {
+        const loadModel = vi.fn(async (providerId: string, modelId: string) => {
+            if (providerId === 'agent') throw new Error('must not invoke ACP');
+            return providerId === 'api' ? `${providerId}/${modelId}` : null;
+        });
+        const res = await resolvePromptOptimizeModel({
+            requestedModel: 'agent:helium',
+            getToolModel: async () => 'agent:helium',
+            getFallbackModel: async () => 'agent:helium',
+            getFallbackModels: async () => ['agent:other', 'disabled:m', 'api:rewrite'],
+            getProviderType: async id => id === 'agent' ? 'acp' : 'custom',
+            loadModel, parseModel,
+        });
+        expect(res).toEqual({model: 'api/rewrite', modelString: 'api:rewrite'});
+        expect(loadModel.mock.calls).toEqual([['disabled','m'],['api','rewrite']]);
+    });
+    it('returns no tool model on an ACP-only installation without opening an agent session', async () => {
+        const loadModel = vi.fn();
+        const res = await resolvePromptOptimizeModel({
+            requestedModel: 'agent:helium',
+            getToolModel: async () => null,
+            getFallbackModel: async () => 'agent:helium',
+            getFallbackModels: async () => ['agent:other'],
+            getProviderType: async () => 'acp',
+            loadModel, parseModel,
+        });
+        expect(res).toBeNull();
+        expect(loadModel).not.toHaveBeenCalled();
+    });
+});
