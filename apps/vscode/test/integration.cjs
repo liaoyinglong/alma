@@ -936,12 +936,20 @@ async function run() {
         // list and a real resized VS Code window with a short sidebar.
         longMcp=true;await chat.capabilities();await pause(200);
         await resizeSidebar(300);
-        const windowId=(await exec('xdotool',['getactivewindow'])).stdout.trim();
-        assert(windowId);
-        const originalGeom=(await exec('xdotool',['getwindowgeometry','--shell',windowId])).stdout;
-        const dimension=k=>Number(originalGeom.match(new RegExp('^'+k+'=(\\d+)$','m'))?.[1]);
-        const originalW=dimension('WIDTH'),originalH=dimension('HEIGHT');
-        assert(originalW>=900&&originalH>=600);
+        // Xvfb has no EWMH window manager, so getactivewindow can fail.
+        // Resolve the actual fixture top-level X11 window by title and
+        // measured dimensions (never the root or a webview child).
+        const ids=(await exec('xdotool',['search','--onlyvisible','--name','alma-test-repo'])).stdout.trim().split(/\s+/);
+        const windows=await Promise.all(ids.map(async id=>{
+            const raw=(await exec('xdotool',['getwindowgeometry','--shell',id])).stdout;
+            const dimension=k=>Number(raw.match(new RegExp('^'+k+'=(\\d+)$','m'))?.[1]);
+            const title=(await exec('xdotool',['getwindowname',id])).stdout.trim();
+            return {id,title,width:dimension('WIDTH'),height:dimension('HEIGHT')};
+        }));
+        const fixtureWindow=windows.filter(w=>w.width>=900&&w.height>=600).sort((a,b)=>b.width*b.height-a.width*a.height)[0];
+        assert(fixtureWindow,'actual X11 fixture window '+JSON.stringify(windows));
+        const windowId=fixtureWindow.id,originalW=fixtureWindow.width,originalH=fixtureWindow.height;
+        console.log('Actual fixture window',JSON.stringify(fixtureWindow));
         async function resizedWindow(w,h){
             await exec('xdotool',['windowsize',windowId,String(w),String(h)]);
             await pause(500);await chat.tell({kind:'testProbe'});
