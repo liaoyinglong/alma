@@ -22,7 +22,11 @@ import (
 // into settings.activityRecorder and pushed live to the recorder), recent
 // sessions, and the Clear-all danger zone with its AlertDialog.
 
-func init() { settingsPages["activity"] = (*App).settingsActivity }
+func init() {
+	if !desktopCompiledLite {
+		settingsPages["activity"] = (*App).settingsActivity
+	}
+}
 
 const (
 	activityStatusEvery   = 5 * time.Second  // useSWR refreshInterval 5000

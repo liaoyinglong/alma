@@ -34,7 +34,7 @@ type projectDiscovery struct {
 }
 
 func localProjectAPI(c *api.Client) bool {
-	if c == nil || c.Remote || runtime.GOOS == "js" || runtime.GOOS == "android" || runtime.GOOS == "ios" || os.Getenv("ALMA_LITE") == "0" {
+	if c == nil || c.Remote || runtime.GOOS == "js" || runtime.GOOS == "android" || runtime.GOOS == "ios" || !desktopLiteEnabled() {
 		return false
 	}
 	u, e := url.Parse(c.Base)

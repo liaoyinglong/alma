@@ -1,7 +1,6 @@
 package app
 
 import (
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -135,7 +134,7 @@ func (a *App) sbStatusRows() []sbStatusRow {
 	// No Lead hierarchy or recency heuristic hides or invents a running row.
 	// Active chats remain reachable even when their project is folded,
 	// filtered or archived; idle archived chats remain in Archive only.
-	if os.Getenv("ALMA_LITE") != "0" {
+	if desktopLiteEnabled() {
 		var running, waiting, unread []sbStatusRow
 		seen := map[string]bool{}
 		for _, t := range a.threads {
@@ -282,7 +281,7 @@ func (a *App) sbStatusNest(rows []sbStatusRow) []sbStatusRow {
 // sbStatusSection draws the group; it glides open and shut on its
 // measured height as Pinned does, so the projects under it never jump.
 func (a *App) sbStatusSection(c *ui.Context, p *theme.Palette) {
-	if w3On() && os.Getenv("ALMA_LITE") == "0" {
+	if w3On() && !desktopLiteEnabled() {
 		return
 	}
 	s := &a.sb.proj
@@ -417,7 +416,7 @@ func (a *App) sbStatusHead(c *ui.Context, p *theme.Palette, kind int, title stri
 	hov := hdr.Hovered()
 	hdr.Children(func() {
 		sbSectionTitle(c, p, title)
-		if folded || os.Getenv("ALMA_LITE") != "0" {
+		if folded || desktopLiteEnabled() {
 			ui.Text(c, strconv.Itoa(n)).FontSize(mgTextLabel).LineHeight(1.43).FontFeatures("tnum").TextColor(p.MutedForeground).NoWrap()
 		}
 		ui.Box(c).Grow(1)

@@ -804,3 +804,9 @@ All required target payloads and license files are retained. From the
 Linux x64 #51 manifest, this corresponds to a further 2,810,704 bytes of
 desktop payload, or 3,548,464 bytes of standalone-server payload before
 archive compression; final artifact audits report the compressed totals.
+
+### Physical Go code profile
+
+The Lite packager passes `alma_lite` to the desktop MyGo build (in addition to its normal production flags/runtime overlay) and to the Go server. Source/dev builds without the tag and upstream Full packages retain their normal registration paths. On desktop, the compiled Lite app leaves out the registration roots of the already-hidden People/Team, old vector memory/activity, Voice, bot, channel, and bundled browser/computer-use settings pages; a stale settings link goes to General. Shared Chat/ACP, model/provider settings, external MCP, native screen/Relay and workspace controls remain.
+
+The server's Lite executable does not link the standalone presentation catalog or register PowerPoint/local embedding routes, and its local model runner is inert at compile time. Source data, downloaded models, existing SQLite records and ordinary document/file previews remain intact. The existing Linux package audit reads the Go function table even in stripped executables to verify the omitted and retained entry points; it measures the actual binary files rather than interpreting source sizes as savings.

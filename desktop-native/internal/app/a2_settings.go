@@ -168,6 +168,7 @@ func (a *App) a2Visited(key string) bool {
 // a2GoTab switches the Settings window to tab, as the settings:navigate
 // event does.
 func (a *App) a2GoTab(tab string) {
+	tab, _ = compiledSettingsDestination(tab, "")
 	a.sw.tab, a.settingsTab = tab, tab
 }
 
@@ -241,24 +242,26 @@ func init() {
 	}
 	// Team: useTeamPolicy / channels / people and the default-model list
 	// revalidate on mount; the forms start over.
-	a2Enter["team"] = func(a *App) {
-		a.n1.team.asked = false
-		if !a.a2Visited("team") {
-			return
+	if !desktopCompiledLite {
+		a2Enter["team"] = func(a *App) {
+			a.n1.team.asked = false
+			if !a.a2Visited("team") {
+				return
+			}
+			st := pageState[teamState](&a.sw, "team")
+			if !st.policyBusy {
+				st.policyLoaded = false
+			}
+			if !st.channelsBusy {
+				st.channelsSet = false
+			}
+			if !st.peopleBusy {
+				st.peopleLoaded = false
+			}
+			st.port, st.teamName, st.link, st.hostName, st.hostEmail = "", "", "", nil, nil
+			st.nameDraft, st.emailDraft, st.teamDraft = sDraft{}, sDraft{}, sDraft{}
+			st.invite, st.inviteName, st.details, st.copied, st.channelName, st.err = nil, "", false, "", "", ""
 		}
-		st := pageState[teamState](&a.sw, "team")
-		if !st.policyBusy {
-			st.policyLoaded = false
-		}
-		if !st.channelsBusy {
-			st.channelsSet = false
-		}
-		if !st.peopleBusy {
-			st.peopleLoaded = false
-		}
-		st.port, st.teamName, st.link, st.hostName, st.hostEmail = "", "", "", nil, nil
-		st.nameDraft, st.emailDraft, st.teamDraft = sDraft{}, sDraft{}, sDraft{}
-		st.invite, st.inviteName, st.details, st.copied, st.channelName, st.err = nil, "", false, "", "", ""
 	}
 	// Agents: the model list follows the providers.
 	a2Enter["agents"] = func(a *App) {

@@ -3,7 +3,6 @@ package app
 import (
 	"fmt"
 	"math"
-	"os"
 	"strconv"
 	"strings"
 
@@ -325,7 +324,7 @@ func (a *App) chatAdvanced(c *ui.Context, p *theme.Palette) {
 		T("settings.chat.infographicEnabled", "Enable infographic visualization"), T("settings.chatShort.infographic", "Encourage the AI to draw visualizations"), md, nil)
 	// Off: a plain assistant, no emotion/fatigue/selfie/personality-growth
 	// prompts in chats (turn-prompt.ts companionOff, Discord: flydreamu2).
-	if os.Getenv("ALMA_LITE") == "0" {
+	if !desktopLiteEnabled() {
 		chatSwitch(c, p, s, "settings-chat-companion", "chat.companionEnabled",
 			T("settings.chat.companionEnabled", "Companion persona"), T("settings.chatShort.companion", "Emotions, fatigue, selfies and personality growth in chats"), false, nil)
 	}

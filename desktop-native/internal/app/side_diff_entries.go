@@ -4,14 +4,13 @@ package app
 // the explicit upstream comparator; its original in-place previews remain.
 import (
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-func sideDiffLite() bool { return os.Getenv("ALMA_LITE") != "0" }
+func sideDiffLite() bool { return desktopLiteEnabled() }
 
 type sideDiffRecord struct {
 	path, scope, old, next string

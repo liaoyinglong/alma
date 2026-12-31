@@ -302,6 +302,7 @@ func (a *App) showSettings(tab, anchor string) {
 			anchor = "settings-tts-provider"
 		}
 	}
+	tab, anchor = compiledSettingsDestination(tab, anchor)
 	if tab != "" {
 		a.settingsTab = tab
 		a.sw.tab = tab
@@ -889,6 +890,11 @@ func (a *App) settingsMain(c *ui.Context, p *theme.Palette) {
 
 // settingsTabContent builds the active section.
 func (a *App) settingsTabContent(c *ui.Context, p *theme.Palette, tab string) {
+	if dest, _ := compiledSettingsDestination(tab, ""); dest != tab {
+		tab = dest
+		a.a2GoTab(dest)
+		a.settingsAnchor = ""
+	}
 	if tab != "themeConfig" {
 		a.tcEndHover()
 	}

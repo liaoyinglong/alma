@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"os"
 	"path"
 	"sort"
 	"strconv"
@@ -809,7 +808,7 @@ func (a *App) apPptLoad(ctx context.Context, cl *api.Client, ws string, pv *apPr
 	}
 	res, err := cl.ApPresentationPreview(ctx, ws, pv.path, c1ArtIsAbs(pv.path))
 	var ae *api.Error
-	if err != nil && errors.As(err, &ae) && (ae.Status == 422 || (ae.Status == 404 && os.Getenv("ALMA_LITE") != "0")) {
+	if err != nil && errors.As(err, &ae) && (ae.Status == 422 || (ae.Status == 404 && desktopLiteEnabled())) {
 		slides, texts, err := a.w1PptFallback(ctx, cl, c1ArtBinaryURL(cl, ws, pv.path)) // w1_pptx.go: bounded
 		if err != nil {
 			fail(err)

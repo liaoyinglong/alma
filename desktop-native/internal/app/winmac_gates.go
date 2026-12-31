@@ -6,6 +6,18 @@ import (
 	"strings"
 )
 
+// A physical Lite build cannot opt back into omitted UI via an environment variable.
+func desktopLiteEnabled() bool { return desktopCompiledLite || os.Getenv("ALMA_LITE") != "0" }
+
+// compiledSettingsDestination also covers settings:navigate events and old
+// deep links, so a physically omitted page cannot become an empty active tab.
+func compiledSettingsDestination(tab, anchor string) (string, string) {
+	if desktopCompiledLite && !liteSectionAvailable(tab) {
+		return "general", ""
+	}
+	return tab, anchor
+}
+
 // settingsMacOnlyTabs are Settings sections with nothing behind them off
 // macOS: Computer Use and Appshots run on the Swift helper
 // (computer-use/), and Permissions lists macOS privacy grants only (off
@@ -21,7 +33,7 @@ func settingsTabShown(id string) bool {
 // The hosted Team workspace and People directory are not device pairing or
 // Remote Access. Hide these product entries without rewriting stored settings.
 func liteSectionAvailable(id string) bool {
-	return (id != "team" && id != "people" && id != "whisper" && id != "tts" && id != "channels" && id != "personal" && id != "bots" && id != "herdr" && id != "memory" && id != "activity" && id != "computer-use" && id != "chromeRelay") || os.Getenv("ALMA_LITE") == "0"
+	return (id != "team" && id != "people" && id != "whisper" && id != "tts" && id != "channels" && id != "personal" && id != "bots" && id != "herdr" && id != "memory" && id != "activity" && id != "computer-use" && id != "chromeRelay") || !desktopLiteEnabled()
 }
 
 func settingsTabShownOn(goos, id string) bool {

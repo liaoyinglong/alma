@@ -23,7 +23,9 @@ import (
 // members every 5s.
 
 func init() {
-	settingsPages["team"] = (*App).settingsTeam
+	if !desktopCompiledLite {
+		settingsPages["team"] = (*App).settingsTeam
+	}
 }
 
 var (

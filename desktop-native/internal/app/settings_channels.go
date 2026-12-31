@@ -23,7 +23,9 @@ import (
 // are in settings_channels_qr.go, Email in settings_channels_email.go.
 
 func init() {
-	settingsPages["channels"] = (*App).settingsChannels
+	if !desktopCompiledLite {
+		settingsPages["channels"] = (*App).settingsChannels
+	}
 }
 
 // chState is the Channels section's own state.

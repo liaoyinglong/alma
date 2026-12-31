@@ -25,7 +25,9 @@ import (
 // search, and the paginated memory list.
 
 func init() {
-	settingsPages["memory"] = (*App).settingsMemory
+	if !desktopCompiledLite {
+		settingsPages["memory"] = (*App).settingsMemory
+	}
 	// DEFAULT_SETTINGS.memory in settingsApiService.ts, plus ?? true.
 	for k, v := range map[string]any{"memory.enabled": true, "memory.autoSummarize": true, "memory.autoRetrieve": true,
 		"memory.maxRetrievedMemories": float64(5), "memory.similarityThreshold": 0.1, "memory.queryRewriting": true,

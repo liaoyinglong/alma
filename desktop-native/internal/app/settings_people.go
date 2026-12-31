@@ -21,7 +21,11 @@ import (
 // The People page: a search, then one group with a row per person, whose
 // form opens under it. A new person's form is the group's first row.
 
-func init() { settingsPages["people"] = (*App).settingsPeople }
+func init() {
+	if !desktopCompiledLite {
+		settingsPages["people"] = (*App).settingsPeople
+	}
+}
 
 type peopleEdit struct {
 	name, content                        string
