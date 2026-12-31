@@ -150,9 +150,12 @@ execFileSync(npm[0], [...npm.slice(1), 'install', '--omit=dev', '--no-audit', '-
 // The install manifest goes; what stays tells Node the worker bundles are ESM.
 fs.writeFileSync(path.join(lib, 'package.json'), '{ "type": "module" }\n');
 // transformers' Node build never loads onnxruntime-web (its browser backend),
-// nor its own browser builds, wasm and source maps.
+// nor its own browser builds, wasm, source maps, sources or type definitions.
 fs.rmSync(path.join(lib, 'node_modules', 'onnxruntime-web'), { recursive: true, force: true });
-const tfDist = path.join(lib, 'node_modules', '@huggingface', 'transformers', 'dist');
+const tfDir = path.join(lib, 'node_modules', '@huggingface', 'transformers');
+fs.rmSync(path.join(tfDir, 'src'), { recursive: true, force: true });
+fs.rmSync(path.join(tfDir, 'types'), { recursive: true, force: true });
+const tfDist = path.join(tfDir, 'dist');
 for (const file of fs.existsSync(tfDist) ? fs.readdirSync(tfDist) : []) {
     if (!file.startsWith('transformers.node.') || file.endsWith('.map')) fs.rmSync(path.join(tfDist, file), { recursive: true, force: true });
 }

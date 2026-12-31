@@ -42,8 +42,11 @@ func TestPruneNodeModulesOnnxruntime(t *testing.T) {
 			all = append(all, filepath.Join("onnxruntime-node", "bin", "napi-v3", pl, a, "onnxruntime_binding.node"))
 		}
 	}
-	tf := filepath.Join("@huggingface", "transformers", "dist")
+	tfDir := filepath.Join("@huggingface", "transformers")
+	tf := filepath.Join(tfDir, "dist")
 	all = append(all, filepath.Join("onnxruntime-web", "dist", "ort.wasm"), filepath.Join("onnxruntime-node", "dist", "index.js"),
+		filepath.Join(tfDir, "src", "models", "audio_spectrogram_transformer", "feature_extraction_audio_spectrogram_transformer.js"),
+		filepath.Join(tfDir, "types", "transformers.d.ts"),
 		filepath.Join(tf, "transformers.node.mjs"), filepath.Join(tf, "transformers.node.cjs"), filepath.Join(tf, "transformers.node.mjs.map"),
 		filepath.Join(tf, "transformers.web.js"), filepath.Join(tf, "transformers.min.js"), filepath.Join(tf, "ort-wasm-simd-threaded.jsep.wasm"))
 	for _, rel := range all {

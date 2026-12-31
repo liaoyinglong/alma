@@ -685,10 +685,13 @@ func pruneNodeModules(dir, goos, goarch string) {
 		}
 	}
 	// transformers' Node build never loads onnxruntime-web, its browser
-	// backend (~90 MB of wasm), nor its own browser builds, wasm (21 MB)
-	// and source maps.
+	// backend (~90 MB of wasm), nor its own browser builds, wasm (21 MB),
+	// source maps, sources or type definitions.
 	os.RemoveAll(filepath.Join(dir, "onnxruntime-web"))
-	tfDist := filepath.Join(dir, "@huggingface", "transformers", "dist")
+	tfDir := filepath.Join(dir, "@huggingface", "transformers")
+	os.RemoveAll(filepath.Join(tfDir, "src"))
+	os.RemoveAll(filepath.Join(tfDir, "types"))
+	tfDist := filepath.Join(tfDir, "dist")
 	files, _ := os.ReadDir(tfDist)
 	for _, f := range files {
 		if n := f.Name(); !strings.HasPrefix(n, "transformers.node.") || strings.HasSuffix(n, ".map") {
