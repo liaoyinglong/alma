@@ -332,6 +332,7 @@ jobs:
             --tests 'me.yetone.alma.chat.AttachmentChipTest' \
             --tests 'me.yetone.alma.chat.ComposerApprovalsTest' \
             --tests 'me.yetone.alma.chat.ThreadCacheTest' \
+            --tests 'me.yetone.alma.threads.ProjectTreeTest' \
             --tests 'me.yetone.alma.chat.FileViewerTest' \
             --tests 'me.yetone.alma.relay.AeadStreamOrderTest' \
             --tests 'me.yetone.alma.relay.StreamedBodiesFrameTest' \
@@ -436,6 +437,16 @@ jobs:
         # prevent the independent functional instrumentation from running.
         continue-on-error: true
         run: bash scripts/android-lite-screenshots.sh --visual
+
+      - name: Android project worktree tree interaction
+        if: always() && steps.android_fixture_install.outcome == 'success'
+        run: |
+          [[ "$(adb shell settings get global airplane_mode_on | tr -d '\r')" == 1 ]]
+          adb shell am instrument -w -r -e class me.yetone.alma.threads.ProjectTreeUiTest com.liaoyinglong.dalma.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/project-tree-test.txt"
+          grep -Eq 'OK \(1 test\)' "$RUNNER_TEMP/project-tree-test.txt"
+          mkdir -p "$RUNNER_TEMP/lite-android-shots"
+          adb exec-out run-as com.liaoyinglong.dalma cat files/lite-shots/project-tree.png > "$RUNNER_TEMP/lite-android-shots/project-tree.png"
+          test -s "$RUNNER_TEMP/lite-android-shots/project-tree.png"
 
       - uses: actions/upload-artifact@v4
         if: always() && steps.android_fixture_install.outcome == 'success'

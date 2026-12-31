@@ -241,6 +241,8 @@ private fun FolderPage(app: AppModel, path: String?, isRoot: Boolean, o: FolderO
     }
 
     val l = listing
+    var folderQuery by remember(path) { mutableStateOf("") }
+    val folderExpanded = remember(path) { mutableStateMapOf<String, Boolean>() }
     val title = when {
         l == null -> path?.let { lastComponent(it) } ?: "Home"
         l.path == l.home -> "Home"
@@ -251,7 +253,26 @@ private fun FolderPage(app: AppModel, path: String?, isRoot: Boolean, o: FolderO
         Column(Modifier.fillMaxSize()) {
             LazyColumn(Modifier.weight(1f).fillMaxWidth().glassSource(), contentPadding = PaddingValues(top = 11.dp + 54.dp + 8.dp, bottom = 16.dp)) {
                 when {
-                    l != null -> folderItems(l, o.showHidden, o.mark) { nav?.push(it) }
+                    l != null -> {
+                        if (l.entries.any { it.gitRoot != null }) {
+                            item(key = "folder-search") {
+                                SearchField(folderQuery, { folderQuery = it }, "Search folders or branches", Modifier.padding(horizontal=16.dp,vertical=4.dp))
+                            }
+                            val groups = pickerGroups(folderEntries(l))
+                            pickerGroups(folderEntries(l),folderQuery).forEach { group ->
+                                val has = groups.firstOrNull { it.root.id == group.root.id }?.children?.isNotEmpty() == true
+                                val open = folderQuery.isNotBlank() || folderExpanded[group.root.id] == true
+                                item(key = "tree/"+group.root.id) {
+                                    PickerTreeRow(group.root,false,false,has,open,{folderExpanded[group.root.id]=!open},{nav?.push(group.root.path)},folder=true,tag=o.mark(group.root.path))
+                                }
+                                if (open) group.children.forEach { c ->
+                                    item(key="tree/"+c.id) {
+                                        PickerTreeRow(c,false,true,false,false,{}, {nav?.push(c.path)},folder=true,tag=o.mark(c.path))
+                                    }
+                                }
+                            }
+                        } else folderItems(l, o.showHidden, o.mark) { nav?.push(it) }
+                    }
                     error != null -> item {
                         ContentUnavailable(
                             "Can't open this folder", "exclamationmark.triangle", error,
