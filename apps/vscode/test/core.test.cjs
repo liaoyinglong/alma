@@ -135,3 +135,21 @@ test('slash catalog keeps exact ACP commands ahead of same-name skills; chips se
  assert.deepEqual(pasteSkills('<animate> next task',all.skills).skills.map(s=>s.id),['project-0']);
  assert.equal(pasteSkills('<not-a-skill> text',all.skills).text,'<not-a-skill> text');
 });
+
+
+test('Solid 2 primitive memo prevents unrelated catalog writes from resetting local composer state',()=>{
+ const {execFileSync}=require('node:child_process');
+ execFileSync(process.execPath,['--conditions=browser','--input-type=module','-e',`
+  import {createRoot,createSignal,createMemo,createEffect,flush} from 'solid-js';
+  import assert from 'node:assert/strict';
+  createRoot(()=>{
+   const [state,setState]=createSignal({active:'one',items:[]});
+   const [menu,setMenu]=createSignal(false);
+   const activeThreadKey=createMemo(()=>state().active);
+   createEffect(activeThreadKey,()=>setMenu(false));flush();
+   setMenu(true);flush();
+   setState(s=>({...s,items:['animate']}));flush();assert.equal(menu(),true,'catalog update keeps slash menu open');
+   setState(s=>({...s,active:'two'}));flush();assert.equal(menu(),false,'thread switch closes local menu');
+  });
+ `],{cwd:path.join(__dirname,'../ui'),stdio:'pipe'});
+});

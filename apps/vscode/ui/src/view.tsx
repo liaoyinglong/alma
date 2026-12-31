@@ -717,8 +717,13 @@ function Composer(props: { state: ViewState; actions: Actions }) {
     function sameDraft(x:SkillEdit){return input.value===x.text&&JSON.stringify(props.state.draftSkills.map(s=>s.id))===JSON.stringify(x.skills.map(s=>s.id));}
     function applySkillEdit(x:SkillEdit){input.value=x.text;props.actions.editSkills(x.text,x.skills);setMention(null);input.focus();input.setSelectionRange(x.start,x.end);growFallback();}
     function changeSkills(text:string,skills:DraftSkill[],caret:number){const before=draftSnapshot(),after={text,skills,start:caret,end:caret};chipUndo={thread:props.state.active,before,after};chipRedo=null;applySkillEdit(after);}
-    createEffect(()=>props.state.active,()=>{setMention(null);setSlashChoice('');setSlashExpanded([]);chipUndo=null;chipRedo=null;});
-    createEffect(()=>selectedSlash()?.rowId,id=>{if(id&&mention()?.kind==='slash'){const f=requestAnimationFrame(()=>document.getElementById(slashDomId(id))?.scrollIntoView({block:'nearest'}));return()=>cancelAnimationFrame(f);}});
+    // Solid 2 effects re-run after a dependency write even if their computed
+    // result is equal. Stabilize primitive keys before resetting local UI:
+    // an asynchronous catalog update is not a conversation change.
+    const activeThreadKey=createMemo(()=>props.state.active);
+    const selectedSlashKey=createMemo(()=>selectedSlash()?.rowId);
+    createEffect(activeThreadKey,()=>{setMention(null);setSlashChoice('');setSlashExpanded([]);chipUndo=null;chipRedo=null;});
+    createEffect(selectedSlashKey,id=>{if(id&&mention()?.kind==='slash'){const f=requestAnimationFrame(()=>document.getElementById(slashDomId(id))?.scrollIntoView({block:'nearest'}));return()=>cancelAnimationFrame(f);}});
     createEffect(()=>!!mention(),open=>{if(!open)return;const dismiss=(e:PointerEvent)=>{if(e.target instanceof Node && !input.contains(e.target)&&!['slashPopup','mentionPopup'].some(id=>document.getElementById(id)?.contains(e.target as Node)))setMention(null);};document.addEventListener('pointerdown',dismiss);return()=>document.removeEventListener('pointerdown',dismiss);});
     createEffect(
         () => modelOpen() || moreOpen() || effortOpen(),
