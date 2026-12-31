@@ -4,3 +4,47 @@ node = "22"
 pnpm = "10.14.0"
 go = "1.27.3"
 java = "temurin-21"
+
+# Optional entry points for this fork only. The ordinary pnpm scripts do not need mise.
+[settings.task]
+source_freshness_hash_contents = true
+
+[tasks.build]
+description = "Package D-Alma Lite (pass --no-install for package only)"
+env = { D_ALMA_MISE_BUILD = "1" }
+run = "node scripts/build-lite.mjs"
+
+[tasks.dev]
+description = "Start D-Alma Lite (also supports --server-only and --desktop-only)"
+env = { D_ALMA_MISE_BUILD = "1" }
+run = "node scripts/dev-lite.mjs"
+
+[tasks."build:android"]
+description = "Build the fork APK with Gradle; pass --debug for a debug APK"
+run = "node scripts/build-android.mjs"
+
+[tasks."package:vscode"]
+description = "Package the fork VS Code client into a VSIX (does not install it)"
+run = "node apps/vscode/package.cjs"
+
+[tasks."lite:inputs"]
+hide = true
+run = "node scripts/lite-build-inputs.mjs"
+
+[tasks."lite:server"]
+description = "Build the Node server and required Lite workers when their inputs change"
+env = { ALMA_BUILD_PROFILE = "lite" }
+depends = ["lite:inputs"]
+run = "node --import tsx scripts/build-server.ts"
+sources = [
+  "desktop-native/build/.mise-lite/node-inputs.json",
+  "package.json", "pnpm-lock.yaml", "tsconfig.json", ".npmrc",
+  "electron/**/*", "shared/**/*", "server-go/internal/liteprofile/*.json",
+  "mise.toml", "scripts/build-server.ts", "scripts/server-workers.ts", "scripts/stage-profile-resources.mjs", "scripts/lite-build-inputs.mjs",
+]
+# Keep explicit: losing one worker invalidates the task, even if the others remain.
+outputs = [
+  "bin/server.mjs", "bin/messageScan.worker.js", "bin/embedding.worker.js",
+  "bin/jpegEncoder.worker.js", "bin/presentationCompiler.worker.js",
+  "bin/presentationRenderer.worker.js", "bin/presentationMaterialExtractor.worker.js",
+]

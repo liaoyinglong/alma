@@ -158,7 +158,7 @@ async function waitForHealth(port, serverProc, timeoutMs = 30000) {
   throw new Error(`Timed out waiting for server health check at ${url}`);
 }
 
-function verifyServerArtifacts(version) {
+function verifyServerArtifacts(version, full) {
   const res = spawnSync(serverExe, ['--build-version'], { encoding: 'utf8' });
   if (res.error || res.status !== 0) {
     throw new Error(
@@ -174,6 +174,9 @@ function verifyServerArtifacts(version) {
     throw new Error(
       `Missing Node server bundle (${nodeServerBundle}). Rebuild without --no-build.`
     );
+  }
+  if (full && !fs.existsSync(path.join(repoRoot, 'bin', 'whisper.worker.js'))) {
+    throw new Error('Missing Full Whisper worker. Rebuild without --no-build.');
   }
   const head = fs
     .readFileSync(nodeServerBundle, 'utf8')
@@ -321,7 +324,11 @@ async function main() {
   if (!opts.noBuild) {
     if (needServer) {
       console.log('Building Node server bundle (pnpm build:server)...');
-      runSync('pnpm', ['build:server'], { cwd: repoRoot, env: baseEnv });
+      if (process.env.D_ALMA_MISE_BUILD === '1' && !opts.full) {
+        runSync('mise', ['run', 'lite:server'], { cwd: repoRoot, env: baseEnv });
+      } else {
+        runSync('pnpm', ['build:server'], { cwd: repoRoot, env: baseEnv });
+      }
       console.log(`Building Go server (${serverExe})...`);
       runSync(
         'go',
@@ -345,7 +352,7 @@ async function main() {
   }
 
   if (needServer) {
-    verifyServerArtifacts(version);
+    verifyServerArtifacts(version, opts.full);
   }
   if (needDesktop && !fs.existsSync(desktopExe)) {
     throw new Error(

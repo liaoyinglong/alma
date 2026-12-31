@@ -174,7 +174,11 @@ function main() {
 
   if (!opts.skipServer) {
     console.log('[build:lite] Building server bundle...');
-    runSync('pnpm', ['build:server'], { cwd: repoRoot, env: { ...process.env, ALMA_BUILD_PROFILE: 'lite' } });
+    if (process.env.D_ALMA_MISE_BUILD === '1') {
+      runSync('mise', ['run', 'lite:server'], { cwd: repoRoot });
+    } else {
+      runSync('pnpm', ['build:server'], { cwd: repoRoot, env: { ...process.env, ALMA_BUILD_PROFILE: 'lite' } });
+    }
   }
 
   const packArgs = ['run', './cmd/almapack', '-profile', 'lite', '-skip-feed'];
