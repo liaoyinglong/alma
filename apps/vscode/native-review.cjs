@@ -5,6 +5,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { contained, formatReview } = require('./review.cjs');
+const { canonical } = require('./workspace-scope.cjs');
 
 class Reviews {
     constructor(ctx, chat, snapshots) {
@@ -22,7 +23,7 @@ class Reviews {
         this.controller.commentingRangeProvider = {
             provideCommentingRanges: async doc => {
                 try {
-                    await this.location(doc.uri);
+                    await this.reviewableLocation(doc.uri);
                     return [new vscode.Range(0, 0, doc.lineCount - 1, doc.lineAt(doc.lineCount - 1).text.length)];
                 } catch {
                     return [];
@@ -37,20 +38,51 @@ class Reviews {
     pending() {
         return this.activeItems().filter(i => !i.sent);
     }
-    async location(uri) {
-        const root = await this.chat.scope(),
-            old = uri.scheme === 'alma-before' ? this.snapshots.get(uri.query) : null;
-        if (uri.scheme !== 'file' && !old) throw Error('Use a local code editor or Alma recorded diff');
-        if (old && old.root !== root) throw Error('Historical document belongs to a different checkout');
-        const file = old?.file || (await fs.realpath(uri.fsPath));
+    // Gutter availability is an editor/workspace property, not a server
+    // conversation property. The editor may ask before the Alma view loads.
+    // No network, new chat, or persisted review occurs merely on hover.
+    async reviewableLocation(uri) {
+        if (vscode.env.remoteName) throw Error('Review requires a local VS Code workspace');
+        if (uri.scheme === 'alma-before') {
+            const old = this.snapshots.get(uri.query);
+            if (!old) throw Error('Unknown Alma recorded diff');
+            const root = await this.chat.scope();
+            if (await canonical(old.root) !== await canonical(root) || !contained(root, old.file)) throw Error('Historical document belongs to a different checkout');
+            return { root, file: old.file, old };
+        }
+        if (uri.scheme !== 'file') throw Error('Use a local code editor or Alma recorded diff');
+        const folder = vscode.workspace.getWorkspaceFolder(uri);
+        if (!folder || folder.uri.scheme !== 'file') throw Error('Review target is outside the local workspace');
+        const root = await fs.realpath(folder.uri.fsPath), file = await fs.realpath(uri.fsPath);
         if (!contained(root, file)) throw Error('Review target is outside the selected worktree');
-        return { root, file, old };
+        return { root, file, old: null };
+    }
+    async location(uri) {
+        const loc = await this.reviewableLocation(uri), root = await this.chat.scope();
+        if (await canonical(root) !== await canonical(loc.root)) throw Error('Review target is outside the selected worktree');
+        return loc;
     }
     async itemFor(thread, body) {
-        const id = this.chat.active,
-            uri = thread.uri,
+        const uri = thread.uri,
             range = thread.range;
-        if (!id || !range) throw Error('Select code in an Alma conversation first');
+        if (!range) throw Error('Select code in an Alma conversation first');
+        const target = await this.reviewableLocation(uri);
+        // Only saving an explicitly entered comment binds an Alma chat.
+        // Preserve the conversation already attached to a saved native thread.
+        const previous = thread.comments.map(c=>this.items.find(i=>i.id===c.id)).filter(Boolean);
+        if (previous.some(i=>i.threadId!==this.chat.active)) throw Error('Select the original Alma conversation');
+        const expectedRoot = await canonical(target.root);
+        const alreadyBound = this.chat.active && await this.chat.scope().then(async root=>await canonical(root)===expectedRoot,()=>false);
+        if (!alreadyBound) {
+            // Opening the first chat restores its saved native threads. Do
+            // not dispose this explicit, still-unsaved review during that
+            // activation switch, then let reply() replace it normally.
+            const tracked = this.drafts.delete(thread);
+            try { await this.chat.ensureInputChat(expectedRoot); }
+            catch(e) { if(tracked)this.drafts.add(thread);throw e; }
+        }
+        const id = this.chat.active;
+        if (!id || previous.some(i=>i.threadId!==id)) throw Error('Select the original Alma conversation');
         const { root, file, old } = await this.location(uri);
         const doc = await vscode.workspace.openTextDocument(uri);
         if (this.chat.active !== id) throw Error('Alma conversation changed');
@@ -163,7 +195,7 @@ class Reviews {
     async start() {
         const editor = vscode.window.activeTextEditor;
         if (!editor) throw Error('Open an editor first');
-        await this.location(editor.document.uri);
+        await this.reviewableLocation(editor.document.uri);
         const s = editor.selection,
             range = s.isEmpty
                 ? new vscode.Range(s.start.line, 0, s.start.line, editor.document.lineAt(s.start.line).text.length)

@@ -8,9 +8,12 @@ const { promisify } = require('node:util');
 const { HostTransport } = require('./transport.cjs');
 const { directHTML } = require('./direct.cjs');
 const { retry } = require('./bridge-mailbox.js');
+const {jiraUrl}=require('./link-reference.cjs');
+const jiraBase=()=>vscode.workspace.getConfiguration('alma').get('jiraBaseUrl','');
 const { splitLocation, contained } = require('./review.cjs');
 const { Reviews } = require('./native-review.cjs');
 const { canonical, bindWorkspace, threadEvent, offeredSkills } = require('./workspace-scope.cjs');
+const { slashCatalog } = require('./slash-catalog.cjs');
 const git = promisify(execFile);
 let skillPolicy;
 try { skillPolicy=require('./media/lite-skill-policy.json'); } catch {
@@ -102,7 +105,7 @@ class Chat {
                 view.webview,
                 dir,
                 p => view.webview.asWebviewUri(vscode.Uri.file(p)).toString(),
-                this.context.extensionMode === vscode.ExtensionMode.Test
+                this.context.extensionMode === vscode.ExtensionMode.Test, !!jiraUrl(jiraBase(),"TEST-1")
             );
             const refresh = () => this.refresh().catch(() => this.tell({ kind: 'offline' }));
             view.onDidChangeVisibility(() => {
@@ -230,9 +233,10 @@ class Chat {
             permission: grants?.modes && grants.asks ? (grants.modes[id] || grants.defaultMode || 'ask') : '',
         });
     }
-    async ensureProject() {
+    async ensureProject(expectedRoot='') {
         await this.refresh();
         const root = this.workspaceRoot;
+        if (expectedRoot && expectedRoot !== root) throw Error('Switch to the original VS Code workspace first');
         if (!root) throw Error('Open a local VS Code workspace first');
         if (this.project) return this.project;
         const folder = await this.currentFolder();
@@ -243,22 +247,28 @@ class Chat {
         if (!this.project || root !== this.workspaceRoot) throw Error('Could not bind the current VS Code workspace');
         return this.project;
     }
-    async newChat() {
-        const project = await this.ensureProject();
+    async newChat(expectedRoot='') {
+        const project = await this.ensureProject(expectedRoot);
         await this.capabilities();
+        if(expectedRoot&&expectedRoot!==this.workspaceRoot)throw Error('Switch to the original VS Code workspace first');
         const t = await request('POST', '/api/threads', { title: 'New Chat', workspaceId: project, ...(this.modelSettings.defaultModel ? { model: this.modelSettings.defaultModel } : {}) });
         await this.refresh();
         if (!this.owns(t.id)) throw Error('VS Code workspace changed');
         await this.open(t.id);
     }
-    async ensureInputChat() {
+    async ensureInputChat(expectedRoot='') {
+        if (expectedRoot) {
+            const f=await this.currentFolder();
+            if(!f||await canonical(f.uri.fsPath)!==expectedRoot)throw Error('Select the review editor in its original workspace first');
+        }
         if (!this.view?.visible) await vscode.commands.executeCommand('alma.chat.focus');
         const deadline=Date.now()+10000;
         while ((!this.view?.visible||!this.ready||this.opening) && Date.now()<deadline) await new Promise(r=>setTimeout(r,100));
         if (!this.ready || !this.view?.visible) throw Error('Open the Alma chat view and try again');
         await this.refresh();
-        if (!this.active) await this.newChat();
-        if (!this.owns(this.active)) throw Error('Open a local workspace chat first');
+        if(expectedRoot&&expectedRoot!==this.workspaceRoot)throw Error('Switch to the original VS Code workspace first');
+        if (!this.active) await this.newChat(expectedRoot);
+        if (!this.owns(this.active) || expectedRoot&&expectedRoot!==this.workspaceRoot) throw Error('Open a local workspace chat first');
     }
     async openComments() {
         const commands = new Set(await vscode.commands.getCommands(false));
@@ -299,14 +309,8 @@ class Chat {
             provider?request('GET','/api/threads/'+encodeURIComponent(id)+'/providers/'+encodeURIComponent(provider)+'/acp-commands').catch(()=>null):null
         ]);
         if(id!==this.active || root!==this.workspaceRoot)return;
-        const skills=offeredSkills(skillReply?.skills,skillPolicy).map(sk=>({id:sk.id,name:sk.name,label:'/skills:'+sk.name,description:sk.description||'',value:'<'+sk.name+'>',kind:'skill'}));
-        const items=[{id:'compact',name:'compact',label:'/compact',description:'Compress conversation history',value:'/compact',kind:'command'},
-            ...skills,
-            ...(Array.isArray(agent?.commands)?agent.commands:[]).filter(c=>typeof c.name==='string').map(c=>({id:c.name,name:c.name,label:'/'+c.name.replace(/^\//,''),description:c.description||'',value:'/'+c.name.replace(/^\//,''),kind:'agent'})),
-            ...(Array.isArray(prompts)?prompts:[]).filter(p=>typeof p.name==='string'&&typeof p.content==='string').map(p=>({id:p.id,name:p.name,label:'/prompts:'+p.name,description:'Saved Alma prompt',value:p.content,kind:'prompt'}))
-        ];
-        const q=String(query||'').toLowerCase();
-        this.tell({kind:'slashResults',requestId,items:items.filter(c=>c.label.toLowerCase().includes(q)||c.description.toLowerCase().includes(q)).slice(0,40),skills});
+        const catalog=slashCatalog(offeredSkills(skillReply?.skills,skillPolicy),Array.isArray(prompts)?prompts:[],Array.isArray(agent?.commands)?agent.commands:[],query);
+        this.tell({kind:'slashResults',requestId,...catalog});
     }
     async receive(m) {
         if (!m || typeof m !== 'object') return;
@@ -427,12 +431,16 @@ class Chat {
             case 'file':
             case 'diff':
                 if (m.threadId === this.active && this.owns(this.active) && typeof m.value === 'string' && m.value.length < 4096) {
-                    if (m.kind === 'file' && /^https?:\/\//i.test(m.value)) await vscode.env.openExternal(vscode.Uri.parse(m.value));
+                    if (m.kind === 'file' && m.value.startsWith('jira:')) {
+                        const url=jiraUrl(jiraBase(),m.value.slice(5));
+                        if (url) await this.openExternal(vscode.Uri.parse(url));
+                    } else if (m.kind === 'file' && /^https?:\/\//i.test(m.value)) await this.openExternal(vscode.Uri.parse(m.value));
                     else await openLink(this, m.value, m.kind === 'diff');
                 }
                 break;
         }
     }
+    openExternal(uri) { return vscode.env.openExternal(uri); }
     async command(kind, threadId, value) {
         if (!this.view) throw Error('Open Alma first');
         const view = this.view,
@@ -535,7 +543,9 @@ async function openLink(chat, raw, diff) {
     const editor = await vscode.window.showTextDocument(doc);
     const line = Math.min(doc.lineCount - 1, loc.line - 1),
         col = Math.min(doc.lineAt(line).text.length, loc.col - 1);
-    editor.selection = new vscode.Selection(line, col, line, col);
+    const end = loc.endLine ? Math.max(line,Math.min(doc.lineCount-1,loc.endLine-1)) : line;
+    const endCol = loc.endLine ? Math.min(doc.lineAt(end).text.length,loc.endCol ? loc.endCol-1 : Infinity) : col;
+    editor.selection = new vscode.Selection(line, col, end, end===line?Math.max(col,endCol):endCol);
     editor.revealRange(editor.selection);
 }
 async function openToolChange(chat, m) {

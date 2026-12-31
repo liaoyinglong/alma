@@ -105,3 +105,63 @@ test('older extension hosts use the pinned local WebSocket fallback',()=>{
  try {globalThis.WebSocket=undefined;assert.equal(typeof hostWebSocket(),'function');}
  finally {globalThis.WebSocket=prior}
 });
+
+test('anchored compositor menus choose a visible side, cap long content, and fit tiny panes',async()=>{
+ const {popupPlacement}=await import('../ui/src/popup-placement.js');
+ const rect=(x,y,w,h)=>({left:x,right:x+w,top:y,bottom:y+h});
+ const normal=popupPlacement({width:320,height:250},rect(18,205,26,26),{width:260,height:620});
+ assert.equal(normal.side,'up');assert.equal(normal.top,6);assert(normal.height<620);assert(normal.top+normal.height<=200);
+ const down=popupPlacement({width:280,height:310},rect(250,8,26,26),{width:310,height:180});
+ assert.equal(down.side,'down');assert(down.left>=6&&down.left+down.width<=274);assert(down.top>=39);
+ const tiny=popupPlacement({width:160,height:110},rect(80,40,20,26),{width:500,height:400});
+ assert.equal(tiny.side,'overlay');assert(tiny.left>=6&&tiny.top>=6&&tiny.left+tiny.width<=154&&tiny.top+tiny.height<=104);
+});
+
+test('slash catalog keeps exact ACP commands ahead of same-name skills; chips serialize once', async()=>{
+ const {slashCatalog}=require('../slash-catalog.cjs');
+ const {slashRows,mergeSkills,serializeSkills,pasteSkills}=await import('../ui/src/slash-draft.js');
+ const skills=Array.from({length:12},(_,i)=>({id:'project-'+i,name:i===0?'animate':'animation-'+i,source:'project',description:'Design animation'}));
+ const prompts=[{id:'p',name:'animate',content:'Use this prompt'}];
+ const commands=[{name:'animate',description:'Literal ACP command',input:{hint:'task'}},{name:'compact',description:'Agent compact'}];
+ const exact=slashCatalog(skills,prompts,commands,'animate');
+ assert.equal(exact.items[0].kind,'agent');assert.equal(exact.items[0].value,'/animate');assert.equal(exact.items[0].hint,'task');
+ assert.equal(slashCatalog(skills,prompts,commands,'compact').items[0].kind,'agent');
+ const all=slashCatalog(skills,prompts,commands,'');
+ assert.equal(all.items[0].source,'Project Skill');
+ const rows=slashRows(all.items,'',[]);assert.equal(rows.filter(x=>x.kind==='skill').length,4);assert(rows.some(x=>x.label==='All skills'));
+ assert.equal(slashRows(all.items,'',['Skills']).filter(x=>x.kind==='skill').length,12);
+ const chosen=mergeSkills([all.skills[0]],[all.skills[0]]);
+ assert.equal(serializeSkills('next task',chosen),'<animate> next task');
+ assert.deepEqual(pasteSkills('<animate> next task',all.skills).skills.map(s=>s.id),['project-0']);
+ assert.equal(pasteSkills('<not-a-skill> text',all.skills).text,'<not-a-skill> text');
+});
+
+
+test('Solid 2 primitive memo prevents unrelated catalog writes from resetting local composer state',()=>{
+ const {execFileSync}=require('node:child_process');
+ execFileSync(process.execPath,['--conditions=browser','--input-type=module','-e',`
+  import {createRoot,createSignal,createMemo,createEffect,flush} from 'solid-js';
+  import assert from 'node:assert/strict';
+  createRoot(()=>{
+   const [state,setState]=createSignal({active:'one',items:[]});
+   const [menu,setMenu]=createSignal(false);
+   const activeThreadKey=createMemo(()=>state().active);
+   createEffect(activeThreadKey,()=>setMenu(false));flush();
+   setMenu(true);flush();
+   setState(s=>({...s,items:['animate']}));flush();assert.equal(menu(),true,'catalog update keeps slash menu open');
+   setState(s=>({...s,active:'two'}));flush();assert.equal(menu(),false,'thread switch closes local menu');
+  });
+ `],{cwd:path.join(__dirname,'../ui'),stdio:'pipe'});
+});
+
+test('reply destinations preserve positions and do not guess Jira tenants',()=>{
+ const {parseReference:parse,jiraUrl}=require('../link-reference.cjs');
+ assert.deepEqual(parse('file:///tmp/a%20b.ts#L17C4-L34C8'),{value:'/tmp/a b.ts',line:17,col:4,endLine:34,endCol:8});
+ assert.deepEqual(parse('src/demo.ts:3-8'),{value:'src/demo.ts',line:3,col:1,endLine:8,endCol:null});
+ assert.deepEqual(parse('file:///C:/repo/a.ts#L2'),{value:'C:/repo/a.ts',line:2,col:1});
+ for (const unsafe of ['command:foo','javascript:alert(1)','file://host/share/a.js','//host/share/a.js','data:text/plain,foo','src/a%00.ts']) assert.equal(parse(unsafe),null);
+ assert.equal(splitLocation('CMakeLists').value,'CMakeLists');
+ assert.equal(jiraUrl('https://jira.example.invalid/team/','DAC-3903'),'https://jira.example.invalid/team/browse/DAC-3903');
+ for (const base of ['', 'javascript:alert(1)','https://u:p@jira.example.invalid/']) assert.equal(jiraUrl(base,'DAC-3903'),null);
+ assert.equal(jiraUrl('https://jira.example.invalid','../bad'),null);
+});

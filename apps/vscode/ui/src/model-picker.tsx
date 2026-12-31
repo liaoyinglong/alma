@@ -4,6 +4,7 @@
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import type { Actions, Option, ViewState } from './types';
 import { brands } from './model-provider-icons';
+import { AnchoredPopup, composerWidth } from './anchored-popup';
 
 const paths = {
     search: 'M21 21l-4.35-4.35M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0',
@@ -130,9 +131,9 @@ export function ModelPicker(props:{state:ViewState;actions:Actions;close:()=>voi
             <For each={vendors()}>{v=><><div class="model-group-title model-vendor"><ProviderGlyph brand={v.brand} model={v.models[0]}/><span>{v.name}</span></div><For each={v.models}>{m=><Row model={m} section={p.group.id+':'+v.id}/>}</For></>}</For>
         </Show>;
     }
-    return <div id="modelPopup" class="popup model-popup" ref={panel} role="dialog" aria-label="Choose model" onKeyDown={navigate}>
+    return <AnchoredPopup id="modelPopup" class="popup model-popup" anchor={()=>document.getElementById('modelButton')} width={composerWidth(310)} maxHeight={335} onPanel={el=>panel=el} autoFocus={()=>search} role="dialog" label="Choose model" onKeyDown={navigate}>
         <div class="model-search-row"><ModelGlyph name="search"/><input id="modelSearch" type="text" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls="modelResults" aria-activedescendant={highlighted()||undefined}
-            aria-label="Search models" placeholder="Search models…" value={query()} onInput={e=>updateQuery(e.currentTarget.value)} ref={el=>{search=el;queueMicrotask(()=>el.focus());}}/></div>
+            aria-label="Search models" placeholder="Search models…" value={query()} onInput={e=>updateQuery(e.currentTarget.value)} ref={el=>{search=el;}}/></div>
         <Show when={currentPage()}>{g=><button id="modelGroupPage" type="button" class="model-page-back" onClick={goBack}><ModelGlyph name="back"/><ProviderGlyph model={g().models[0]}/><span>{g().name}</span></button>}</Show>
         <div id="modelResults" class="model-results" role="listbox" aria-label="Available models">
             <Show when={currentPage()} fallback={<>
@@ -147,12 +148,12 @@ export function ModelPicker(props:{state:ViewState;actions:Actions;close:()=>voi
                 </section>}</For>
             </>}>{g=><GroupRows group={g()}/>}</Show>
         </div>
-    </div>;
+    </AnchoredPopup>;
 }
 export function ReasoningPicker(props:{state:ViewState;actions:Actions;close:()=>void}){
-    return <div id="effortPopup" class="popup reasoning-popup" role="dialog" aria-label="Reasoning effort" onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();props.close();}}}>
+    return <AnchoredPopup id="effortPopup" class="popup reasoning-popup" anchor={()=>document.getElementById('effortButton')} width={composerWidth(208)} maxHeight={335} role="dialog" label="Reasoning effort" onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();props.close();}}}>
         <div class="reasoning-title">Reasoning<span>Adjust the effort for this model.</span></div>
         <div class="reasoning-levels"><For each={props.state.efforts}>{e=><button data-effort-id={e.id} class={'reasoning-level '+(e.id===props.state.effort?'chosen':'')} onClick={()=>{props.actions.effort(e.id);props.close();}}><span class={'model-check '+(e.id===props.state.effort?'visible':'')}><ModelGlyph name="check"/></span><ModelGlyph name="bulb"/>{effortTitle(e.title)}</button>}</For></div>
         <Show when={props.state.supportsFast}><button class="reasoning-fast" role="switch" aria-checked={props.state.fast?'true':'false'} onClick={()=>props.actions.fast()}><ModelGlyph name="zap" filled={props.state.fast}/><span>Fast</span><i class={'reasoning-switch '+(props.state.fast?'on':'')}/></button></Show>
-    </div>;
+    </AnchoredPopup>;
 }
