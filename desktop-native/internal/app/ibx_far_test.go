@@ -337,3 +337,31 @@ func TestInboxLeavesAnOldComputerAlone(t *testing.T) {
 		t.Fatalf("%d rows, want this computer's %d", got, len(g.items))
 	}
 }
+
+// In Lite the confirmation belongs to the owner of a remote inbox row,
+// even if the local computer happens to have a chat with the same id.
+func TestLiteInboxOpensRemoteChat(t *testing.T) {
+	t.Setenv("ALMA_LITE", "1")
+	g := newIbxPair(t, func(g *ibxPair) {
+		g.far.chatRoutes = map[string]api.ThreadWithMessages{
+			"name": {Thread: api.Thread{ID: "name", Title: "Name the release"}},
+		}
+	})
+	k := g.a.rcMake("studio")
+	t.Cleanup(k.Close)
+	k.connected, k.threadsReady = true, true
+	k.client = g.a.ibx.far["studio"].client
+	k.threads = []api.Thread{{ID: "name", Title: "Name the release"}}
+	g.a.rc.kids = map[string]*App{"studio": k}
+	g.open()
+	g.a.ibxReveal("studio|alma:name")
+	g.read()
+	g.sel("studio|alma:name")
+	g.a.ibxOpen(*g.a.ibxItem("studio|alma:name"))
+	g.until("remote chat", func() bool { return !g.a.ibxShown() && g.a.rcFront() == k && k.current == "name" })
+	g.far.mu.Lock()
+	defer g.far.mu.Unlock()
+	if g.far.chatReads == 0 || g.far.chatCreates != 0 {
+		t.Fatalf("wrong remote access: reads=%d creates=%d", g.far.chatReads, g.far.chatCreates)
+	}
+}

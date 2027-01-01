@@ -430,7 +430,8 @@ func (a *App) toolModelReminder(c *ui.Context, p *theme.Palette) {
 var _ = time.Second
 
 // Boards & Legion and Remote Desktop are independent of the Herdr
-// pane browser; never block them or ordinary ACP here.
+// pane browser; never block them or ordinary ACP here. Inbox is a
+// neutral route too (hdsAlmaRoute intentionally excludes it).
 func liteHerdrRouteUnavailable(id string) bool {
-	return !liteSectionAvailable("herdr") && !hdsAlmaRoute(id) && !hdsOnScreen(id) && id != bdRoute && id != lgRoute
+	return !liteSectionAvailable("herdr") && herdr.IsAgentsPath(id) && !hdsOnScreen(id) && id != bdRoute && id != lgRoute
 }

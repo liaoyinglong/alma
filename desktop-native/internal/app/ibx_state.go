@@ -54,6 +54,7 @@ type ibxState struct {
 
 	getting, again bool
 	daily          bool // the daily reminder waits for the list
+	openSeq        int  // invalidate a pending Open chat when leaving/moving
 
 	// The other computers', and one list of all (ibx_far.go).
 	far    map[string]*ibxFeed
@@ -542,6 +543,7 @@ func (a *App) ibxAdvance() {
 // page came up.
 func (a *App) ibxLeft(moved bool) {
 	s := &a.ibx
+	s.openSeq++
 	if s.sel == "" || s.elsewhere || s.cur.Group != ibxReview || s.cur.Later > 0 || s.keep[s.sel] || !moved && !s.picked || a.ibxAway(s.cur.Host) {
 		return
 	}
@@ -1027,12 +1029,24 @@ func (a *App) ibxOpen(it api.InboxItem) {
 			if x = r.rcKid(it.Host); x == nil {
 				return
 			}
-			r.rcPick(it.Host, false)
-		} else if r.rc.sel != "" {
-			r.rcPick("", true)
 		}
-		x.navigate(it.Open.ThreadID)
-		x.ntFollowThread(it.Open.ThreadID)
+		open := func() {
+			if it.Host != "" {
+				r.rcPick(it.Host, false)
+			} else if r.rc.sel != "" {
+				r.rcPick("", true)
+			}
+			x.navigate(it.Open.ThreadID)
+			x.ntFollowThread(it.Open.ThreadID)
+		}
+		if desktopLiteEnabled() && r.ibxShown() {
+			// Historical and cross-computer Inbox rows can outlive a chat.
+			// Confirm it on the owning server BEFORE leaving the Inbox;
+			// navigating first makes a 404 silently land on New Chat.
+			r.ibxConfirmChat(x, it.Open.ThreadID, open)
+			return
+		}
+		open()
 	case it.Open.CardID != "":
 		if it.Host == "" && r.rc.sel != "" {
 			r.rcPick("", true)
@@ -1040,6 +1054,32 @@ func (a *App) ibxOpen(it api.InboxItem) {
 		r.bdOpenBoardOf(it.Host, it.Open.BoardID)
 		r.bdUse(it.Host).wantCard = it.Open.CardID
 	}
+}
+
+// ibxConfirmChat verifies the destination without creating or switching
+// conversations. A later selection or navigation cancels that open intent.
+func (a *App) ibxConfirmChat(owner *App, id string, open func()) {
+	a.ibx.openSeq++
+	seq, sel, client := a.ibx.openSeq, a.ibx.sel, owner.client
+	if client == nil {
+		a.showError(i18n.T("inbox.chatUnavailable", "This chat could not be opened."))
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(a.ctx, ibxTimeout)
+		snap, err := client.ThreadWindow(ctx, id, 1, "", 0)
+		cancel()
+		a.update(func() {
+			if !a.ibxShown() || a.ibx.openSeq != seq || a.ibx.sel != sel || owner.client != client {
+				return
+			}
+			if err != nil || snap == nil || snap.ID != id {
+				a.showError(i18n.T("inbox.chatUnavailable", "This chat could not be opened."))
+				return
+			}
+			open()
+		})
+	}()
 }
 
 // ---- Read somewhere else in the app ----
