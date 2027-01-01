@@ -211,6 +211,7 @@ func TestLiteCollaborationHerdrHTTP(t *testing.T) {
 	// The new Full-only account failover routes must not invoke any agent,
 	// inspect login hints, or dispatch a coding task when in Lite.
 	for _, tc := range []struct{ method, path string }{
+		{"GET", "/api/herdr/far-state"},
 		{"GET", "/api/herdr/failover-candidates?pane=fixture"},
 		{"POST", "/api/herdr/handoff"},
 	} {

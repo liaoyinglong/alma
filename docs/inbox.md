@@ -115,10 +115,13 @@ shows several has the chat once: when it can reach the computer the terminal
 lives on, what that one says of it counts, a row or none; else the row of
 another that lists it.
 
+`daily: true` says that this computer has the daily reminder (below): a phone
+shows the setting only for one that does.
+
 ```ts
 type Item = {
   key: string;
-  group: 'decide' | 'review';
+  group: 'decide' | 'review' | 'read';
   source: 'alma' | 'bot' | 'herdr' | 'board';
   kind: 'question' | 'approval' | 'screen' | 'expired' | 'legion' | 'run' | 'reply' | 'failed' | 'card' | 'pr';
   title: string; project: string; agent: string;
@@ -127,6 +130,8 @@ type Item = {
   later?: number;                  // put off until then
   lead?: true;                     // it leads threads
   seen?: true;                     // looked at, nothing new since
+  readAt?: number;                 // 'read': when it left
+  back?: true;                     // 'read': it can be put back
   card?: { id: string; boardId: string; board: string; title: string };
   pr?: { number: number; url: string; title: string; need: 'fail' | 'conflict' | 'changes' | 'review' | 'merge' };
   asks: Ask[];
@@ -142,8 +147,14 @@ type Ask = {
   readOnly?: true;                 // can't be answered from here
   ask: LeadAsk | null;             // as in lead.md; null for a screen that could not be read
 };
-type Inbox = { rev: number; decide: number; review: number; later: number; items: Item[]; core?: string; adopt?: true };
+type Inbox = { rev: number; decide: number; review: number; later: number; items: Item[]; read: Item[]; core?: string; adopt?: true };
 ```
+
+`read` is what was here in the last 7 days and is no more: one row for each
+conversation, the last to leave first, 100 at most, counted nowhere. It has no
+`asks`, and a chat that is in `items` again is not in it, nor is one that was
+deleted or that a lead leads now. What was answered can be read again but not
+put back, so it has no `back`.
 
 | Request | Body | |
 |---|---|---|
@@ -152,7 +163,7 @@ type Inbox = { rev: number; decide: number; review: number; later: number; items
 | `POST /api/inbox/answer` | `{ref, ask, answers}` | One `{selected, text}` for each question, `selected` counting from 1 |
 | `POST /api/inbox/dismiss` | `{ref, ask}` | Won't answer. A question is declined, and its turn goes on; a choice on a screen stays there, out of the inbox. An approval is allowed or denied, so it has none |
 | `POST /api/inbox/later` | `{keys, until}` | Puts chats off, `null` brings them back. The same Later as in the chats' own lists. A new ask brings one back early |
-| `POST /api/inbox/read` | `{keys, unread?, seen?, at?}` | Read, or kept as unread. An Alma chat's `readAt` moves with it. With `seen` it was only looked at: a pull request or a card stays. Without, the user is done with those too, until there is a new commit, another state, or the agent finishes the card again |
+| `POST /api/inbox/read` | `{keys, unread?, seen?, at?}` | Read, or kept as unread. An Alma chat's `readAt` moves with it. With `seen` it was only looked at: a pull request or a card stays. Without, the user is done with those too, until there is a new commit, another state, or the agent finishes the card again. A row of `read` with `back` is put back with `unread` |
 | `POST /api/inbox/card` | `{id, do, text?}` | `do: "done"` accepts the card, `do: "send"` sends it back to its agent with `text` |
 | `POST /api/inbox/adopt` | `{keys}` | Once: the unread chats a client kept for itself before there was an inbox |
 
@@ -173,11 +184,11 @@ for the inbox (`GET /api/inbox` answers 404, or no JSON).
 
 ## Storage
 
-Five tables in Alma's database (`store.go`): `attention_events` (what
+Six tables in Alma's database (`store.go`): `attention_events` (what
 finished, by chat), `attention_marks` (read, kept as unread, turned down),
 `attention_asks` (questions and approvals as they were asked, so one is still
-there after a restart), `attention_prose` (what a reply asks in its own words)
-and `attention_meta`.
+there after a restart), `attention_prose` (what a reply asks in its own words),
+`attention_past` (what left, for `read`) and `attention_meta`.
 
 ## Desktop and Web
 
@@ -187,15 +198,28 @@ message goes (`ibx_open.go`, the setting `general.unreadOpens`: `chat` or
 `inbox`). In the inbox, reading never leaves it: only the right side changes.
 It can be hidden in Settings, "Features to show" (`inbox`).
 
+Every remembered computer that is connected has its inbox in the same list
+(`ibx_far.go`), through the connection its chats already use. A row says which
+computer it is on, and is read and answered there. One that drops out for a
+moment changes nothing; after 15 seconds its rows say it is offline, and can
+only be read.
+
 ## On the phones
 
 iOS `ios-native/Alma/Inbox/`, Android `android-native/.../inbox/`: the first
 tab, a list, and one card at a time. An answer or **Done** brings up the next
 card. A swipe to the left puts a chat off, to the right is done with it.
 
+On every client `read` is a folded group at the end of the list. It never opens
+by itself, and a card of it brings up no other when it is put back.
+
 - **Every paired computer** keeps its own inbox. The phone follows
-  `/ws/inbox` of each and puts the lists together; what was last seen of a
-  computer that is away stays in the list, and can only be read.
+  `/ws/inbox` of each and puts the lists together, a Herdr chat that several
+  of them list once (`InboxMerge`, the same rule as on the desktop). What was
+  last seen of a computer that is away stays in the list, and can only be read.
+- **Done, Later and seen** go to every computer in reach that lists the chat,
+  an answer only to the one its row is from. When that changes, with the card
+  open, what was begun on the card stays.
 - **The number** on the tab and on the app's icon is `decide`, added up over
   the computers.
 - **A click on an unread message** (a notification, a row under Unread) opens
@@ -209,18 +233,38 @@ is shown and nothing rings. A phone asks for it in its push settings
 (`inbox`: `count` or `wake`); one that turned notifications off gets none.
 
 ```json
-{"kind": "inbox", "count": "2", "gone": "alma:t1@1767190000000 herdr:w1:p2@1767190000000", "mac": "mac1"}
+{"kind": "inbox", "count": "2", "far": "core2:1", "gone": "alma:t1@1767190000000 herdr:w1:p2@1767190000000", "mac": "mac1"}
 ```
 
 - `count`: how many wait for a decision on that computer. A phone paired with
   this computer alone asks for `count`, and iOS sets it as the icon's number
   (`aps.badge`) without starting the app; one with several asks for `wake`
   and adds them up itself.
+- `far`: how many of those live on which other computer, by its `core`. That
+  one tells of them too, so a phone paired with both leaves them out here.
 - `gone`: chats that left the inbox, and when. Their notifications leave the
   phone, except those that came later. At most 40.
 
 Android gets the push only when `gone` has something in it: its icon has no
 number of its own to set.
+
+## The daily reminder
+
+Off by default. `general.inboxReminder` is a time of the computer's clock,
+`"HH:MM"`, or empty, set in Settings, General, or on a phone. Once a day, at
+that time, the computer says how many wait for a decision and how many to be
+read, without the replies the lists fold away as old
+(`internal/server/inbox_daily.go`). It says nothing when nothing waits, or
+while the inbox is hidden. A computer that was asleep says it when it wakes, if
+the day isn't over; a time set after it has passed counts from tomorrow.
+
+- The desktop app gets `inbox_reminder` (`{decide, review}`) on `/ws/threads`,
+  adds the inboxes of the computers it is connected to, and shows one
+  notification that stays until it is clicked or the inbox is opened
+  (`ibx_daily.go`).
+- The phones get a push of the kind `reminder` when nobody is at the computer.
+  It is of no chat: a tap opens the list. It isn't held back for a summary, and
+  a phone that turned notifications off gets none.
 
 ## From the command line
 

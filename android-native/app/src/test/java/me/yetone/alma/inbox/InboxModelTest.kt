@@ -4,6 +4,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import me.yetone.alma.lead.LeadAskDraft
 import me.yetone.alma.networking.Backend
 import me.yetone.alma.networking.BackendSocket
 import me.yetone.alma.networking.HttpResponse
@@ -21,6 +22,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import java.time.Instant
 
 /** The inbox on the phone (docs/inbox.md): several computers' lists as one,
  *  and the cards that follow each other. Port of AlmaTests/InboxModelTests.swift. */
@@ -29,14 +31,19 @@ class InboxModelTest {
         val rows = listOf("alma" to "alma:normal", "bot" to "alma:old", "herdr" to "herdr:old", "board" to "card:old").map { (source,key) ->
             JsonValue.of("source" to source, "key" to key, "group" to "review", "kind" to "reply")
         }
-        val fixture = JsonValue.of("rev" to 1, "items" to rows)
+        val fixture = JsonValue.of("rev" to 1, "items" to rows, "read" to rows.map { it.read(100) })
         assertEquals(4, InboxList.from(fixture, lite = false)!!.items.size)
+        assertEquals(4, InboxList.from(fixture, lite = false)!!.read.size)
+        assertEquals(listOf("alma:normal"), InboxList.from(fixture, lite = true)!!.read.map { it.key })
         assertEquals(listOf("alma:normal"), InboxList.from(fixture, lite = true)!!.items.map { it.key })
     }
 
     /** A computer with an inbox: it answers with the list it has, and does to
      *  it what is sent. */
-    private class Mac(private var rows: List<JsonValue>) : Backend {
+    /** [past]: what was read, the newest first; null on an Alma that keeps none. */
+    private class Mac(private var rows: List<JsonValue>, private var past: List<JsonValue>? = null,
+        /** Which computer's agents it lists; null on an Alma that doesn't say. */
+        private val core: String? = null) : Backend {
         class Sent(val path: String, val body: JsonValue?)
 
         override val displayName = "Mac"
@@ -50,10 +57,29 @@ class InboxModelTest {
         /** No socket comes up. */
         var deaf = false
 
+        private val lines = ArrayList<Line>()
+
         fun set(now: List<JsonValue>) { rows = now; rev += 1 }
+
+        /** It is there no more. */
+        suspend fun cut() {
+            deaf = true
+            lines.forEach { it.close() }
+        }
 
         private fun answer(status: Int, j: JsonValue) = HttpResponse(status, mapOf("content-type" to "application/json"), j.encoded())
         private fun list() = JsonValue.of("rev" to rev, "items" to rows)
+            .let { j -> past?.let { j.with("read", it) } ?: j }.let { j -> core?.let { j.with("core", it) } ?: j }
+
+        /** Between what waits and what was read. */
+        private fun putBack(keys: Set<String>) {
+            val (back, stay) = (past ?: return).partition { it["key"]?.string in keys }
+            rows = rows + back.map { it.with("group", "review") }
+            past = stay
+        }
+        private fun putAway(keys: Set<String>) {
+            past = rows.filter { it["key"]?.string in keys }.map { it.read(5_000) } + (past ?: return)
+        }
 
         override suspend fun request(method: String, path: String, headers: Map<String, String>, body: ByteArray?): HttpResponse {
             if (none) return HttpResponse(200, emptyMap(), "<!doctype html>".toByteArray())
@@ -68,8 +94,10 @@ class InboxModelTest {
             when {
                 path == "/api/inbox/read" && b?.get("seen")?.bool == true ->
                     rows = rows.map { if (it["key"]?.string in keys) it.with("seen", true) else it }
-                path == "/api/inbox/read" && b?.get("unread")?.bool == true ->
+                path == "/api/inbox/read" && b?.get("unread")?.bool == true -> {
                     rows = rows.map { if (it["key"]?.string in keys) it.with("seen", false) else it }
+                    putBack(keys)
+                }
                 // The card goes; a pull request in the same row doesn't.
                 path == "/api/inbox/card" -> rows = rows.mapNotNull {
                     when {
@@ -78,7 +106,10 @@ class InboxModelTest {
                         else -> it.with("card", null).with("kind", "pr")
                     }
                 }
-                path == "/api/inbox/read" -> rows = rows.filter { it["key"]?.string !in keys }
+                path == "/api/inbox/read" -> {
+                    putAway(keys)
+                    rows = rows.filter { it["key"]?.string !in keys }
+                }
                 path == "/api/inbox/answer" || path == "/api/inbox/dismiss" -> rows = rows.filter { it["key"]?.string != b?.get("ref")?.string }
             }
             rev += 1
@@ -88,7 +119,7 @@ class InboxModelTest {
         override suspend fun stream(method: String, path: String, headers: Map<String, String>, body: ByteArray?): Pair<RelayResponseHead, TunnelBody> = throw RelayError.NotConnected()
         override suspend fun socket(path: String): BackendSocket {
             if (deaf) throw RelayError.NotConnected()
-            return Line(JsonValue.of("type" to "inbox_changed", "data" to JsonValue.of("rev" to rev)))
+            return Line(JsonValue.of("type" to "inbox_changed", "data" to JsonValue.of("rev" to rev))).also { lines += it }
         }
         override suspend fun shutdown() {}
     }
@@ -269,6 +300,97 @@ class InboxModelTest {
     // ---- Read ----
 
     private fun InboxModel.loadedCard() = current?.let { detail(it, null)?.value } != null
+
+    // ---- Several computers that show the same agents ----
+
+    /** An agent's chat: [mesh] is the same on every computer that shows it. */
+    private fun agent(key: String, mesh: String, group: String = "review", at: Long) =
+        item(key, group, at, asks = if (group == "decide") listOf(ask("a-$mesh", key)) else emptyList())
+            .with("open", JsonValue.of("pane" to key, "mesh" to mesh))
+
+    /** The desktop's table (TestIbxMergeListsAChatOnce). */
+    @Test fun aChatIsListedOnce() {
+        fun src(computer: String, core: String, rows: List<JsonValue> = emptyList(), read: List<JsonValue> = emptyList(), away: Boolean = false) =
+            InboxMerge.Source(computer, InboxList.from(JsonValue.of("rev" to 1, "core" to core, "items" to rows, "read" to read))!!, away)
+        val own = agent("own", "B|t1", at = 1)
+        val copy = agent("copy", "B|t1", at = 2)
+        val seen = src("a", "A", listOf(copy))
+        val home = src("b", "B", listOf(own))
+        fun of(name: String, vararg s: InboxMerge.Source, rows: List<String>, past: List<String> = emptyList()) {
+            val m = InboxMerge(s.toList())
+            assertEquals(name, rows, keys(m.rows))
+            assertEquals(name, past, keys(m.past))
+        }
+        of("the owner answers", seen, home, rows = listOf("own"))
+        of("the owner answers and has nothing to say", seen, src("b", "B"), rows = emptyList())
+        of("the owner is away", seen, src("b", "B", listOf(own), away = true), rows = listOf("copy"))
+        of("the owner is not connected", seen, rows = listOf("copy"))
+        of("only the owner, away", src("a", "A"), src("b", "B", listOf(own), away = true), rows = listOf("own"))
+        of("two that show it", src("c", "C", listOf(copy)), src("d", "D", listOf(agent("copy2", "B|t1", at = 3))), rows = listOf("copy"))
+        of("all away: the owner's", src("a", "A", listOf(copy), away = true), src("b", "B", listOf(own), away = true), rows = listOf("own"))
+        of("servers from before", src("a", "", listOf(item("x", at = 1))), src("b", "", listOf(item("y", at = 2))), rows = listOf("x", "y"))
+        of("read there, still new here", seen, src("b", "B", read = listOf(own.read(5))), rows = emptyList(), past = listOf("own"))
+        val m = InboxMerge(listOf(seen, home))
+        assertEquals(listOf("a|copy"), m.copies["B|t1"]?.map { it.id })
+        assertEquals(mapOf("a|copy" to "b|own"), m.stands)
+    }
+
+    @Test fun doneWithAChatIsDoneOnEveryComputer() = test {
+        val a = Mac(listOf(agent("herdr:hc:b/t1", "B|t1", at = now - 5)), core = "A")
+        val b = Mac(listOf(agent("herdr:w1:p1", "B|t1", at = now)), core = "B")
+        with("a" to a, "b" to b) {
+            assertEquals(listOf("b|herdr:w1:p1"), parts.all.map { it.id })
+            a.refuse = 500
+            done(parts.review[0])
+            assertTrue(parts.all.isEmpty())
+            until { a.sent.size == 1 && b.sent.size == 1 }
+            assertEquals(listOf("herdr:hc:b/t1"), a.sent[0].body?.get("keys")?.array?.map { it.string })
+            assertEquals("up to what that computer has", now - 5, a.sent[0].body?.get("at")?.double?.toLong())
+            assertEquals(listOf("herdr:w1:p1"), b.sent[0].body?.get("keys")?.array?.map { it.string })
+            assertEquals(now, b.sent[0].body?.get("at")?.double?.toLong())
+            refresh()
+            assertTrue("the copy doesn't come up in its place", parts.all.isEmpty())
+            assertNull("that a copy wasn't told is not the user's", failure)
+        }
+    }
+
+    @Test fun theCardStaysWhenItsComputerGoes() = test {
+        val a = Mac(listOf(agent("herdr:hc:b/t1", "B|t1", "decide", 1)), core = "A")
+        val b = Mac(listOf(agent("herdr:w1:p1", "B|t1", "decide", 1)), core = "B")
+        with("a" to a, "b" to b) {
+            val went = ArrayList<String>()
+            left = { rows -> went += rows.map { it.id } }
+            open(parts.decide[0])
+            until { detail(current!!, ask)?.value != null }
+            val d = LeadAskDraft(emptyList(), listOf("half an answer"))
+            keep(d, ask!!, current!!)
+            b.cut()
+            until { offline == setOf("b") }
+            assertEquals("the one that can be answered", "a|herdr:hc:b/t1", current?.id)
+            assertFalse(elsewhere)
+            assertNotNull("the words stay on show", detail(current!!, ask)?.value)
+            assertEquals(d, draft(ask!!, current!!))
+            b.deaf = false
+            until { offline.isEmpty() }
+            assertEquals("b|herdr:w1:p1", current?.id)
+            assertEquals(d, draft(ask!!, current!!))
+            assertEquals("its notifications stay", emptyList<String>(), went)
+            b.set(emptyList())
+            refresh()
+            assertTrue(elsewhere)
+            assertEquals("of both computers", listOf("a|herdr:hc:b/t1", "b|herdr:w1:p1"), went.sorted())
+        }
+    }
+
+    @Test fun aNotificationFromACopyOpensTheChat() = test {
+        val a = Mac(listOf(agent("herdr:hc:b/t1", "B|t1", "decide", 1)), core = "A")
+        val b = Mac(listOf(agent("herdr:w1:p1", "B|t1", "decide", 1)), core = "B")
+        with("a" to a, "b" to b) {
+            assertTrue(open("a", "herdr:hc:b/t1"))
+            assertEquals("b|herdr:w1:p1", current?.id)
+            assertEquals("a-B|t1", ask?.askId)
+        }
+    }
 
     @Test fun aReplyIsReadOnceItWasLookedAt() = test {
         val mac = Mac(listOf(item("alma:r1", at = now), item("alma:r2", at = now - 1)))
@@ -492,7 +614,74 @@ class InboxModelTest {
             assertNull(current)
         }
     }
+
+    // ---- What was read ----
+
+    @Test fun whatWasReadIsKeptUnderTheList() = test {
+        with(
+            "a" to Mac(listOf(item("alma:r1", at = now)), listOf(item("alma:p1", at = now).read(1), item("alma:p2", at = 1).read(2))),
+            "b" to Mac(emptyList(), listOf(item("alma:p3", at = 1).read(3))),
+        ) {
+            assertEquals("of every computer, the last read first", listOf("alma:p3", "alma:p2", "alma:p1"), keys(parts.past))
+            assertEquals("none of it waits", listOf("alma:r1"), keys(parts.all))
+            assertFalse(isOpen(InboxPart.Past))
+            assertEquals(listOf("alma:r1"), keys(deck))
+            assertEquals(0, news(InboxPart.Past))
+            done(parts.review[0])
+            until { parts.past.size == 4 }
+            assertEquals(InboxBadge(), badge)
+            assertTrue(parts.isEmpty)
+        }
+    }
+
+    @Test fun readAgainAndPutBack() = test {
+        val mac = Mac(listOf(item("alma:r1", at = now)), listOf(item("alma:p1", at = now).read(2), item("alma:p2", at = now).read(1, back = false)))
+        with("a" to mac) {
+            fold(InboxPart.Past)
+            open(parts.past[0])
+            until { detail(current!!, null)?.value != null }
+            assertEquals(1, position?.first)
+            assertFalse("what waits isn't come upon from here", canMove(-1))
+            assertTrue(canMove(1))
+            now += 5_000
+            later(parts.past[0], Instant.ofEpochMilli(now))
+            done(parts.past[0])
+            putBack(parts.past[1])
+            move(1)
+            assertEquals("alma:p2", current?.item?.key)
+            assertTrue("looking at it again changes nothing", mac.sent.isEmpty())
+            open(parts.past[0])
+            putBack(parts.past[0])
+            until { parts.review.size == 2 }
+            assertEquals(listOf("/api/inbox/read"), mac.sent.map { it.path })
+            assertEquals(true, mac.sent.last().body?.get("unread")?.bool)
+            assertEquals("the card stays", "alma:p1", current?.item?.key)
+            assertEquals("as one that waits", InboxItem.Group.Review, current?.item?.group)
+            assertFalse(elsewhere)
+            now += 5_000
+            close()
+            assertEquals("and leaving it doesn't read it again", 1, mac.sent.size)
+        }
+    }
+
+    @Test fun aReadChatDoesNotComeUpByItself() = test {
+        val mac = Mac(listOf(item("alma:r1", at = now), item("alma:r2", at = now - 1)), listOf(item("alma:p1", at = now).read(2)))
+        with("a" to mac) {
+            fold(InboxPart.Past)
+            open(parts.review[1])
+            assertFalse("the last that waits is the last", canMove(1))
+            done(parts.review[1])
+            assertEquals("alma:r1", current?.item?.key)
+            assertFalse(hasMore)
+            done(parts.review[0])
+            assertNull(current)
+        }
+    }
 }
+
+/** The same row, read. */
+private fun JsonValue.read(at: Long, back: Boolean = true): JsonValue =
+    with("group", "read").with("asks", emptyList<JsonValue>()).with("readAt", at).with("back", back)
 
 private fun JsonValue.with(key: String, value: Any?): JsonValue =
     JsonValue.Obj((this as JsonValue.Obj).value + (JsonValue.of(key to value) as JsonValue.Obj).value)

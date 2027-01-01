@@ -1529,8 +1529,83 @@ async function generateImageViaOpenAI(provider, modelId, { sub, prompt, editPath
     process.exit(0);
 }
 
+/**
+ * The chat of a command Dim runs: Dim gives its commands only the variables on
+ * its own list, so neither HERDR_PANE_ID nor HC_TERMINAL_ID is there. Alma's
+ * own messages name the pane (`alma --pane hc:t7 …`); a command Dim wrote by
+ * itself belongs to the Dim chat at work in this folder, when there is one
+ * such chat. With more, none is guessed: the message lists them.
+ */
+async function findDimChatPane() {
+    if (process.platform === 'win32' || !isUnderDim()) return;
+    const answer = await apiTry('/api/herdr/workspaces', 8000);
+    if (!answer.ok) return;
+    const real = p => {
+        try {
+            return _fs.realpathSync(p);
+        } catch {
+            return p;
+        }
+    };
+    const here = real(process.cwd());
+    const inside = dir => !!dir && (here === real(dir) || here.startsWith(real(dir).replace(/\/$/, '') + '/'));
+    const chats = (answer.body?.workspaces || [])
+        .flatMap(w => w.chats || [])
+        .filter(c => c?.agent === 'dim' && c.status === 'working' && inside(c.cwd));
+    if (chats.length === 1) {
+        process.env.HERDR_PANE_ID = chats[0].pane_id;
+    } else if (chats.length > 1) {
+        console.error('Dim does not tell its commands which chat they run in, and several Dim chats are working in this folder:');
+        for (const c of chats) console.error(`  ${c.pane_id}  ${c.title || ''}`);
+        console.error('Name yours: alma --pane <id> <command>');
+        process.exit(1);
+    }
+}
+
+/**
+ * Can this command be one Dim runs? Not when a person types it, nor when its
+ * parents can be read up to the system and Dim is none of them. Dim's sandbox
+ * refuses `ps` (macOS) or hides the parents (Linux): then it can be.
+ */
+function isUnderDim() {
+    if (process.stdin.isTTY || process.stdout.isTTY) return false;
+    // Another agent's command says so itself.
+    if (process.env.CLAUDECODE || process.env.CODEX_SANDBOX || process.env.CODEX_THREAD_ID) return false;
+    let table;
+    try {
+        table = _execFileSync('ps', ['-axo', 'pid=,ppid=,comm='], { encoding: 'utf-8', maxBuffer: 1 << 24, stdio: ['ignore', 'pipe', 'ignore'] });
+    } catch {
+        return true;
+    }
+    const byPid = new Map();
+    for (const line of table.split('\n')) {
+        const m = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+        if (m) byPid.set(Number(m[1]), { ppid: Number(m[2]), comm: m[3].trim() });
+    }
+    let pid = process.ppid;
+    for (let i = 0; i < 32 && pid > 0; i++) {
+        const p = byPid.get(pid);
+        if (!p) return true;
+        if (/(^|\/)dim(code)?(-server|-app-server)?$/.test(p.comm)) return true;
+        if (pid === 1) return !/(^|\/)(launchd|systemd|init)$/.test(p.comm);
+        pid = p.ppid;
+    }
+    return false;
+}
+
+/** The commands that ask which herdr chat they run in. */
+const CHAT_COMMANDS = ['swarm', 'lead', 'legion', 'board', 'send', 'herdr', 'browser'];
+
 async function main() {
     const args = process.argv.slice(2);
+    // `alma --pane hc:t7 swarm …`: the herdr chat this runs in, for an agent
+    // that hides the terminal's variables from its commands.
+    if (args[0] === '--pane' && args[1]) {
+        process.env.HERDR_PANE_ID = args[1];
+        args.splice(0, 2);
+    } else if (CHAT_COMMANDS.includes(args[0]) && !herdrChatPane() && !process.env.ALMA_THREAD_ID) {
+        await findDimChatPane();
+    }
     const cmd = args[0];
 
     // alma --version: the running Alma's version (Discord: lantian_x),
@@ -1575,6 +1650,7 @@ async function main() {
 Usage:
   alma status                          Check if Alma is running
   alma --version                       Print the running Alma's version
+  alma --pane <id> <command>           Run as that herdr chat, where the terminal's variables are hidden
   alma health                          Detailed health check
   alma daemon status [--json]          Show background daemon status (launchd / systemd)
   alma daemon install [--port <p>] [--data-dir <dir>] [--bundle <dir>] [--dry-run]  Install and start background daemon
@@ -1773,7 +1849,7 @@ Usage:
   alma herdr where <workspace|folder>  Which computer has the project, and why (what --computer auto on herdr new / lead spawn picks)
   alma herdr workspaces                herdr workspaces: id, label, folder, how many chats are free
   alma herdr chats [workspace]         Every chat (pane id, agent, status, what it was doing)
-  alma herdr new --workspace W|--cwd D [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy] [--model M] [--effort E] [--title T] [--group <name|id>|--no-group] [<task>]   Open a new coding chat and send it the task (no task: just open it); pass --new-workspace to create a new workspace when none matches --cwd; --model starts the agent on that model, --effort (or --reasoning-effort) at that effort
+  alma herdr new --workspace W|--cwd D [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy|dim] [--model M] [--effort E] [--title T] [--group <name|id>|--no-group] [<task>]   Open a new coding chat and send it the task (no task: just open it); pass --new-workspace to create a new workspace when none matches --cwd; --model starts the agent on that model, --effort (or --reasoning-effort) at that effort
   alma herdr send --pane P <task>      Continue a free chat with the task
   alma herdr group list|set|ungroup|rename|dissolve   Organize coding chats into collapsible sidebar groups
   alma herdr card --pane P             Print a chat's card line (Alma shows it as a card that opens the chat), busy or not; sends nothing
@@ -8384,7 +8460,7 @@ Without --squad: the squad of the project this folder is in.`;
   start [--goal "<text>"]                         this conversation leads threads (Alma chats: lead mode on)
   stop                                            lead mode off (its threads stay listed)
   goal "<text>"                                   set the goal
-  spawn [--agent alma|claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--project ID]
+  spawn [--agent alma|claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy|dim] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--project ID]
         [--model M] [--effort off|low|medium|high|xhigh|max|ultra|persistent] [--isolated] "<title>" ("<brief>" | --file <path|->)
                                                   start a thread; prints its ref. Pass --new-workspace only to
                                                   create a new herdr workspace when no open one matches --cwd.
@@ -8399,7 +8475,7 @@ Without --squad: the squad of the project this folder is in.`;
   read <thread> [--limit 20]                      a thread's latest messages
   attach <ref>                                    an existing conversation joins this lead
   archive <thread> | unarchive <thread>
-  handoff [--to alma|claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] ["<note>"]
+  handoff [--to alma|claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy|dim] [--computer NAME] [--workspace WS] [--cwd DIR] [--new-workspace] [--model M] [--effort E] ["<note>"]
                                                   continue this conversation in another agent
   all                                             every lead
 <thread> is its number (2, or "#2" in quotes: a shell drops a bare #2), or a ref: alma:<threadId>, herdr:<pane>, herdr:<computerId>/<pane>.
@@ -8467,6 +8543,7 @@ Without --squad: the squad of the project this folder is in.`;
                     agy: 'Antigravity',
                     grok: 'Grok Build',
                     codebuddy: 'CodeBuddy Code',
+                    dim: 'Dim',
                 }[c.agent] || c.agent
             }${c.computer ? ` on ${c.computer.label}` : ''}`;
         // Where a stopped thread's work stands: its pull request, or that its
@@ -8679,7 +8756,7 @@ Without --squad: the squad of the project this folder is in.`;
         };
         const pane = herdrChatPane();
         const usage = `Usage: alma swarm <command> (run inside a herdr chat)
-  add <name> --brief "<everything it needs>" [--n K | --task "…" …] [--agent claude|codex|pi|codebuddy] [--model M]
+  add <name> --brief "<everything it needs>" [--n K | --task "…" …] [--agent claude|codex|pi|codebuddy|dim] [--model M]
              [--workspace inherit|share|branch] [--channel C …] [--cwd DIR] [--title "…"]
   post "<text with @name>" [--channel C]
   read [--since N] [--mentions]
@@ -10025,7 +10102,7 @@ Without --squad: the squad of the project this folder is in.`;
                 process.exit(1);
             }
             if (sub === 'new' && (body.pane || (!body.workspace && !body.cwd))) {
-                console.error('Usage: alma herdr new (--workspace <id|label|folder> | --cwd <folder>) [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy] [--model M] [--effort E] [--title T] ["<task>"]');
+                console.error('Usage: alma herdr new (--workspace <id|label|folder> | --cwd <folder>) [--new-workspace] [--agent claude|codex|pi|omp|amp|opencode|devin|hermes|agy|grok|codebuddy|dim] [--model M] [--effort E] [--title T] ["<task>"]');
                 process.exit(1);
             }
             if (sub === 'send' && (body.args || body.reasoningEffort)) {
