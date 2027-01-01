@@ -46,6 +46,19 @@ func Register(r *router.Registry, h *Hub) {
 	post("/api/chrome-relay/detach-all", h.detachAll)
 	post("/api/chrome-relay/call", h.call)
 	post("/api/chrome-relay/guide", h.guide)
+	get("/api/chrome-relay/profiles", h.listProfiles)
+	post("/api/chrome-relay/profiles/rename", h.renameProfileRoute)
+	post("/api/chrome-relay/profiles/allow", h.allowProfileRoute)
+	post("/api/chrome-relay/profiles/default", h.defaultProfileRoute)
+	post("/api/chrome-relay/profiles/disconnect", h.disconnectProfileRoute)
+	post("/api/chrome-relay/profiles/site-pref", h.sitePrefRoute)
+	post("/api/chrome-relay/discover", h.discoverRoute)
+	post("/api/chrome-relay/bind", h.bindRoute)
+	post("/api/chrome-relay/unbind", h.unbindRoute)
+	get("/api/chrome-relay/grants", h.listGrantsRoute)
+	post("/api/chrome-relay/grants/request", h.requestGrantRoute)
+	post("/api/chrome-relay/grants/approve", h.approveGrantRoute)
+	post("/api/chrome-relay/grants/revoke", h.revokeGrantRoute)
 }
 
 // reqBody is req.body after the body middleware: {} for a request with no
@@ -176,12 +189,13 @@ func (h *Hub) Config(w http.ResponseWriter, r *http.Request) {
 	o.Set("port", float64(h.cfg.PublicPort))
 	o.Set("token", h.Token(r.Context()))
 	if instance, ok := queryParam(r.RequestURI, "instance"); ok {
-		if browser, taken := h.taken(instance, r.Header.Get("Origin")); taken {
-			o.Set("busy", true)
-			if browser != "" && browser != browserName(r.UserAgent()) {
-				o.Set("browser", browser)
-			}
+		key := clientKey(instance, r.Header.Get("Origin"))
+		h.mu.Lock()
+		h.ensureProfilesLoadedLocked()
+		if rec := h.profiles[key]; rec != nil {
+			o.Set("profile", h.profileViewLocked(rec).toJSON())
 		}
+		h.mu.Unlock()
 	}
 	httpx.JSON(w, r, http.StatusOK, o)
 }

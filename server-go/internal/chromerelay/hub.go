@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -98,6 +99,8 @@ type Hub struct {
 	// session is the agent whose calls this view carries (For); none on the
 	// hub itself, whose requests are a person's or Alma's own.
 	session string
+	// profile is an explicit profile ID or alias chosen for this view.
+	profile string
 }
 
 // hubCore is the hub's state, shared by its views.
@@ -105,15 +108,22 @@ type hubCore struct {
 	cfg Config
 
 	mu        sync.Mutex
-	cur       *client
+	clients   map[string]*client // live sockets keyed by client.key
 	pending   map[string]*pendingReq
 	counter   int
-	attached  any // the last status's attachedTabs array
 	phones    map[*client]bool
 	seq       float64
-	goneAt    time.Time       // when the extension was last lost (the start, before any)
+	goneAt    time.Time       // when the last extension was lost
 	told      map[string]bool // versions asked to reload (agent.go)
 	reloading bool            // one from before 2.0 is on its way back as the new one
+
+	// Multi-profile registry, bindings, and single-tab grants (owned by mu).
+	profiles         map[string]*ProfileRecord
+	sitePrefs        map[string]string
+	nextProfileOrder int
+	profilesLoaded   bool
+	bindings         map[string]*SessionBinding
+	grants           map[string]*TabGrant
 
 	refreshMu sync.Mutex
 	seenMu    sync.Mutex
@@ -147,6 +157,7 @@ type pendingReq struct {
 	timer  *time.Timer
 	method string
 	tabID  any
+	client *client
 }
 
 // errHung is a request whose answer threw in Node's handleMessage after it
@@ -177,14 +188,14 @@ func New(cfg Config) *Hub {
 		cfg.Logf = log.Printf
 	}
 	h := &Hub{hubCore: &hubCore{
-		cfg:      cfg,
-		pending:  map[string]*pendingReq{},
-		attached: []any{},
-		phones:   map[*client]bool{},
-		goneAt:   cfg.Now(),
-		told:     map[string]bool{},
-		stateCh:  make(chan struct{}, 1),
-		done:     make(chan struct{}),
+		cfg:     cfg,
+		clients: map[string]*client{},
+		pending: map[string]*pendingReq{},
+		phones:  map[*client]bool{},
+		goneAt:  cfg.Now(),
+		told:    map[string]bool{},
+		stateCh: make(chan struct{}, 1),
+		done:    make(chan struct{}),
 	}}
 	go h.pushLoop()
 	if cfg.HeartbeatInterval > 0 || cfg.LivenessTimeout > 0 || cfg.PongTimeout > 0 {
@@ -193,13 +204,16 @@ func New(cfg Config) *Hub {
 	return h
 }
 
-// Close stops the state pusher and closes the socket.
+// Close stops the state pusher and closes all connected profile sockets.
 func (h *Hub) Close() {
 	h.once.Do(func() { close(h.done) })
 	h.mu.Lock()
-	c := h.cur
+	list := make([]*client, 0, len(h.clients))
+	for _, c := range h.clients {
+		list = append(list, c)
+	}
 	h.mu.Unlock()
-	if c != nil {
+	for _, c := range list {
 		c.closeAfterQueued(websocket.StatusGoingAway, "")
 	}
 }
@@ -222,54 +236,70 @@ func (h *Hub) isStaleLocked(c *client, now time.Time) bool {
 	return false
 }
 
-// evictLocked tears down c if it is still the active socket (h.mu held).
-func (h *Hub) evictLocked(c *client, reason string) {
-	if c != h.cur {
+// evictClientLocked tears down c if it is still the registered socket for its key (h.mu held).
+// Other profiles' sockets and pending requests are untouched.
+func (h *Hub) evictClientLocked(c *client, reason string) {
+	if c == nil || h.clients[c.key] != c {
 		return
 	}
-	h.cur = nil
-	h.goneAt = h.now()
-	h.attached = []any{}
-	h.rejectPending(reason)
+	delete(h.clients, c.key)
+	c.attached = []any{}
+	h.rejectPendingForLocked(c, reason)
+	if len(h.clients) == 0 {
+		h.goneAt = h.now()
+	}
 	h.changed()
 }
 
-// evictIfStaleLocked checks liveness of h.cur and evicts it if dead/stale (h.mu held).
-// Caller must call abort() on the returned client after releasing h.mu.
-func (h *Hub) evictIfStaleLocked(now time.Time) *client {
-	c := h.cur
-	if c == nil {
-		return nil
+// evictStaleClientsLocked checks liveness of all connected sockets and evicts dead/stale ones (h.mu held).
+// Caller must call abort() on each returned client after releasing h.mu.
+func (h *Hub) evictStaleClientsLocked(now time.Time) []*client {
+	var dead []*client
+	for _, c := range h.clients {
+		if !c.open() || h.isStaleLocked(c, now) {
+			h.cfg.Logf("Chrome Relay extension (%s) unresponsive/stale; closing dead socket", c.key)
+			h.evictClientLocked(c, "Chrome extension connection lost (unresponsive)")
+			dead = append(dead, c)
+		}
 	}
-	if !c.open() || h.isStaleLocked(c, now) {
-		h.cfg.Logf("Chrome Relay extension unresponsive/stale; closing dead socket")
-		h.evictLocked(c, "Chrome extension connection lost (unresponsive)")
-		return c
-	}
-	return nil
+	return dead
 }
 
-// Connected is isConnected(): a socket, and it is open and live.
+func abortClients(list []*client) {
+	for _, c := range list {
+		c.abort()
+	}
+}
+
+// Connected reports whether at least one extension profile socket is open and live.
 func (h *Hub) Connected() bool {
 	h.mu.Lock()
-	dead := h.evictIfStaleLocked(h.now())
-	alive := h.cur != nil && h.cur.open()
+	dead := h.evictStaleClientsLocked(h.now())
+	alive := len(h.clients) > 0
 	h.mu.Unlock()
-	if dead != nil {
-		dead.abort()
-	}
+	abortClients(dead)
 	return alive
 }
 
-// AttachedTabs is getAttachedTabs().
+// AttachedTabs returns the attachedTabs list for the active/primary profile.
 func (h *Hub) AttachedTabs() any {
 	h.mu.Lock()
-	dead := h.evictIfStaleLocked(h.now())
-	attached := h.attached
-	h.mu.Unlock()
-	if dead != nil {
-		dead.abort()
+	dead := h.evictStaleClientsLocked(h.now())
+	var attached any = []any{}
+	if c := h.primaryClientLocked(); c != nil {
+		if tabs, ok := c.attached.([]any); ok {
+			attached = tabs
+		}
+	} else {
+		for _, c := range h.clients {
+			if tabs, ok := c.attached.([]any); ok {
+				attached = tabs
+				break
+			}
+		}
 	}
+	h.mu.Unlock()
+	abortClients(dead)
 	return attached
 }
 
@@ -277,8 +307,20 @@ func (h *Hub) AttachedTabs() any {
 func (h *Hub) state() *jsonx.Object {
 	o := jsonx.NewObject()
 	o.Set("seq", h.seq)
-	o.Set("connected", h.cur != nil && h.cur.open())
-	o.Set("attachedTabs", h.attached)
+	o.Set("connected", len(h.clients) > 0)
+	var attached any = []any{}
+	if c := h.primaryClientLocked(); c != nil {
+		if tabs, ok := c.attached.([]any); ok {
+			attached = tabs
+		}
+	}
+	o.Set("attachedTabs", attached)
+	if profs := h.profilesArrayLocked(); len(profs) > 0 {
+		o.Set("profiles", profs)
+	}
+	if def := h.defaultProfileIDLocked(); def != "" {
+		o.Set("defaultProfileId", def)
+	}
 	return o
 }
 
@@ -294,12 +336,10 @@ func (h *Hub) changed() {
 // State is the mirror's current value.
 func (h *Hub) State() *jsonx.Object {
 	h.mu.Lock()
-	dead := h.evictIfStaleLocked(h.now())
+	dead := h.evictStaleClientsLocked(h.now())
 	st := h.state()
 	h.mu.Unlock()
-	if dead != nil {
-		dead.abort()
-	}
+	abortClients(dead)
 	return st
 }
 
@@ -330,27 +370,25 @@ func (h *Hub) heartbeatLoop() {
 }
 
 func (h *Hub) checkLiveness() {
-	var dead *client
 	h.mu.Lock()
 	now := h.now()
-	dead = h.evictIfStaleLocked(now)
-	if dead == nil && h.cur != nil && h.cfg.HeartbeatInterval > 0 {
-		c := h.cur
-		if c.pingSentAt.IsZero() && now.Sub(c.lastActivity) >= h.cfg.HeartbeatInterval {
-			c.pingSentAt = now
-			if h.cfg.PongTimeout > 0 {
-				c.pingDeadline = now.Add(h.cfg.PongTimeout)
-			}
-			if !c.send([]byte(`{"type":"ping"}`)) {
-				h.evictLocked(c, "Chrome extension disconnected")
-				dead = c
+	dead := h.evictStaleClientsLocked(now)
+	if h.cfg.HeartbeatInterval > 0 {
+		for _, c := range h.clients {
+			if c.pingSentAt.IsZero() && now.Sub(c.lastActivity) >= h.cfg.HeartbeatInterval {
+				c.pingSentAt = now
+				if h.cfg.PongTimeout > 0 {
+					c.pingDeadline = now.Add(h.cfg.PongTimeout)
+				}
+				if !c.send([]byte(`{"type":"ping"}`)) {
+					h.evictClientLocked(c, "Chrome extension disconnected")
+					dead = append(dead, c)
+				}
 			}
 		}
 	}
 	h.mu.Unlock()
-	if dead != nil {
-		dead.abort()
-	}
+	abortClients(dead)
 }
 
 // onClientDead is called from writeLoop when writing a frame fails.
@@ -377,13 +415,16 @@ func (h *Hub) pushLoop() {
 	}
 }
 
-// connect is handleConnection: a newer socket replaces the current one,
-// whose requests can no longer be answered.
+// connect registers a profile socket under c.key. A newer socket for the SAME
+// instance replaces only that instance's previous socket; other profiles are untouched.
 func (h *Hub) connect(c *client) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if prev := h.cur; prev != nil && prev != c {
-		h.rejectPending("Chrome extension reconnected")
+	if c.key == "" {
+		c.key = clientKey(c.instance, c.origin)
+	}
+	if prev := h.clients[c.key]; prev != nil && prev != c {
+		h.rejectPendingForLocked(prev, "Chrome extension reconnected")
 		prev.closeAfterQueued(websocket.StatusNoStatusRcvd, "")
 	}
 	now := h.now()
@@ -391,27 +432,32 @@ func (h *Hub) connect(c *client) {
 	c.lastActivity = now
 	c.pingSentAt = time.Time{}
 	c.pingDeadline = time.Time{}
-	h.cur = c
-	h.attached = []any{}
+	if c.attached == nil {
+		c.attached = []any{}
+	}
+	h.clients[c.key] = c
+	h.ensureProfileLocked(c.key, c.origin, c.version, c.agent, now)
+	if len(h.grants) > 0 {
+		h.pushGrantsToClientLocked(c.key)
+	}
 	h.changed()
 	go h.settled(c)
 }
 
-// disconnect is handleDisconnect(ws): a replaced socket's late close
-// changes nothing.
+// disconnect removes c only if it is still the registered socket for its key.
 func (h *Hub) disconnect(c *client) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.evictLocked(c, "Chrome extension disconnected")
+	h.evictClientLocked(c, "Chrome extension disconnected")
 }
 
-// pruneAttachedTabLocked removes tabID from the cached attachedTabs list when
+// pruneAttachedTabLocked removes tabID from c's cached attachedTabs list when
 // tabs.close succeeds so status never lags behind a closed tab (h.mu held).
-func (h *Hub) pruneAttachedTabLocked(tabID any) {
-	if isUndef(tabID) || tabID == nil {
+func (h *Hub) pruneAttachedTabLocked(c *client, tabID any) {
+	if c == nil || isUndef(tabID) || tabID == nil {
 		return
 	}
-	tabs, ok := h.attached.([]any)
+	tabs, ok := c.attached.([]any)
 	if !ok || len(tabs) == 0 {
 		return
 	}
@@ -425,14 +471,17 @@ func (h *Hub) pruneAttachedTabLocked(tabID any) {
 		filtered = append(filtered, t)
 	}
 	if removed {
-		h.attached = filtered
+		c.attached = filtered
 		h.changed()
 	}
 }
 
-// rejectPending fails every request in flight (h.mu held).
-func (h *Hub) rejectPending(reason string) {
+// rejectPendingForLocked fails only requests belonging to client c (h.mu held).
+func (h *Hub) rejectPendingForLocked(c *client, reason string) {
 	for id, p := range h.pending {
+		if p.client != c {
+			continue
+		}
 		p.timer.Stop()
 		p.ch <- reply{err: errors.New(reason)}
 		delete(h.pending, id)
@@ -449,6 +498,7 @@ func (h *Hub) message(c *client, data any) {
 		return // a primitive or an array: no id, no type
 	}
 	var emit func()
+	var runAction func()
 	var pruneRefs any
 	h.mu.Lock()
 	defer func() {
@@ -459,8 +509,11 @@ func (h *Hub) message(c *client, data any) {
 		if emit != nil {
 			emit()
 		}
+		if runAction != nil {
+			runAction()
+		}
 	}()
-	if c != h.cur {
+	if h.clients[c.key] != c {
 		return
 	}
 	c.lastActivity = h.now()
@@ -481,7 +534,7 @@ func (h *Hub) message(c *client, data any) {
 				p.ch <- reply{err: errors.New(msg)}
 			} else {
 				if p.method == "tabs.close" && !isUndef(p.tabID) && p.tabID != nil {
-					h.pruneAttachedTabLocked(p.tabID)
+					h.pruneAttachedTabLocked(p.client, p.tabID)
 					pruneRefs = p.tabID
 				}
 				p.ch <- reply{result: field(o, "result")}
@@ -492,7 +545,7 @@ func (h *Hub) message(c *client, data any) {
 	typ := o.Val("type")
 	if typ == "status" {
 		if tabs, ok := o.Val("attachedTabs").([]any); ok {
-			h.attached = tabs
+			c.attached = tabs
 			h.changed()
 			return
 		}
@@ -510,6 +563,21 @@ func (h *Hub) message(c *client, data any) {
 		h.hello(c, o)
 		return
 	}
+	if typ == "tab_event" {
+		ev, _ := o.Val("event").(string)
+		tabID, _ := o.Val("tabId").(float64)
+		tabURL, _ := o.Val("url").(string)
+		h.handleTabEventLocked(c.key, ev, tabID, tabURL)
+		return
+	}
+	if typStr, ok := typ.(string); ok {
+		switch typStr {
+		case "profile.rename", "profile.allow", "profile.default", "grant.approve", "grant.revoke":
+			reqID, _ := o.Val("id").(string)
+			runAction = func() { h.handleClientAction(c, reqID, typStr, o) }
+			return
+		}
+	}
 	// cdp_event: to the Go listeners (G198), once the lock is let go.
 	if typ == "cdp_event" {
 		if method, ok := o.Val("method").(string); ok && method != "" {
@@ -520,22 +588,143 @@ func (h *Hub) message(c *client, data any) {
 	}
 }
 
+// handleClientAction runs profile and grant actions initiated by the
+// authenticated extension popup over /ws/browser-relay, scoped to c.key.
+func (h *Hub) handleClientAction(c *client, reqID, typ string, o *jsonx.Object) {
+	reply := jsonx.NewObject()
+	reply.Set("type", "reply")
+	if reqID != "" {
+		reply.Set("id", reqID)
+	}
+	sendErr := func(err error) {
+		reply.Set("ok", false)
+		var pe *ProfileError
+		if errors.As(err, &pe) {
+			reply.Set("error", pe.Message)
+			reply.Set("code", pe.Code)
+		} else {
+			reply.Set("error", err.Error())
+		}
+		if c.open() {
+			c.send(jsonx.Marshal(reply))
+		}
+	}
+	sendProfile := func(v ProfileView) {
+		reply.Set("ok", true)
+		reply.Set("profile", v.toJSON())
+		if c.open() {
+			c.send(jsonx.Marshal(reply))
+		}
+	}
+	sendGrant := func(g TabGrant) {
+		reply.Set("ok", true)
+		reply.Set("grant", g.toJSON())
+		if c.open() {
+			c.send(jsonx.Marshal(reply))
+		}
+	}
+	ownsGrant := func(grantID string) error {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		g := h.grants[grantID]
+		if g == nil {
+			return &ProfileError{Code: CodeTabGrantRequired, Message: "Tab grant not found"}
+		}
+		if g.ProfileID != c.key {
+			return &ProfileError{Code: CodeTabGrantScopeDenied, Message: "Tab grant belongs to another profile"}
+		}
+		return nil
+	}
+	switch typ {
+	case "profile.rename":
+		name, _ := field(o, "name").(string)
+		v, err := h.RenameProfile(c.key, name)
+		if err != nil {
+			sendErr(err)
+			return
+		}
+		sendProfile(v)
+	case "profile.allow":
+		v, err := h.SetProfileAllowed(c.key, field(o, "allowed") == true)
+		if err != nil {
+			sendErr(err)
+			return
+		}
+		sendProfile(v)
+	case "profile.default":
+		v, err := h.SetDefaultProfile(c.key)
+		if err != nil {
+			sendErr(err)
+			return
+		}
+		sendProfile(v)
+	case "grant.approve":
+		id, _ := field(o, "grantId").(string)
+		if strings.TrimSpace(id) == "" {
+			sendErr(errors.New("grantId is required"))
+			return
+		}
+		if err := ownsGrant(id); err != nil {
+			sendErr(err)
+			return
+		}
+		g, err := h.ApproveTabGrant(id)
+		if err != nil {
+			sendErr(err)
+			return
+		}
+		sendGrant(g)
+	case "grant.revoke":
+		id, _ := field(o, "grantId").(string)
+		if strings.TrimSpace(id) == "" {
+			sendErr(errors.New("grantId is required"))
+			return
+		}
+		if err := ownsGrant(id); err != nil {
+			sendErr(err)
+			return
+		}
+		reason, _ := field(o, "reason").(string)
+		g, err := h.RevokeTabGrant(id, reason)
+		if err != nil {
+			sendErr(err)
+			return
+		}
+		sendGrant(g)
+	}
+}
+
 // Request is sendRequest(method, params): the extension's result
 // (undefinedV when it sent none), or its error.
 func (h *Hub) Request(method string, params *jsonx.Object) (any, error) {
 	return h.request(h.cfg.Timeout, method, params)
 }
 
-// request is Request with the time it may take.
+// request is Request with the time it may take, resolving the target profile client.
 func (h *Hub) request(timeout time.Duration, method string, params *jsonx.Object) (any, error) {
+	var targetURL string
+	if params != nil {
+		targetURL, _ = field(params, "url").(string)
+	}
 	h.mu.Lock()
-	dead := h.evictIfStaleLocked(h.now())
-	c := h.cur
+	dead := h.evictStaleClientsLocked(h.now())
+	c, rerr := h.resolveClientLocked(h.session, h.profile, targetURL)
+	h.mu.Unlock()
+	abortClients(dead)
+	if rerr != nil {
+		return nil, rerr
+	}
 	if c == nil || !c.open() {
+		return nil, errors.New("Chrome extension is not connected")
+	}
+	return h.requestOnClient(c, timeout, method, params)
+}
+
+// requestOnClient sends a request specifically to client c without touching other profiles.
+func (h *Hub) requestOnClient(c *client, timeout time.Duration, method string, params *jsonx.Object) (any, error) {
+	h.mu.Lock()
+	if c == nil || !c.open() || h.clients[c.key] != c {
 		h.mu.Unlock()
-		if dead != nil {
-			dead.abort()
-		}
 		return nil, errors.New("Chrome extension is not connected")
 	}
 	h.counter++
@@ -548,17 +737,17 @@ func (h *Hub) request(timeout time.Duration, method string, params *jsonx.Object
 	if method == "tabs.close" && params != nil {
 		tabID = field(params, "tabId")
 	}
-	p := &pendingReq{ch: make(chan reply, 1), method: method, tabID: tabID}
+	p := &pendingReq{ch: make(chan reply, 1), method: method, tabID: tabID, client: c}
 	p.timer = time.AfterFunc(timeout, func() {
 		var deadOnTimeout *client
 		h.mu.Lock()
 		if h.pending[id] == p {
 			delete(h.pending, id)
 			p.ch <- reply{err: fmt.Errorf("Request timed out after %dms: %s", timeout.Milliseconds(), method)}
-			if h.cur == c {
+			if h.clients[c.key] == c {
 				now := h.now()
 				if !c.open() || h.isStaleLocked(c, now) {
-					h.evictLocked(c, "Chrome extension connection lost (unresponsive)")
+					h.evictClientLocked(c, "Chrome extension connection lost (unresponsive)")
 					deadOnTimeout = c
 				} else if h.cfg.ProbeTimeout > 0 {
 					deadline := now.Add(h.cfg.ProbeTimeout)
@@ -566,7 +755,7 @@ func (h *Hub) request(timeout time.Duration, method string, params *jsonx.Object
 						c.pingSentAt = now
 						c.pingDeadline = deadline
 						if !c.send([]byte(`{"type":"ping"}`)) {
-							h.evictLocked(c, "Chrome extension disconnected")
+							h.evictClientLocked(c, "Chrome extension disconnected")
 							deadOnTimeout = c
 						}
 					} else if c.pingDeadline.IsZero() || deadline.Before(c.pingDeadline) {
@@ -592,7 +781,7 @@ func (h *Hub) request(timeout time.Duration, method string, params *jsonx.Object
 	if !c.send(jsonx.Marshal(msg)) {
 		delete(h.pending, id)
 		p.timer.Stop()
-		h.evictLocked(c, "Chrome extension disconnected")
+		h.evictClientLocked(c, "Chrome extension disconnected")
 		h.mu.Unlock()
 		c.abort()
 		return nil, errors.New("Chrome extension is not connected")

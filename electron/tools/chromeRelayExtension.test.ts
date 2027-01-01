@@ -91,6 +91,7 @@ function fakeChrome(tabs: Tab[], brands: string[]) {
         tabGroups: { get: async () => ({ title: '', windowId: 1 }), query: async () => [], update: async () => {} },
         tabs: {
             onRemoved: on.removed,
+            onUpdated: event(),
             onCreated: event(),
             query: async () => tabs.map(t => ({ ...t })),
             get,
@@ -173,7 +174,8 @@ describe('chrome-extension/background.js', () => {
     it('listens before anything is awaited, and connects with a token only', async () => {
         let answer!: () => void;
         const { on } = await load([], { config: new Promise<void>(r => (answer = r)) });
-        for (const e of [on.alarm, on.removed, on.detached, on.message]) expect(e.fns).toHaveLength(1);
+        for (const e of [on.alarm, on.detached, on.message]) expect(e.fns).toHaveLength(1);
+        expect(on.removed.fns.length).toBeGreaterThanOrEqual(1);
         expect(on.cdp.fns.length).toBeGreaterThan(0);
         // An alarm while the port and token are still being looked up.
         on.alarm.fire({ name: 'alma-reconnect' });
@@ -184,31 +186,20 @@ describe('chrome-extension/background.js', () => {
         expect(sockets.map(s => s.url)).toEqual([`ws://127.0.0.1:23456/ws/browser-relay?token=tok-test&instance=${ME}`]);
     });
 
-    it('waits while Alma works in another browser, until the user picks this one', async () => {
-        const says = { busy: true, browser: 'Microsoft Edge' };
-        const { on, status } = await load([], { says });
-        await vi.advanceTimersByTimeAsync(40_000);
-        expect(sockets).toHaveLength(0);
-        expect(status.at(-1)).toMatchObject({ connected: false, busy: true, browser: 'Microsoft Edge' });
-        on.message.fire({ type: 'reconnect', take: true }, {}, () => {});
+    it('connects in parallel without waiting for busy or sending take=1', async () => {
+        const says = { profile: { id: ME, name: 'Profile 1', allowed: true, isDefault: true, state: 'online' } };
+        const { status } = await load([], { says });
         await soon();
-        expect(sockets.map(s => s.url)).toEqual([`ws://127.0.0.1:23456/ws/browser-relay?token=tok-test&instance=${ME}&take=1`]);
+        expect(sockets.map(s => s.url)).toEqual([`ws://127.0.0.1:23456/ws/browser-relay?token=tok-test&instance=${ME}`]);
+        expect(sockets[0].url).not.toContain('take');
         sockets[0].open();
         expect(status.at(-1)).toMatchObject({ connected: true });
-        // Taken back over there: it waits again, and takes nothing by itself.
-        sockets[0].gone();
-        await vi.advanceTimersByTimeAsync(40_000);
-        expect(sockets).toHaveLength(1);
     });
 
-    it('comes in by itself once the other is gone', async () => {
-        const says: { busy?: boolean } = { busy: true };
-        await load([], { says });
-        await vi.advanceTimersByTimeAsync(20_000);
-        delete says.busy;
-        await vi.advanceTimersByTimeAsync(16_000);
-        expect(sockets).toHaveLength(1);
-        expect(sockets[0].url).not.toContain('take');
+    it('reports removed tabs to invalidate single-tab grants', async () => {
+        const { on, ws } = await connected([mine(5)]);
+        on.removed.fire(5);
+        expect(ws.sent).toContainEqual({ type: 'tab_event', event: 'removed', tabId: 5 });
     });
 
     it('says its version first', async () => {

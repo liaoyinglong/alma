@@ -86,7 +86,7 @@ func TestCallSaysWhatIsMissing(t *testing.T) {
 	if code, o := f.post(t, "call", `{"tool":"tabs"}`); code != 409 || o.Val("code") != CodeOutdated {
 		t.Fatalf("old: %d %s", code, jsonx.MarshalString(o))
 	}
-	if got := f.about(); got != `{"outdated":true}` {
+	if got := f.about(); !strings.Contains(got, `"outdated":true`) {
 		t.Errorf("about, old: %s", got)
 	}
 	waitFor(t, "the note of who was there", func() bool { return exists(filepath.Join(data, "browser-extension.json")) })
@@ -100,7 +100,7 @@ func TestCallSaysWhatIsMissing(t *testing.T) {
 	e = connected(t, f)
 	e.hello("2.0.0", chromeAgent+" Edg/140.0.0.0")
 	waitFor(t, "hello", func() bool { return strings.Contains(f.about(), "Edge") })
-	if got := f.about(); got != `{"version":"2.0.0","browser":"Microsoft Edge"}` {
+	if got := f.about(); !strings.Contains(got, `"version":"2.0.0"`) || !strings.Contains(got, `"browser":"Microsoft Edge"`) {
 		t.Errorf("about: %s", got)
 	}
 	waitFor(t, "the note of the version", func() bool {
@@ -108,7 +108,7 @@ func TestCallSaysWhatIsMissing(t *testing.T) {
 		return strings.Contains(string(b), "2.0.0")
 	})
 	g := newFixture(t, cfg)
-	if got := g.about(); got != `{"seen":true,"browser":"Microsoft Edge"}` {
+	if got := g.about(); !strings.Contains(got, `"seen":true`) || !strings.Contains(got, `"browser":"Microsoft Edge"`) {
 		t.Errorf("about, next run: %s", got)
 	}
 	// It is on its way back: the call waits for it.

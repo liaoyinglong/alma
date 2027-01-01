@@ -46,7 +46,12 @@ func (h *Hub) For(session string) *Hub {
 	if session == "" {
 		session = "default"
 	}
-	return &Hub{hubCore: h.hubCore, idPrefix: h.idPrefix, session: session}
+	return &Hub{hubCore: h.hubCore, idPrefix: h.idPrefix, session: session, profile: h.profile}
+}
+
+// ForProfile returns a hub view pinned to an explicit profile ID or alias.
+func (h *Hub) ForProfile(profile string) *Hub {
+	return &Hub{hubCore: h.hubCore, idPrefix: h.idPrefix, session: h.session, profile: strings.TrimSpace(profile)}
 }
 
 type sessionKey struct{}
@@ -62,24 +67,39 @@ func sessionOf(ctx context.Context) string {
 	return s
 }
 
-// forRequest is For with the session a request says: its body's, else the
-// chat's that ran the command (the CLI's X-Alma-Thread-Id).
+// forRequest is For with the session and optional explicit profile a request says:
+// its body's, else the chat's headers (X-Alma-Thread-Id, X-Alma-Chrome-Profile).
 func (h *Hub) forRequest(r *http.Request, b *jsonx.Object) *Hub {
 	s, _ := field(b, "session").(string)
 	if s == "" {
 		s = r.Header.Get("X-Alma-Thread-Id")
 	}
-	return h.For(s)
+	v := h.For(s)
+	prof, _ := field(b, "profileId").(string)
+	if prof == "" {
+		prof, _ = field(b, "profile").(string)
+	}
+	if prof == "" {
+		prof = r.Header.Get("X-Alma-Chrome-Profile")
+	}
+	if prof != "" {
+		v.profile = strings.TrimSpace(prof)
+	}
+	return v
 }
 
-// inOwnTabs is whether the extension keeps this session in tabs of its own.
+// inOwnTabs is whether the resolved extension keeps this session in tabs of its own.
 func (h *Hub) inOwnTabs() bool {
 	if h.session == "" {
 		return false
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.cur != nil && h.cur.version != ""
+	c, err := h.resolveClientLocked(h.session, h.profile, "")
+	if err != nil || c == nil {
+		return false
+	}
+	return c.version != ""
 }
 
 // withSession adds the view's session to a request's params (h.mu held).
@@ -191,7 +211,14 @@ func (h *Hub) waitBack(ctx context.Context) bool {
 	for end := time.Now().Add(awayWait); ; {
 		on := h.Connected()
 		h.mu.Lock()
-		young := h.cur != nil && h.cur.version == "" && (h.reloading || h.now().Sub(h.cur.since) < helloWait)
+		c := h.primaryClientLocked()
+		if c == nil {
+			for _, x := range h.clients {
+				c = x
+				break
+			}
+		}
+		young := c != nil && c.version == "" && (h.reloading || h.now().Sub(c.since) < helloWait)
 		h.mu.Unlock()
 		if on && !young {
 			return true
@@ -213,26 +240,10 @@ func (h *Hub) waitBack(ctx context.Context) bool {
 // another takes its place. One that waits asks every 15 seconds.
 var holdFor = 20 * time.Second
 
-// taken is whether Alma works with another copy of the extension than this
-// one, and in which browser. Alma works in one browser at a time: with two
-// (or the store's copy beside one added by hand) each new socket would take
-// it from the other, over and over. A copy from before 2.1 names no instance
-// and is told by its id alone.
+// taken always returns false in multi-profile mode: different Chrome profiles
+// connect in parallel without preempting each other.
 func (h *Hub) taken(instance, origin string) (browser string, taken bool) {
-	last := h.lastSeen()
-	live := h.Connected() // lets go of one that went silent
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if c := h.cur; live && c != nil {
-		if instance != "" && c.instance != "" {
-			return browserName(c.agent), instance != c.instance
-		}
-		return browserName(c.agent), origin != "" && c.origin != "" && origin != c.origin
-	}
-	if instance == "" || last == nil || last.Instance == "" || instance == last.Instance {
-		return "", false
-	}
-	return last.Browser, h.now().Sub(h.goneAt) < holdFor
+	return "", false
 }
 
 // seen is the extension last connected, kept across runs: with none, the
@@ -304,6 +315,11 @@ func (h *Hub) hello(c *client, o *jsonx.Object) {
 	c.version, _ = o.Val("version").(string)
 	c.agent, _ = o.Val("agent").(string)
 	h.reloading = false
+	rec := h.ensureProfileLocked(c.key, c.origin, c.version, c.agent, h.now())
+	if c.instance != "" {
+		h.pushProfileToClientLocked(c, h.profileViewLocked(rec))
+	}
+	h.changed()
 	go h.greet(c)
 }
 
@@ -312,7 +328,7 @@ func (h *Hub) hello(c *client, o *jsonx.Object) {
 func (h *Hub) settled(c *client) {
 	time.Sleep(helloWait)
 	h.mu.Lock()
-	old := h.cur == c && c.version == ""
+	old := h.clients[c.key] == c && c.version == ""
 	h.mu.Unlock()
 	if old {
 		h.greet(c)
@@ -336,7 +352,7 @@ func (h *Hub) greet(c *client) {
 		return
 	}
 	h.mu.Lock()
-	tell := h.cur == c && !h.told[version]
+	tell := h.clients[c.key] == c && !h.told[version]
 	if tell {
 		h.told[version] = true
 	}
@@ -345,14 +361,8 @@ func (h *Hub) greet(c *client) {
 		return
 	}
 	if version != "" {
-		_, err = h.Request("ext.reload", nil)
+		_, err = h.requestOnClient(c, h.cfg.Timeout, "ext.reload", nil)
 	} else {
-		// One from before 2.0 has no way to reload itself. A page of its own
-		// does, and an unpacked extension's pages are read from its folder,
-		// which has reload.html by now. Only for one loaded from there.
-		// Nor where a browser that takes --load-extension (Launch) is installed:
-		// it might be that one, which would turn the extension off instead
-		// (background.js, reload), and this one can't say. The user is asked.
 		if origin != "chrome-extension://"+unpackedID(stable) || h.loadable() != "" {
 			return
 		}
@@ -367,7 +377,7 @@ func (h *Hub) greet(c *client) {
 			h.reloading = false
 			h.mu.Unlock()
 		})
-		_, err = h.Request("tabs.create", p)
+		_, err = h.requestOnClient(c, h.cfg.Timeout, "tabs.create", p)
 	}
 	h.cfg.Logf("[ChromeRelay] extension %q told to reload as %s: %v", version, folderVersion(stable), err)
 }
@@ -394,16 +404,24 @@ func older(a, b string) bool {
 }
 
 // about adds to the status what the chat's guide and the settings show of
-// the extension.
+// the extension, plus the multi-profile summary.
 func (h *Hub) about(o *jsonx.Object) {
 	h.mu.Lock()
-	c := h.cur
+	c := h.primaryClientLocked()
+	if c == nil {
+		for _, x := range h.clients {
+			c = x
+			break
+		}
+	}
 	var version, agent string
 	settledIn := false
 	if c != nil {
 		version, agent = c.version, c.agent
 		settledIn = version != "" || h.now().Sub(c.since) >= helloWait && !h.reloading
 	}
+	profiles := h.profilesArrayLocked()
+	defID := h.defaultProfileIDLocked()
 	h.mu.Unlock()
 	if version != "" {
 		o.Set("version", version)
@@ -419,6 +437,12 @@ func (h *Hub) about(o *jsonx.Object) {
 		if s.Browser != "" {
 			o.Set("browser", s.Browser)
 		}
+	}
+	if len(profiles) > 0 {
+		o.Set("profiles", profiles)
+	}
+	if defID != "" {
+		o.Set("defaultProfileId", defID)
 	}
 	if h.desktopHere() {
 		o.Set("desktop", true)

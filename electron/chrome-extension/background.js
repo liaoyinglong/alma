@@ -20,7 +20,9 @@ let ws = null;
 let retry = 1000;
 let connecting = false;
 let lastHeard = 0;
-let take = false; // the user chose this browser, whichever Alma works in now
+let currentProfile = null;
+let currentGrants = [];
+const pendingActions = new Map();
 
 const saved = (keys) => chrome.storage.local.get(keys).catch(() => ({}));
 
@@ -59,24 +61,23 @@ async function where() {
       if (!c || !c.token) continue;
       const at = { port: pinned ? port : c.port || port, token: c.token };
       if (at.port !== relayPort || at.token !== authToken) await chrome.storage.local.set({ relayPort: at.port, authToken: at.token }).catch(() => {});
-      return { ...at, busy: c.busy === true, browser: c.browser || "" };
+      return { ...at, profile: c.profile || null };
     } catch {}
   }
-  return { port: (pinned && relayPort) || file.port || relayPort || PORT, token: file.token || authToken || "" };
+  return { port: (pinned && relayPort) || file.port || relayPort || PORT, token: file.token || authToken || "", profile: null };
 }
 
 async function connect() {
   if (connecting || (ws && ws.readyState <= 1)) return;
   connecting = true;
-  const { port, token, busy, browser } = await where();
-  if (busy && !take) {
-    connecting = false;
-    setStatus({ connected: false, port, busy, browser });
-    return later();
+  const { port, token, profile } = await where();
+  if (profile) {
+    currentProfile = profile;
+    chrome.storage.session.set({ profile }).catch(() => {});
   }
   let s;
   try {
-    s = new WebSocket(`ws://127.0.0.1:${port}/ws/browser-relay?token=${encodeURIComponent(token)}&instance=${await copy()}${take ? "&take=1" : ""}`);
+    s = new WebSocket(`ws://127.0.0.1:${port}/ws/browser-relay?token=${encodeURIComponent(token)}&instance=${await copy()}`);
   } catch {
     connecting = false;
     setStatus({ connected: false, port });
@@ -88,7 +89,6 @@ async function connect() {
   s.onopen = () => {
     clearTimeout(slow);
     connecting = false;
-    take = false;
     retry = 1000;
     lastHeard = Date.now();
     say({ type: "hello", version: VERSION, agent: navigator.userAgent });
@@ -100,6 +100,27 @@ async function connect() {
     let m;
     try { m = JSON.parse(ev.data); } catch { return; }
     if (m.type === "ping") return say({ type: "pong" });
+    if (m.type === "profile" && m.profile) {
+      currentProfile = m.profile;
+      chrome.storage.session.set({ profile: m.profile }).catch(() => {});
+      return;
+    }
+    if (m.type === "grants" && Array.isArray(m.grants)) {
+      currentGrants = m.grants;
+      chrome.storage.session.set({ grants: m.grants }).catch(() => {});
+      return;
+    }
+    if (m.type === "reply" && m.id && pendingActions.has(m.id)) {
+      const p = pendingActions.get(m.id);
+      pendingActions.delete(m.id);
+      clearTimeout(p.timer);
+      if (m.profile) {
+        currentProfile = m.profile;
+        chrome.storage.session.set({ profile: m.profile }).catch(() => {});
+      }
+      p.resolve(m);
+      return;
+    }
     if (!m.id || !m.method) return;
     const answer = (a) => { if (s.readyState === 1) s.send(JSON.stringify({ id: m.id, ...a })); };
     command(m.method, m.params || {}).then(
@@ -112,6 +133,11 @@ async function connect() {
     if (ws !== s) return;
     connecting = false;
     ws = null;
+    for (const [, p] of pendingActions) {
+      clearTimeout(p.timer);
+      p.resolve({ ok: false, error: "Not connected to Alma" });
+    }
+    pendingActions.clear();
     dropKept(); // nobody watches from a phone any more
     setStatus({ connected: false, port });
     later();
@@ -156,11 +182,58 @@ chrome.alarms.create("alma-reconnect", { periodInMinutes: 0.5 });
 chrome.alarms.onAlarm.addListener(() => connect());
 chrome.runtime.onStartup.addListener(() => connect());
 chrome.runtime.onInstalled.addListener(() => connect());
+function sendAction(type, payload) {
+  if (!ws || ws.readyState !== 1) return Promise.resolve({ ok: false, error: "Not connected to Alma" });
+  const id = crypto.randomUUID();
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      pendingActions.delete(id);
+      resolve({ ok: false, error: "Request timed out" });
+    }, 10000);
+    pendingActions.set(id, { resolve, timer });
+    ws.send(JSON.stringify({ id, type, ...(payload || {}) }));
+  });
+}
+
+if (chrome.tabs.onRemoved) {
+  chrome.tabs.onRemoved.addListener((tabId) => {
+    if (ws && ws.readyState === 1) say({ type: "tab_event", event: "removed", tabId });
+  });
+}
+if (chrome.tabs.onUpdated) {
+  chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+    if (changeInfo && changeInfo.url && ws && ws.readyState === 1) {
+      say({ type: "tab_event", event: "navigated", tabId, url: changeInfo.url });
+    }
+  });
+}
+
 chrome.runtime.onMessage.addListener((m, _s, reply) => {
-  if (m && m.type === "reconnect") {
-    take = m.take === true;
+  if (!m) return;
+  if (m.type === "reconnect") {
     again();
     reply({ ok: true });
+    return;
+  }
+  if (m.type === "profile.rename") {
+    sendAction("profile.rename", { name: m.name }).then(reply, (e) => reply({ ok: false, error: String(e) }));
+    return true;
+  }
+  if (m.type === "profile.allow") {
+    sendAction("profile.allow", { allowed: m.allowed === true }).then(reply, (e) => reply({ ok: false, error: String(e) }));
+    return true;
+  }
+  if (m.type === "profile.default") {
+    sendAction("profile.default", {}).then(reply, (e) => reply({ ok: false, error: String(e) }));
+    return true;
+  }
+  if (m.type === "grant.approve") {
+    sendAction("grant.approve", { grantId: m.grantId }).then(reply, (e) => reply({ ok: false, error: String(e) }));
+    return true;
+  }
+  if (m.type === "grant.revoke") {
+    sendAction("grant.revoke", { grantId: m.grantId, reason: m.reason || "Stopped from extension popup" }).then(reply, (e) => reply({ ok: false, error: String(e) }));
+    return true;
   }
 });
 

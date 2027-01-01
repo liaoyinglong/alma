@@ -242,7 +242,23 @@ export class ChromeRelayManager {
      */
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     private goPost: ((body: unknown) => Promise<any>) | null = null;
-    private goState = { seq: -1, connected: false, attachedTabs: [] as number[] };
+    private goState = {
+        seq: -1,
+        connected: false,
+        attachedTabs: [] as number[],
+        profiles: [] as Array<{
+            id: string;
+            name: string;
+            browser?: string;
+            version?: string;
+            allowed: boolean;
+            isDefault: boolean;
+            connected: boolean;
+            state: string;
+            attachedTabs: number;
+        }>,
+        defaultProfileId: '' as string,
+    };
 
     /** Hands the socket, the token and the extension folder to the Go server. */
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -257,7 +273,7 @@ export class ChromeRelayManager {
         return this.goPost !== null;
     }
 
-    /** Go's {seq, connected, attachedTabs}; an older push than the mirror's is dropped. */
+    /** Go's {seq, connected, attachedTabs, profiles?, defaultProfileId?}; an older push than the mirror's is dropped. */
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     applyGoState(state: any): void {
         if (!state || typeof state.seq !== 'number' || state.seq < this.goState.seq) return;
@@ -265,7 +281,17 @@ export class ChromeRelayManager {
             seq: state.seq,
             connected: state.connected === true,
             attachedTabs: Array.isArray(state.attachedTabs) ? state.attachedTabs : [],
+            profiles: Array.isArray(state.profiles) ? state.profiles : this.goState.profiles,
+            defaultProfileId: typeof state.defaultProfileId === 'string' ? state.defaultProfileId : this.goState.defaultProfileId,
         };
+    }
+
+    getProfiles() {
+        return this.goState.profiles;
+    }
+
+    getDefaultProfileId(): string {
+        return this.goState.defaultProfileId;
     }
 
     /** getToken() in go mode: the Go server's token. */

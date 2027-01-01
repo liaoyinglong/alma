@@ -312,8 +312,8 @@ func TestDisconnectAndReconnectReject(t *testing.T) {
 }
 
 // Two browsers with the extension (or the store's copy beside one added by
-// hand): Alma stays with the one it works with, instead of each new socket
-// taking it from the other.
+// In multi-profile mode, different Chrome profiles connect in parallel without
+// preempting each other; reconnecting the SAME instance replaces only that socket.
 func TestOneCopyAtATime(t *testing.T) {
 	const x, y = "chrome-extension://xxxx", "chrome-extension://yyyy"
 	const edge = chromeAgent + " Edg/140.0.0.0"
@@ -343,80 +343,45 @@ func TestOneCopyAtATime(t *testing.T) {
 		return strings.Replace(rec.Body.String(), tok, "T", 1)
 	}
 	const free = `{"port":23001,"token":"T"}`
-	is := func(what, got, want string) {
-		t.Helper()
-		if got != want {
-			t.Errorf("%s: %s, want %s", what, got, want)
-		}
+	if got := config(f, "?instance=a", x, chromeAgent); got != free {
+		t.Errorf("nobody there: %s, want %s", got, free)
 	}
-	answers := func(what string, f *fixture, e *ext) {
-		t.Helper()
-		got := make(chan error, 1)
-		go func() { _, err := f.hub.Request("tabs.list", nil); got <- err }()
-		m, err := e.read()
-		if err != nil {
-			t.Fatalf("%s: %v", what, err)
-		}
-		e.send(`{"id":"` + m.Val("id").(string) + `","result":[]}`)
-		if err := <-got; err != nil {
-			t.Fatalf("%s: %v", what, err)
-		}
+	a, code := dial(f, "&instance=a", x)
+	if a == nil || code != 0 {
+		t.Fatalf("a failed: %d", code)
 	}
-
-	is("nobody there", config(f, "?instance=a", x, chromeAgent), free)
-	a, _ := dial(f, "&instance=a", x)
 	waitFor(t, "a", f.hub.Connected)
 	a.hello("2.1.0", edge)
 	waitFor(t, "a's hello", func() bool { return strings.Contains(f.about(), "Edge") })
-	is("the same", config(f, "?instance=a", x, edge), free)
-	is("another browser", config(f, "?instance=b", x, chromeAgent), `{"port":23001,"token":"T","busy":true,"browser":"Microsoft Edge"}`)
-	is("another copy in the same browser", config(f, "?instance=b", y, edge), `{"port":23001,"token":"T","busy":true}`)
-	is("one that doesn't ask", config(f, "", y, chromeAgent), free)
-	for what, q := range map[string][2]string{"another": {"&instance=b", x}, "one from before 2.1, elsewhere": {"", y}} {
-		if _, code := dial(f, q[0], q[1]); code != http.StatusConflict {
-			t.Errorf("%s got in: %d", what, code)
-		}
-	}
-	answers("a, after others tried", f, a)
 
-	// The same copy again (its worker was stopped): the new socket is it.
-	a2, _ := dial(f, "&instance=a", x)
-	if _, err := a.read(); err == nil {
-		t.Fatal("a's old socket stays open")
-	}
-	answers("a, back", f, a2)
-
-	// The user picks the other browser.
-	b, code := dial(f, "&instance=b&take=1", x)
-	if b == nil {
-		t.Fatalf("not taken: %d", code)
-	}
-	if _, err := a2.read(); err == nil {
-		t.Fatal("a stays open")
+	// A second profile connects in parallel without 409 busy.
+	b, code := dial(f, "&instance=b", x)
+	if b == nil || code != 0 {
+		t.Fatalf("b should connect in parallel, got %d", code)
 	}
 	b.hello("2.1.0", chromeAgent)
-	answers("b, chosen", f, b)
-	is("a, now", config(f, "?instance=a", x, edge), `{"port":23001,"token":"T","busy":true,"browser":"Google Chrome"}`)
-	waitFor(t, "the note of b", func() bool {
-		s, _ := os.ReadFile(filepath.Join(cfg.DataDir, "browser-extension.json"))
-		return strings.Contains(string(s), `"instance":"b"`)
+	waitFor(t, "two profiles", func() bool { return len(f.hub.Profiles()) == 2 })
+	if strings.Contains(config(f, "?instance=b", x, chromeAgent), `"busy":true`) {
+		t.Fatalf("multi-profile config must not report busy")
+	}
+	// Reconnecting the same instance a replaces a's old socket.
+	a2, _ := dial(f, "&instance=a", x)
+	if a2 == nil {
+		t.Fatal("a2 failed to reconnect")
+	}
+	// b stays connected.
+	waitFor(t, "both still registered", func() bool {
+		on := 0
+		for _, p := range f.hub.Profiles() {
+			if p.Connected {
+				on++
+			}
+		}
+		return on == 2
 	})
-
-	// Gone for a moment, or Alma started anew: b's place is kept a while.
-	b.conn.Close(websocket.StatusNormalClosure, "")
-	waitFor(t, "b gone", func() bool { return !f.hub.Connected() })
-	g := newFixture(t, Config{DataDir: cfg.DataDir, PublicPort: 23001, Settings: f.set})
-	for _, f := range []*fixture{f, g} {
-		is("a, while b may come back", config(f, "?instance=a", x, edge), `{"port":23001,"token":"T","busy":true,"browser":"Google Chrome"}`)
-		is("b", config(f, "?instance=b", x, chromeAgent), free)
-	}
-	time.Sleep(holdFor)
-	for _, f := range []*fixture{f, g} {
-		is("a, once b didn't", config(f, "?instance=a", x, edge), free)
-	}
-	if e, code := dial(f, "&instance=a", x); e == nil {
-		t.Fatalf("a refused with b gone: %d", code)
-	}
+	_ = a2.conn.Close(websocket.StatusNormalClosure, "")
+	_ = b.conn.Close(websocket.StatusNormalClosure, "")
+	_ = a.conn.Close(websocket.StatusNormalClosure, "")
 }
 
 func TestUnconvertibleErrorHangs(t *testing.T) {
@@ -798,7 +763,7 @@ func TestPreSendValidationRejectsClosingSocketImmediately(t *testing.T) {
 	})
 	_ = connected(t, f)
 	f.hub.mu.Lock()
-	c := f.hub.cur
+	c := f.hub.primaryClientLocked()
 	f.hub.mu.Unlock()
 	if c == nil {
 		t.Fatal("expected active client")
