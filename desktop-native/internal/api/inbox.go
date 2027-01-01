@@ -19,6 +19,12 @@ type Inbox struct {
 	Review int         `json:"review"`
 	Later  int         `json:"later"`
 	Items  []InboxItem `json:"items"`
+	// Read are the rows that were dealt with in the last week, the newest
+	// first. A server from before it sends none.
+	Read []InboxItem `json:"read"`
+	// Core is the computer's name in the rows of others (InboxOpen.Mesh),
+	// empty while its coding agents aren't running.
+	Core string `json:"core"`
 	// Adopt asks for the chats this client keeps as unread, once.
 	Adopt bool   `json:"adopt"`
 	Error string `json:"error"`
@@ -27,7 +33,7 @@ type Inbox struct {
 // InboxItem is one chat's row.
 type InboxItem struct {
 	Key    string `json:"key"`
-	Group  string `json:"group"`  // decide | review
+	Group  string `json:"group"`  // decide | review | read
 	Source string `json:"source"` // alma | bot | herdr | board
 	// Kind is question, approval, screen, expired, legion or run; reply,
 	// failed, card or pr.
@@ -46,6 +52,25 @@ type InboxItem struct {
 	Card *InboxCard `json:"card"`
 	PR   *InboxPR   `json:"pr"`
 	Seen bool       `json:"seen"`
+	// ReadAt is when a row of Read was dealt with; Back is whether it can be
+	// put back.
+	ReadAt float64 `json:"readAt"`
+	Back   bool    `json:"back"`
+
+	// Host is the remembered computer the row is from, "" for this one, and
+	// starts its Key then: two computers may both have a "herdr:t1". Twin is
+	// a row that is not shown, of a chat shown from the computer it runs on.
+	// Both are the app's own.
+	Host string `json:"-"`
+	Twin bool   `json:"-"`
+}
+
+// Raw is the row's key on its own computer.
+func (it *InboxItem) Raw() string {
+	if it.Host == "" {
+		return it.Key
+	}
+	return strings.TrimPrefix(it.Key, it.Host+"|")
 }
 
 // InboxCard is a board's card an agent has finished.
@@ -74,6 +99,7 @@ type InboxAsk struct {
 	Expired  bool     `json:"expired"`  // its turn is over: the answer goes as a message
 	ReadOnly bool     `json:"readOnly"` // can only be looked at
 	Ask      *LeadAsk `json:"ask"`      // nil for a screen that could not be read
+	Host     string   `json:"-"`        // its row's
 }
 
 // InboxOpen is where a row's chat is.
@@ -82,8 +108,11 @@ type InboxOpen struct {
 	Pane      string `json:"pane"`
 	Tab       string `json:"tab"`
 	Workspace string `json:"workspace"`
-	BoardID   string `json:"boardId"` // a card with no chat of its own
-	CardID    string `json:"cardId"`
+	// Mesh is the same for one agent chat in the inbox of every computer that
+	// shows it: the Core of the one it runs on, "|" and its name there.
+	Mesh    string `json:"mesh"`
+	BoardID string `json:"boardId"` // a card with no chat of its own
+	CardID  string `json:"cardId"`
 }
 
 // InboxDetail is what a row's chat was asked and last said.

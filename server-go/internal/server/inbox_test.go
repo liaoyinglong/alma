@@ -781,9 +781,86 @@ func TestInboxDetail(t *testing.T) {
 	if o.Val("you") != "Book it" || o.Val("says") != "Booked." {
 		t.Fatal(jsonx.MarshalString(o))
 	}
+	// What it said before its tools and after them are paragraphs, as far
+	// apart as the reply's own; an empty text in between adds nothing.
+	crThread(t, g.db, "t2", false, user("Sum up the day"), `{"role":"assistant","parts":[{"type":"step-start"},{"type":"text","text":"Let me look."},{"type":"tool-Bash","state":"output-available"},{"type":"text","text":"\n"},{"type":"tool-Bash","state":"output-available"},{"type":"text","text":"Happy new year!\n\nNothing is open."}]}`)
+	if o := routetest.Obj(t, g.reg, "GET", "/api/inbox/item?key=alma:t2", "", 200); o.Val("says") != "Let me look.\n\nHappy new year!\n\nNothing is open." {
+		t.Fatal(jsonx.MarshalString(o))
+	}
 	routetest.Want(t, g.reg, "GET", "/api/inbox/item?key=", "", 400)
 	if you, says := lastExchange([]lead.Message{{Role: "user", Text: "a"}, {Role: "assistant", Text: "b"}, {Role: "user", Text: "c"}}); you != "c" || says != "" {
 		t.Fatal(you, says)
+	}
+}
+
+// The rows a chat hides or draws as a notice are nobody's words (PM-842): a
+// compaction's stood in for the reply, which was only in AttemptCompletion.
+func TestInboxDetailHiddenRows(t *testing.T) {
+	const (
+		done    = `{"role":"assistant","parts":[{"type":"step-start"},{"type":"tool-Bash","state":"output-available"},{"type":"tool-AttemptCompletion","state":"output-available","input":{"result":"Draft"},"output":{"result":"Both are under way."}}]}`
+		compact = `{"role":"assistant","parts":[{"type":"text","text":"---\n\n🗜️ **Context Compacted**\n\n12 earlier messages were summarized"}]}`
+		summary = `{"role":"user","parts":[{"type":"text","text":"<context_summary>What was said</context_summary>"}]}`
+		silent  = `{"role":"assistant","parts":[{"type":"text","text":"(no output)"}]}`
+		again   = `{"role":"assistant","parts":[{"type":"text","text":"Both are under way, as I said."}]}`
+	)
+	row := func(message, meta string) [2]string { return [2]string{message, meta} }
+	ask, reply := row(user("Ship it"), `{}`), row(done, `{"isCompacted":true}`)
+	mark := row(compact, `{"isCompactionIndicator":true,"compactedMessageCount":12}`)
+	for name, rows := range map[string][][2]string{
+		"after the reply":  {ask, reply, mark},
+		"before the reply": {ask, mark, reply},
+		"a summary":        {ask, reply, row(summary, `{"isCompactionSummary":true}`), row(compact, `{"isCompactionSummary":true}`)},
+		"a silent reply":   {ask, reply, row(silent, `{}`)},
+		"a silent finish":  {ask, reply, row(strings.ReplaceAll(done, "Both are under way.", "(no output)"), `{}`)},
+		"a silent notice":  {ask, reply, row(silent, `{"personal":{"kind":"routine"}}`)},
+		"a marked repeat":  {ask, reply, row(again, `{"personalDuplicateOf":"t1-1"}`)},
+		"Alma's own words": {ask, reply, row(user("[System: Your last message promised more]"), `{"personalNudge":true}`), row(user("[System: The app was restarted mid-task]"), `{}`)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g := newInboxRig(t)
+			var msgs []string
+			for _, r := range rows {
+				msgs = append(msgs, r[0])
+			}
+			crThread(t, g.db, "t1", false, msgs...)
+			for i, r := range rows {
+				mustExec(t, g.db, `UPDATE chat_messages SET metadata = ? WHERE id = ?`, r[1], fmt.Sprint("t1-", i))
+			}
+			o := routetest.Obj(t, g.reg, "GET", "/api/inbox/item?key=alma:t1", "", 200)
+			if o.Val("you") != "Ship it" || o.Val("says") != "Both are under way." {
+				t.Fatal(jsonx.MarshalString(o))
+			}
+		})
+	}
+	// Nothing was said yet: no notice in its place.
+	g := newInboxRig(t)
+	crThread(t, g.db, "t1", false, user("Ship it"), compact)
+	mustExec(t, g.db, `UPDATE chat_messages SET metadata = '{"isCompactionIndicator":true}' WHERE id = 't1-1'`)
+	if o := routetest.Obj(t, g.reg, "GET", "/api/inbox/item?key=alma:t1", "", 200); o.Val("you") != "Ship it" || o.Val("says") != "" {
+		t.Fatal(jsonx.MarshalString(o))
+	}
+}
+
+// A compaction after the reply is not what a client's old list was unread for,
+// and never makes a row of its own.
+func TestInboxCompactionIsNoReply(t *testing.T) {
+	g := newInboxRig(t)
+	g.thread("t1", "t1", "")
+	g.says("t1", "a", "assistant", "All set.", time.Hour)
+	mustExec(t, g.db, `UPDATE chat_messages SET metadata = NULL WHERE id = 'a'`)
+	g.says("t1", "b", "assistant", "Context Compacted", time.Minute)
+	mustExec(t, g.db, `UPDATE chat_messages SET metadata = '{"isCompactionIndicator":true}' WHERE id = 'b'`)
+	if err := g.b.replied(context.Background(), g.db, "t1", "b", "", time.Now().UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
+	g.want("")
+	out := routetest.Obj(t, g.reg, "POST", "/api/inbox/adopt", `{"keys":["alma:t1"]}`, 200)
+	list, _ := out.Val("items").([]any)
+	if len(list) != 1 {
+		t.Fatal(jsonx.MarshalString(out))
+	}
+	if it, _ := jsonx.AsObject(list[0]); it.Val("preview") != "All set." {
+		t.Fatal(jsonx.MarshalString(out))
 	}
 }
 
@@ -856,6 +933,13 @@ func TestLiteInboxKeepsChat(t *testing.T) {
 				}
 			}
 			if mode == "1" {
+				for _, key := range []string{"alma:bot", "alma:room", "herdr:old", "card:old"} {
+					if err := g.b.store.SetPast(ctx, inbox.Past{Key: key, Kind: "reply", At: now, Left: now, Preview: "prior Full row"}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				routetest.Obj(t, g.reg, "POST", "/api/inbox/read", `{"key":"alma:normal"}`, 200)
+				g.wantPast("alma:normal reply +")
 				if g.b.proseOn() {
 					t.Fatal("Lite started an extra tool-model pass")
 				}

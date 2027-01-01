@@ -102,12 +102,18 @@ func errorBody(msg string) *jsonx.Object {
 
 func inboxErr(status int, msg string) error { return &lead.Error{Status: status, Msg: msg} }
 
+// core is what this computer's terminals are known by on others; empty
+// without herdr.
+func (b *inboxHub) core() string {
+	if liteprofile.Enabled() || b.s.herdrSvc == nil {
+		return ""
+	}
+	return b.s.herdrSvc.CoreID()
+}
+
 // payload is GET /api/inbox.
 func (b *inboxHub) payload(ctx context.Context) *jsonx.Object {
-	fresh, core := b.store.Meta(ctx, inboxAdopted) == "", ""
-	if !liteprofile.Enabled() && b.s.herdrSvc != nil {
-		core = b.s.herdrSvc.CoreID()
-	}
+	fresh, core := b.store.Meta(ctx, inboxAdopted) == "", b.core()
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	o := b.countsLocked()
@@ -116,9 +122,17 @@ func (b *inboxHub) payload(ctx context.Context) *jsonx.Object {
 		list[i] = b.items[i].JSON()
 	}
 	o.Set("items", list)
+	past := make([]any, len(b.past))
+	for i := range b.past {
+		past[i] = b.past[i].JSON()
+	}
+	o.Set("read", past)
 	if core != "" {
 		o.Set("core", core)
 	}
+	// It can say once a day what waits (inbox_daily.go): a phone that is
+	// newer than its computer has nothing to set there.
+	o.Set("daily", true)
 	if fresh {
 		// Asks one client that keeps its own list of unread chats for it.
 		o.Set("adopt", true)
@@ -448,7 +462,16 @@ func (b *inboxHub) read(ctx context.Context, o *jsonx.Object) error {
 		}
 	}
 	for _, k := range keys {
+		back := unread && !b.has(k)
+		if back {
+			if err := b.again(ctx, k); err != nil {
+				return err
+			}
+		}
 		err := b.store.SetMark(ctx, k, func(m *inbox.Mark) {
+			if back {
+				m.Dismissed = ""
+			}
 			if unread {
 				m.Kept = now + 1
 			} else {
@@ -512,7 +535,10 @@ func (b *inboxHub) adopt(ctx context.Context, o *jsonx.Object) error {
 		}
 		var id, ts string
 		err = db.QueryRowContext(ctx, `SELECT "id", "timestamp" FROM "chat_messages" WHERE "thread_id" = ? AND "parent_tool_call_id" IS NULL
-			AND json_valid("message") AND json_extract("message", '$.role') = 'assistant' ORDER BY "timestamp" DESC LIMIT 1`, p.ThreadID).Scan(&id, &ts)
+			AND json_valid("message") AND json_extract("message", '$.role') = 'assistant'
+			AND NOT COALESCE(json_extract(CASE WHEN json_valid("metadata") THEN "metadata" END, '$.isCompactionIndicator'), 0)
+			AND NOT COALESCE(json_extract(CASE WHEN json_valid("metadata") THEN "metadata" END, '$.isCompactionSummary'), 0)
+			ORDER BY "timestamp" DESC LIMIT 1`, p.ThreadID).Scan(&id, &ts)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
@@ -542,11 +568,13 @@ func (b *inboxHub) detail(ctx context.Context, key, ref string) (*jsonx.Object, 
 	var you, says string
 	if p.Kind == "card" {
 		cards := b.cards()
-		i := slices.IndexFunc(cards, func(w board.Waiting) bool { return w.ID == p.ThreadID })
-		if i < 0 {
+		var w *board.Waiting
+		if i := slices.IndexFunc(cards, func(w board.Waiting) bool { return w.ID == p.ThreadID }); i >= 0 {
+			w = &cards[i]
+		} else if w = b.pastCard(p.ThreadID); w == nil {
 			return nil, inboxErr(http.StatusNotFound, "no such card")
 		}
-		you, says = cards[i].Body, cards[i].Reply
+		you, says = w.Body, w.Reply
 	} else {
 		if you, says, err = b.exchange(ctx, p); err != nil {
 			return nil, inboxErr(http.StatusBadGateway, "could not read the chat: "+err.Error())

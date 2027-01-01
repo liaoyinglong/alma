@@ -24,11 +24,11 @@ const ibxBarMinW = 420
 var ibxCup = lucide(`<path d="M4.5 5h12v6.5a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5z"></path><path d="M16.5 7H18a2.5 2.5 0 0 1 0 5h-1.5"></path><path d="M3 20h15"></path>`)
 
 // ibxPage is the open row: who it is from, what was asked, the last answer,
-// and under it what it waits for.
+// and at the page's foot what it waits for.
 func (a *App) ibxPage(c *ui.Context, p *theme.Palette) {
 	s := &a.ibx
 	a.hds.shownPane = ""
-	if s.data == nil {
+	if a.ibxAll() == nil {
 		if s.err == "" || s.getting {
 			hdsEmpty(c, p, nil, true, i18n.T("herdr.empty.connecting", "Connecting…"), "")
 			return
@@ -50,9 +50,6 @@ func (a *App) ibxPage(c *ui.Context, p *theme.Palette) {
 	a.ibxBar(c, p, rows)
 	a.ibxBody(c, p, k)
 	a.ibxFoot(c, p, k)
-	if a.ibxFooted(k) {
-		ui.Spacer(c).Grow(1) // the card stands right under a short answer
-	}
 }
 
 // ibxPR is the pull request to show under a reply, nil without one.
@@ -63,12 +60,25 @@ func (a *App) ibxPR() *api.InboxPR {
 	return a.ibx.cur.PR
 }
 
-// ibxFooted is whether cards stand under the words.
-func (a *App) ibxFooted(k *api.InboxAsk) bool {
-	return !a.ibx.elsewhere && (k != nil || a.ibxPR() != nil)
+// ibxBot is the bot a row's chat is with, nil while its computer's bots are
+// not known here.
+func (a *App) ibxBot(it *api.InboxItem) *api.BotProfile {
+	if it.Host != "" {
+		if a = a.rcRoot().rc.kids[it.Host]; a == nil {
+			return nil
+		}
+	}
+	return a.botDMFor(it.Open.ThreadID)
 }
 
-// ibxFrom says where the open row lives.
+func (a *App) ibxHostName(host string) string {
+	if h := a.rcHost(host); h != nil {
+		return hdsHostName(h)
+	}
+	return host
+}
+
+// ibxFrom says where the open row lives, another computer included.
 func (a *App) ibxFrom(it *api.InboxItem) string {
 	var words []string
 	switch it.Source {
@@ -76,7 +86,7 @@ func (a *App) ibxFrom(it *api.InboxItem) string {
 		words = append(words, "Herdr", leadAgentLabel(it.Agent))
 	case "bot":
 		words = append(words, "Personal bot")
-		if bot := a.botDMFor(it.Open.ThreadID); bot != nil {
+		if bot := a.ibxBot(it); bot != nil {
 			words[0] = bot.Name
 		}
 	case "board":
@@ -91,6 +101,9 @@ func (a *App) ibxFrom(it *api.InboxItem) string {
 		words = append(words, "Lead")
 	}
 	words = append(words, it.Project)
+	if it.Host != "" {
+		words = append(words, a.ibxHostName(it.Host))
+	}
 	out := words[:0]
 	for _, w := range words {
 		if w = strings.TrimSpace(w); w != "" && w != it.Title {
@@ -142,7 +155,13 @@ func (a *App) ibxBar(c *ui.Context, p *theme.Palette, rows []*api.InboxItem) {
 				a.ibxMove(1)
 			}
 		}
-		if !s.elsewhere {
+		switch {
+		case s.elsewhere || a.ibxAway(it.Host):
+		case it.Group == ibxPast:
+			if it.Back && ibxWord(c, p, "back", i18n.T("inbox.putBack", "Put back in Inbox"), "U").Clicked() {
+				a.ibxPutBack(it)
+			}
+		default:
 			if it.Group == ibxReview && it.Later == 0 && it.Card == nil { // a card has it under its answers
 				if ibxWord(c, p, "done", i18n.T("inbox.done", "Done"), "E").Clicked() {
 					a.ibxDone()
@@ -150,7 +169,7 @@ func (a *App) ibxBar(c *ui.Context, p *theme.Palette, rows []*api.InboxItem) {
 			}
 			if it.Later > 0 {
 				if ibxWord(c, p, "back", i18n.T("herdr.later.backToList", "Back to list"), "").Clicked() {
-					a.ibxWake([]string{it.Key})
+					a.ibxWake(a.ibxWith([]api.InboxItem{it}))
 				}
 			} else {
 				later := ibxWord(c, p, "later", i18n.T("inbox.later", "Later"), "H")
@@ -205,8 +224,13 @@ func (a *App) ibxHeading(c *ui.Context, p *theme.Palette) {
 	it := &a.ibx.cur
 	title, _ := ibxTitle(it)
 	from := a.ibxFrom(it)
-	if when := sbShortAgo(time.UnixMilli(int64(it.At)), time.UnixMilli(nowMs())); when != "" {
-		from += " · " + when
+	when := ibxWhen(it)
+	if it.Group == ibxPast {
+		when = i18n.T("inbox.read", "Read") + " " + when
+	}
+	from += " · " + when
+	if a.ibxAway(it.Host) {
+		from += " · " + i18n.T("herdr.route.offline", "Offline")
 	}
 	ui.Column(c.Key("heading")).FillWidth().Gap(4).Margin(0, 0, 4, 0).Children(func() {
 		ui.Text(c.Key("title"), title).FontSize(17).LineHeight(1.35).FontWeight(600).TextColor(p.Foreground).
@@ -232,11 +256,7 @@ func ibxColumn(c *ui.Context, top, bottom, gap float32, fn func()) {
 func (a *App) ibxBody(c *ui.Context, p *theme.Palette, k *api.InboxAsk) {
 	s := &a.ibx
 	d := a.ibxDetail(&s.cur, k)
-	box := ui.Column(c.Key("ibx-read")).Shrink(1).FillWidth().MinHeight(0)
-	if !a.ibxFooted(k) {
-		box.Grow(1)
-	}
-	box.Children(func() {
+	ui.Column(c.Key("ibx-read")).Grow(1).Shrink(1).FillWidth().MinHeight(0).Children(func() {
 		a.ibxWords(c, p, d, k)
 		scrollFades(c, p.Background, &s.reader, ibxFadeH, 1, sbSimpleFadeDur)
 	})
@@ -247,10 +267,7 @@ const ibxFadeH = 28
 
 func (a *App) ibxWords(c *ui.Context, p *theme.Palette, d *ibxDet, k *api.InboxAsk) {
 	s := &a.ibx
-	body := ui.Scroll(c.Key("ibx-body:" + s.sel)).Shrink(1).FillWidth().MinHeight(0).TrackScroll(&s.reader).Focusable().FocusRing(false)
-	if !a.ibxFooted(k) {
-		body.Grow(1)
-	}
+	body := ui.Scroll(c.Key("ibx-body:" + s.sel)).Grow(1).Shrink(1).FillWidth().MinHeight(0).TrackScroll(&s.reader).Focusable().FocusRing(false)
 	if s.blur { // Esc in the card's own-words box gives the keys back
 		s.blur = false
 		body.Focus()
@@ -268,7 +285,7 @@ func (a *App) ibxWords(c *ui.Context, p *theme.Palette, d *ibxDet, k *api.InboxA
 					})
 				} else if s.cur.Preview != "" { // the list has a line of it already
 					ui.Text(c.Key("pre"), s.cur.Preview).FontSize(textSm).LineHeight(1.5).TextColor(p.MutedForeground)
-				} else {
+				} else if !a.ibxAway(s.cur.Host) {
 					ibxWaiting(c, p)
 				}
 				return
@@ -330,7 +347,10 @@ func ibxWaiting(c *ui.Context, p *theme.Palette) {
 	})
 }
 
-// ibxFoot is the ask of the open row, or that there is none any more.
+// ibxFoot is the ask of the open row, or that there is none any more. It
+// stands at the foot of the page, however short the words over it, and its
+// answers and Send are in sight without a scroll (the user: 「我管它到最下面
+// 才能看到这个选择框，它应该固定到下面」).
 func (a *App) ibxFoot(c *ui.Context, p *theme.Palette, k *api.InboxAsk) {
 	s := &a.ibx
 	if s.elsewhere {
@@ -339,21 +359,28 @@ func (a *App) ibxFoot(c *ui.Context, p *theme.Palette, k *api.InboxAsk) {
 		})
 		return
 	}
-	if !a.ibxFooted(k) {
+	pr := a.ibxPR()
+	if k == nil && pr == nil {
 		return
 	}
+	const bottom, gap = 20, 8
 	_, wh := c.Size()
-	ui.Scroll(c.Key("ibx-foot")).Shrink(0).FillWidth().MaxHeight(max(wh*.6, 200)).Children(func() {
-		ibxColumn(c, 0, 20, 8, func() {
-			if pr := a.ibxPR(); pr != nil {
+	room := max(wh*.6, 200) - bottom
+	ui.Column(c.Key("ibx-foot")).Shrink(0).FillWidth().Children(func() {
+		ibxColumn(c, 0, bottom, gap, func() {
+			if pr != nil {
 				ibxPRCard(c.Key("pr"), p, pr)
+				room -= ibxPRCardH + gap
 			}
 			if k != nil {
-				a.ibxCardOf(c, p, k)
+				a.ibxCardOf(c, p, k, room)
 			}
 		})
 	})
 }
+
+// ibxPRCardH is how tall the line of a pull request is.
+const ibxPRCardH = 44
 
 // ibxPRCard is a pull request on one line, with what it needs at the end. The
 // whole of it opens the page on GitHub.
@@ -384,20 +411,53 @@ func ibxPRCard(c *ui.Context, p *theme.Palette, pr *api.InboxPR) {
 	}
 }
 
-// ibxCardOf is one ask. A click or a digit picks an answer; only Send, or
-// ↩, gives it.
-func (a *App) ibxCardOf(c *ui.Context, p *theme.Palette, k *api.InboxAsk) {
+// ibxAboutH is the least that shows of what an ask is about, ibxAboutMax the
+// most, while there is more of it.
+const (
+	ibxAboutH   = 48
+	ibxAboutMax = 240
+)
+
+type ibxPartKey struct{}
+
+type ibxPartSt struct {
+	scroll ui.ScrollState
+	h      float32 // all of it, as last laid out
+}
+
+// ibxPart is a part of the card that scrolls by itself once the card has no
+// room for the whole of it, down to least.
+func ibxPart(c *ui.Context, p *theme.Palette, least float32, fn func()) ui.Element {
+	box := ui.Column(c).FillWidth().Shrink(1)
+	st := ui.Local(box, ibxPartKey{}, func() ibxPartSt { return ibxPartSt{} })
+	return box.MinHeight(min(st.h, least)).Children(func() {
+		ui.Scroll(c.Key("scroll")).FillWidth().Shrink(1).MinHeight(0).TrackScroll(&st.scroll).Children(func() {
+			all := ui.Column(c.Key("all")).FillWidth().Shrink(0).Gap(8)
+			if h := all.LayoutBounds().H; h != st.h {
+				st.h = h
+				c.Invalidate()
+			}
+			all.Children(fn)
+		})
+		scrollFades(c, p.Card, &st.scroll, ibxFadeH, 1, sbSimpleFadeDur)
+	})
+}
+
+// ibxCardOf is one ask, no taller than room. A click or a digit picks an
+// answer; only Send, or ↩, gives it.
+func (a *App) ibxCardOf(c *ui.Context, p *theme.Palette, k *api.InboxAsk, room float32) {
 	s := &a.ibx
 	st := a.ibxDraft(k)
+	away := a.ibxAway(k.Host)
 	busy := st.busy != 0
 	s.typing = false
 	in := func(key string) ui.Element { return ui.Column(c.Key(key)).FillWidth().Padding(0, ibxCardIn) }
-	quiet := func(key, t string) {
-		in(key).Children(func() {
+	quiet := func(key, t string) ui.Element {
+		return in(key).Children(func() {
 			ui.Text(c, t).FontSize(textSm).LineHeight(1.5).TextColor(p.MutedForeground).TextAlign(ui.Start).Selectable()
 		})
 	}
-	ui.Column(c.Key("ask:"+k.Ref+k.ID)).FillWidth().Gap(8).Padding(ibxCardIn+2, ibxCardPad, ibxCardPad, ibxCardPad).Radius(12).Background(p.Card).Border(1, p.Border).Children(func() {
+	ui.Column(c.Key("ask:"+k.Ref+k.ID)).FillWidth().MaxHeight(room).Gap(8).Padding(ibxCardIn+2, ibxCardPad, ibxCardPad, ibxCardPad).Radius(12).Background(p.Card).Border(1, p.Border).Children(func() {
 		if n := len(s.cur.Asks); n > 1 || len(k.From) > 0 {
 			ui.Row(c.Key("which")).FillWidth().MinHeight(20).Gap(4).PaddingX(ibxCardIn).AlignItems(ui.Center).Children(func() {
 				ui.Text(c.Key("path"), strings.Join(k.From, " › ")).FontSize(textSm).LineHeight(lhSm).TextColor(p.MutedForeground).
@@ -412,29 +472,45 @@ func (a *App) ibxCardOf(c *ui.Context, p *theme.Palette, k *api.InboxAsk) {
 			return
 		}
 		ask := k.Ask
-		if t := strings.TrimSpace(ask.Title); t != "" && t != s.cur.Title {
-			in("title").Children(func() {
-				ui.Text(c, t).FontSize(14).LineHeight(1.45).FontWeight(600).TextColor(p.Foreground).TextAlign(ui.Start)
-			})
+		title, why, code := strings.TrimSpace(ask.Title), strings.TrimSpace(ask.Detail), strings.TrimRight(ask.Code, "\n ")
+		if title == s.cur.Title {
+			title = ""
 		}
-		if t := strings.TrimSpace(ask.Detail); t != "" {
-			quiet("why", t)
-		}
-		if t := strings.TrimRight(ask.Code, "\n "); strings.TrimSpace(t) != "" {
-			in("code-in").Children(func() {
-				ui.Scroll(c.Key("code")).FillWidth().MaxHeight(156).Radius(8).Background(p.Muted.Alpha(.6)).Children(func() {
-					ui.Text(c, t).Font(theme.FontMono).FontSize(11.5).LineHeight(1.6).TextColor(p.Foreground.Alpha(.88)).Padding(8, 11).Selectable()
-				})
-			})
+		if title != "" || why != "" || strings.TrimSpace(code) != "" {
+			// It gives way before the answers do: a screen's worth of it had
+			// pushed them and Send out of the card.
+			ibxPart(c.Key("about"), p, ibxAboutH, func() {
+				if title != "" {
+					in("title").Children(func() {
+						ui.Text(c, title).FontSize(14).LineHeight(1.45).FontWeight(600).TextColor(p.Foreground).TextAlign(ui.Start)
+					})
+				}
+				if why != "" {
+					quiet("why", why)
+				}
+				if strings.TrimSpace(code) != "" {
+					in("code-in").Children(func() {
+						ui.Column(c.Key("code")).FillWidth().Radius(8).Background(p.Muted.Alpha(.6)).Children(func() {
+							ui.Text(c, code).Font(theme.FontMono).FontSize(11.5).LineHeight(1.6).TextColor(p.Foreground.Alpha(.88)).Padding(8, 11).Selectable()
+						})
+					})
+				}
+			}).Shrink(1000).MaxHeight(ibxAboutMax)
 		}
 		if k.ReadOnly {
 			quiet("late", i18n.T("inbox.tooLate", "That turn is over, so this can no longer be answered."))
 		} else if len(ask.Questions) > 0 {
 			s.q = min(max(s.q, 0), len(ask.Questions)-1)
-			a.ibxQuestion(c.Key("q"+itoa(s.q)), p, k, st, s.q)
-			if k.Expired {
+			ibxPart(c.Key("q-part"+itoa(s.q)), p, 0, func() {
+				a.ibxQuestion(c.Key("q"+itoa(s.q)), p, k, st, s.q)
+			})
+			if k.Expired && !away {
 				quiet("late", i18n.T("inbox.expired", "That turn is over. Your answer goes out as a new message."))
 			}
+		}
+		if away {
+			quiet("away", i18n.T("inbox.away", "{{name}} can't be reached. You can answer once it's back.", "name", a.ibxHostName(k.Host))).Padding(0, ibxCardIn, ibxCardIn-2, ibxCardIn)
+			return
 		}
 		if k.ReadOnly && ask.Source == "approval" {
 			return
@@ -547,22 +623,32 @@ func (a *App) ibxQuestion(c *ui.Context, p *theme.Palette, k *api.InboxAsk, st *
 			if s.own {
 				s.own = false
 				in.Focus()
+				box.ScrollIntoView()
 			}
 			s.typing = in.Focused()
 		}
+		away := a.ibxAway(k.Host)
+		writes := !away || st.texts[i] != "" // what was begun stays on show
 		for j, o := range q.Options {
 			n := j + 1
 			if o.Kind == "text" {
-				own(n)
+				if writes {
+					own(n)
+				}
 				continue
 			}
 			o.Label = ibxOptionLabel(ask.Source, o)
-			busy := st.busy != 0
-			if ibxOption(c.Key("o"+itoa(n)), p, o, n, q.Multi, st.picks[i][n], busy).Clicked() && !busy {
+			busy := st.busy != 0 || away
+			b := ibxOption(c.Key("o"+itoa(n)), p, o, n, q.Multi, st.picks[i][n], busy)
+			if s.see == n { // picked with its digit
+				s.see = 0
+				b.ScrollIntoView()
+			}
+			if b.Clicked() && !busy {
 				ibxTick(st, q, i, n)
 			}
 		}
-		if n := ibxOwnAt(q); n > len(q.Options) {
+		if n := ibxOwnAt(q); n > len(q.Options) && writes {
 			own(n)
 		}
 	})
@@ -639,7 +725,7 @@ func ibxAllows(ask *api.LeadAsk, st *leadDetailSt) bool {
 func (a *App) ibxSubmit() {
 	s := &a.ibx
 	k := a.ibxAsk()
-	if k == nil || k.Ask == nil || k.ReadOnly || s.elsewhere {
+	if k == nil || k.Ask == nil || k.ReadOnly || s.elsewhere || a.ibxAway(k.Host) {
 		return
 	}
 	st := a.ibxDraft(k)

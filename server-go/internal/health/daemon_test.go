@@ -4,10 +4,27 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
 func TestGetDaemonAndVersion(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0")
+	t.Run("Lite shared server does not advertise Full Herdr state", func(t *testing.T) {
+		t.Setenv("ALMA_LITE", "1")
+		w := httptest.NewRecorder()
+		s := &Service{DAlmaShared: true}
+		if err := s.Get(w, httptest.NewRequest(http.MethodGet, "/api/health", nil), nil, false); err != nil {
+			t.Fatal(err)
+		}
+		var body map[string]any
+		if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if body["dAlmaShared"] != true || body["far"] != nil {
+			t.Fatal(body)
+		}
+	})
 	t.Run("non-daemon omits daemon field", func(t *testing.T) {
 		s := &Service{
 			Ready:   func() bool { return true },
@@ -26,6 +43,10 @@ func TestGetDaemonAndVersion(t *testing.T) {
 		}
 		if _, exists := body["daemon"]; exists {
 			t.Fatalf("expected daemon key to be omitted when false, got %v", body["daemon"])
+		}
+		// The other computers' Almas look for it (herdr farKnows).
+		if !strings.HasPrefix(w.Body.String(), `{"status":"ok",`) || !strings.Contains(w.Body.String(), `"far":1`) {
+			t.Fatal(w.Body)
 		}
 		if body["version"] != "0.4.2752" {
 			t.Fatalf("version = %v, want 0.4.2752", body["version"])

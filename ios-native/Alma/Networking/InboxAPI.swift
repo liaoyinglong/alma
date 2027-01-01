@@ -8,6 +8,14 @@ import Foundation
 struct InboxList: Equatable, Sendable {
     let rev: Double
     let items: [InboxItem]
+    /// What was read or dealt with in the last days, the newest first: none
+    /// from an Alma that doesn't keep it.
+    let read: [InboxItem]
+    /// Which computer's agents these are: `open.mesh` begins with it. Empty
+    /// from an Alma that doesn't say.
+    let core: String
+    /// This Alma can say once a day what waits (`AppSettings.inboxReminder`).
+    let daily: Bool
     /// As it came, for the copy on disk (InboxFeed).
     let json: JSONValue
 
@@ -17,15 +25,22 @@ struct InboxList: Equatable, Sendable {
         guard let j, let items = j["items"]?.array, let rev = j["rev"]?.double else { return nil }
         self.rev = rev
         self.items = items.compactMap(InboxItem.init)
+        read = (j["read"]?.array ?? []).compactMap(InboxItem.init)
+        core = j["core"]?.string ?? ""
+        daily = j["daily"]?.bool == true
         json = j
     }
 
-    static func == (a: InboxList, b: InboxList) -> Bool { a.rev == b.rev && a.items == b.items }
+    static func == (a: InboxList, b: InboxList) -> Bool {
+        a.rev == b.rev && a.items == b.items && a.read == b.read && a.core == b.core && a.daily == b.daily
+    }
 }
 
 /// One chat's row.
 struct InboxItem: Equatable, Sendable, Identifiable {
-    enum Group: String, Sendable { case decide, review }
+    /// `past`: read, or dealt with. It waits for nobody and is only there to
+    /// be looked up.
+    enum Group: String, Sendable { case decide, review, past = "read" }
     enum Source: String, Sendable { case alma, bot, herdr, board }
     enum Kind: String, Sendable {
         case question, approval, screen, expired, legion, run
@@ -56,6 +71,9 @@ struct InboxItem: Equatable, Sendable, Identifiable {
     /// Looked at, and nothing new since: only a card or a pull request stays
     /// in the list for that.
     let seen: Bool
+    /// A past row: when it was read, Unix ms, and whether it can go back.
+    let readAt: Double
+    let back: Bool
     let open: Open
 
     struct Open: Equatable, Sendable {
@@ -65,6 +83,8 @@ struct InboxItem: Equatable, Sendable, Identifiable {
         var workspace = ""
         var boardId = ""
         var cardId = ""
+        /// An agent's chat, the same on every computer that shows it.
+        var mesh = ""
     }
 
     /// Done with it: a board card is only put away, still to be accepted.
@@ -113,13 +133,17 @@ struct InboxItem: Equatable, Sendable, Identifiable {
         card = j["card"].flatMap(InboxBoardCard.init)
         pr = j["pr"].flatMap(InboxPR.init)
         seen = j["seen"]?.bool ?? false
+        readAt = j["readAt"]?.double ?? 0
+        back = j["back"]?.bool ?? false
         let o = j["open"]
         open = Open(threadId: o?["threadId"]?.string ?? "", pane: o?["pane"]?.string ?? "",
                     tab: o?["tab"]?.string ?? "", workspace: o?["workspace"]?.string ?? "",
-                    boardId: o?["boardId"]?.string ?? "", cardId: o?["cardId"]?.string ?? "")
+                    boardId: o?["boardId"]?.string ?? "", cardId: o?["cardId"]?.string ?? "",
+                    mesh: o?["mesh"]?.string ?? "")
     }
 
     var date: Date { Date(timeIntervalSince1970: at / 1000) }
+    var readDate: Date { Date(timeIntervalSince1970: readAt / 1000) }
 }
 
 /// One thing a row's chat, or a thread of its lead's, waits for.

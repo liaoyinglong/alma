@@ -89,7 +89,8 @@ type App struct {
 	qh         quitHold     // ux14_quithold.go
 	msgPass    msgPass      // msg_pass.go
 	client     *api.Client
-	swarmBell  hdcBell // hdc_swarm.go: rung on swarm_changed
+	swarmBell  hdcBell    // hdc_swarm.go: rung on swarm_changed
+	outThere   outThereSt // out_there.go
 	socket     *api.Socket
 	ctx        context.Context
 	cancel     context.CancelFunc

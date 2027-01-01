@@ -7,7 +7,9 @@ package server
 
 import (
 	"context"
+	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -32,7 +34,7 @@ const (
 )
 
 type inboxPhones struct {
-	send   func(ctx context.Context, count int, gone []mobilepush.Gone) bool
+	send   func(ctx context.Context, count int, far string, gone []mobilepush.Gone) bool
 	atDesk func() bool
 	after  func(d time.Duration, f func()) *time.Timer
 
@@ -44,13 +46,16 @@ type inboxPhones struct {
 	began bool
 	count int
 	said  int // the number the phones have; -1 unknown
-	timer *time.Timer
+	// far is how many of them live on which other computer, and what the
+	// phones have of that (inboxFar).
+	far, farSaid string
+	timer        *time.Timer
 }
 
 func newInboxPhones(s *Server) *inboxPhones {
 	return &inboxPhones{said: -1, told: map[string]int64{}, atDesk: s.atDesk, after: time.AfterFunc,
-		send: func(ctx context.Context, count int, gone []mobilepush.Gone) bool {
-			return s.Push != nil && s.Push.Inbox(ctx, count, gone)
+		send: func(ctx context.Context, count int, far string, gone []mobilepush.Gone) bool {
+			return s.Push != nil && s.Push.Inbox(ctx, count, far, gone)
 		}}
 }
 
@@ -102,15 +107,37 @@ func inboxStands(items []inbox.Item) map[string]map[string]int64 {
 	return out
 }
 
+// inboxFar is how many wait for a decision in terminals of other computers,
+// `<core>:<n>` each: a phone that is also paired with one of those hears of
+// them from there, and has them once. core: this computer.
+func inboxFar(items []inbox.Item, core string) string {
+	n := map[string]int{}
+	for i := range items {
+		it := &items[i]
+		if it.Group != inbox.Decide || it.Later > 0 {
+			continue
+		}
+		if c, _, ok := strings.Cut(it.Mesh, "|"); ok && c != "" && c != core {
+			n[c]++
+		}
+	}
+	out := make([]string, 0, len(n))
+	for _, c := range slices.Sorted(maps.Keys(n)) {
+		out = append(out, c+":"+strconv.Itoa(n[c]))
+	}
+	return strings.Join(out, " ")
+}
+
 // changed compares the list with the one before it. blind: the terminals
-// could not be seen, so their rows are not gone, only out of sight.
-func (p *inboxPhones) changed(before, after []inbox.Item, blind bool) {
+// could not be seen, so their rows are not gone, only out of sight. core:
+// this computer's own.
+func (p *inboxPhones) changed(before, after []inbox.Item, blind bool, core string) {
 	was, is := inboxStands(before), inboxStands(after)
 	decide, _, _ := inbox.Counts(after)
 	now := time.Now().UnixMilli()
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.count = decide
+	p.count, p.far = decide, inboxFar(after, core)
 	if !p.began {
 		// What a phone was told before this start is not known any more.
 		p.began = true
@@ -147,7 +174,7 @@ func (p *inboxPhones) changed(before, after []inbox.Item, blind bool) {
 		}
 		p.leftLocked(ref, at, now)
 	}
-	if p.left != p.knows || p.count != p.said {
+	if p.left != p.knows || p.count != p.said || p.far != p.farSaid {
 		p.waitLocked(inboxPhonesWait)
 	}
 }
@@ -173,7 +200,7 @@ func (p *inboxPhones) waitLocked(d time.Duration) {
 func (p *inboxPhones) say() {
 	desk := p.atDesk()
 	p.mu.Lock()
-	if p.left == p.knows && p.count == p.said {
+	if p.left == p.knows && p.count == p.said && p.far == p.farSaid {
 		p.mu.Unlock()
 		return
 	}
@@ -182,16 +209,16 @@ func (p *inboxPhones) say() {
 		p.mu.Unlock()
 		return
 	}
-	count, left, gone := p.count, p.left, slices.Clone(p.gone)
+	count, far, left, gone := p.count, p.far, p.left, slices.Clone(p.gone)
 	p.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if !p.send(ctx, count, gone) {
+	if !p.send(ctx, count, far, gone) {
 		return // no phone that follows, or no relay: the next change tries again
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.said, p.knows = count, left
+	p.said, p.farSaid, p.knows = count, far, left
 }
 
 func (p *inboxPhones) stop() {

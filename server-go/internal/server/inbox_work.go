@@ -61,6 +61,13 @@ func inboxRef(key string) *lead.Ref {
 	return lead.ParseRef(key)
 }
 
+func (b *inboxHub) anyCard(id string) *board.Waiting {
+	if b.s.boards == nil {
+		return nil
+	}
+	return b.s.boards.AnyCard(id)
+}
+
 func (b *inboxHub) waitingCards() []board.Waiting {
 	if liteprofile.Enabled() || b.s.boards == nil {
 		return nil

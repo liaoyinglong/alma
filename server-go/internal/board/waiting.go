@@ -27,7 +27,7 @@ func (s *Service) Waiting() []Waiting {
 		if !s.shown(c) || c.Column == "done" {
 			continue
 		}
-		w := Waiting{ID: c.ID, BoardID: c.BoardID, Title: c.Title, Body: c.Body, Agent: c.Agent}
+		w := s.waitingOf(c)
 		busy := false
 		if s.ap != nil {
 			if r := s.ap.SummaryOf(c.ID); r != nil {
@@ -46,21 +46,40 @@ func (s *Service) Waiting() []Waiting {
 		if w.Review == 0 && w.Run == "" {
 			continue
 		}
-		if c.Chat != nil {
-			w.Pane = c.Chat.PaneID
-			if c.Chat.Agent != "" {
-				w.Agent = c.Chat.Agent
-			}
-		}
-		if c.LastReply != nil {
-			w.Reply = *c.LastReply
-		}
-		if b := s.boardOf(c); b != nil {
-			w.Board = b.Name
-		}
 		out = append(out, w)
 	}
 	return out
+}
+
+// AnyCard is a card as Waiting has it, one that waits for nothing (any more) too;
+// nil for one that is not there.
+func (s *Service) AnyCard(id string) *Waiting {
+	s.lock()
+	defer s.unlock()
+	for _, c := range s.cards {
+		if c.ID == id && s.shown(c) {
+			w := s.waitingOf(c)
+			return &w
+		}
+	}
+	return nil
+}
+
+func (s *Service) waitingOf(c *Card) Waiting {
+	w := Waiting{ID: c.ID, BoardID: c.BoardID, Title: c.Title, Body: c.Body, Agent: c.Agent}
+	if c.Chat != nil {
+		w.Pane = c.Chat.PaneID
+		if c.Chat.Agent != "" {
+			w.Agent = c.Chat.Agent
+		}
+	}
+	if c.LastReply != nil {
+		w.Reply = *c.LastReply
+	}
+	if b := s.boardOf(c); b != nil {
+		w.Board = b.Name
+	}
+	return w
 }
 
 func isoToMs(s string) int64 {

@@ -536,6 +536,8 @@ func hdcImageURL(b *herdr.ChatBackend, src string) string {
 
 // hdcImageURLFor resolves an image path for sel: on an hc machine pane, POSIX
 // paths live on that machine and are served through /api/herdr/machine/read.
+// An /api/ address is no path: the images a transcript holds are named by what
+// is in them (/api/herdr/image/…), and this computer's Alma has them too.
 func hdcImageURLFor(sel *hdcSel, src string) string {
 	if sel == nil || sel.Backend == nil {
 		return src
@@ -543,7 +545,7 @@ func hdcImageURLFor(sel *hdcSel, src string) string {
 	if strings.HasPrefix(src, "http://") || strings.HasPrefix(src, "https://") || strings.HasPrefix(src, "data:") {
 		return src
 	}
-	if sel.Machine != "" && strings.HasPrefix(src, "/") {
+	if sel.Machine != "" && strings.HasPrefix(src, "/") && !strings.HasPrefix(src, "/api/") {
 		q := url.Values{"machine": {sel.Machine}, "path": {src}}
 		return sel.Backend.URL("/api/herdr/machine/read?" + q.Encode())
 	}

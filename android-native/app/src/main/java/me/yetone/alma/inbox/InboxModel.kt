@@ -35,13 +35,23 @@ import me.yetone.alma.support.ErrorText
 /** A chat's row, and the computer it is on. */
 data class InboxRow(val computer: String, val item: InboxItem) {
     val id: String get() = "$computer|${item.key}"
+    /** Its place on screen: an agent's chat keeps it when another computer
+     *  shows it (InboxMerge). */
+    val chat: String get() = item.open.mesh.ifEmpty { id }
+    /** A question's place on the card, which it keeps the same way: its ref
+     *  is the computer's own name for the chat. */
+    fun place(k: InboxAsk?): String = when {
+        k == null -> chat
+        item.open.mesh.isEmpty() -> "$chat|${k.id}"
+        else -> (listOf(chat) + k.from + k.askId).joinToString("|")
+    }
 }
 
 /** What the segment wears: how many wait for a decision, or that there is
  *  only something to read. */
 data class InboxBadge(val count: Int = 0, val dot: Boolean = false)
 
-enum class InboxPart { Decide, Review, Older, Later }
+enum class InboxPart { Decide, Review, Older, Later, Past }
 
 /** Every computer's rows in the order they are dealt with. */
 data class InboxParts(
@@ -50,12 +60,15 @@ data class InboxParts(
     /** Unread for more than a week. */
     val older: List<InboxRow> = emptyList(),
     val later: List<InboxRow> = emptyList(),
+    /** Read, or dealt with: not in [all], as none of it waits. */
+    val past: List<InboxRow> = emptyList(),
 ) {
     operator fun get(p: InboxPart) = when (p) {
         InboxPart.Decide -> decide
         InboxPart.Review -> review
         InboxPart.Older -> older
         InboxPart.Later -> later
+        InboxPart.Past -> past
     }
 
     val isEmpty: Boolean get() = decide.isEmpty() && review.isEmpty() && older.isEmpty() && later.isEmpty()
@@ -69,13 +82,15 @@ data class InboxParts(
 
         /** What has waited longest first, then the newest replies. Two of the
          *  same moment keep their order: it never flickers. */
-        fun of(rows: List<InboxRow>, now: Long): InboxParts {
+        fun of(rows: List<InboxRow>, now: Long, past: List<InboxRow> = emptyList()): InboxParts {
+            val live = rows.mapTo(HashSet()) { it.id }
             val (put, here) = rows.partition { it.item.later > 0 }
             val (decide, read) = here.partition { it.item.group == InboxItem.Group.Decide }
             val (older, review) = read.partition { now - it.item.at > OLD_AFTER }
             return InboxParts(
                 decide.sortedBy { it.item.at }, review.sortedWith(NEWEST),
                 older.sortedWith(NEWEST), put.sortedBy { it.item.later },
+                past.filter { it.id !in live }.sortedByDescending { it.item.readAt },
             )
         }
     }
@@ -89,6 +104,9 @@ class InboxModel(private val scope: CoroutineScope, private val clock: () -> Lon
     var available by mutableStateOf(runCatching { Defaults.bool(AVAILABLE) }.getOrDefault(false)); private set
     /** Computers that can't be reached: their rows can only be looked at. */
     var offline by mutableStateOf<Set<String>>(emptySet()); private set
+    /** Computers that can say once a day what waits: older ones have nothing
+     *  to set. */
+    var daily by mutableStateOf<Set<String>>(emptySet()); private set
     /** A list came, from a computer or from disk; until then there is no
      *  saying that nothing waits. */
     var loaded by mutableStateOf(false); private set
@@ -113,6 +131,9 @@ class InboxModel(private val scope: CoroutineScope, private val clock: () -> Lon
     val feeds = LinkedHashMap<String, InboxFeed>()
     /** Rows out of the list before their computer has said so. */
     private val gone = HashMap<String, Int>()
+    /** The same chats on other computers (InboxMerge). */
+    private var copies = emptyMap<String, List<InboxRow>>()
+    private var stands = emptyMap<String, String>()
     private val kept = HashSet<String>()
     /** What a row was when it was told as looked at. */
     private val looked = HashMap<String, String>()
@@ -159,20 +180,23 @@ class InboxModel(private val scope: CoroutineScope, private val clock: () -> Lon
      *  changed. */
     fun rebuild() {
         val had = parts
-        val rows = feeds.entries.sortedBy { it.key }.flatMap { (id, f) ->
-            f.list?.items.orEmpty().map { InboxRow(id, it) }.filter { it.id !in gone }
-        }
-        val now = InboxParts.of(rows, clock())
+        val hadCopies = copies
+        val lists = InboxMerge(feeds.entries.sortedBy { it.key }.mapNotNull { (id, f) -> f.list?.let { InboxMerge.Source(id, it, f.offline) } })
+        copies = lists.copies
+        stands = lists.stands
+        val now = InboxParts.of(lists.rows.filter { it.id !in gone }, clock(), lists.past.filter { it.id !in gone })
         if (now != parts) parts = now
         offline = feeds.values.filter { it.offline }.map { it.computer }.toSet()
+        daily = feeds.values.filter { it.list?.daily == true }.map { it.computer }.toSet()
         if (!loaded && feeds.values.any { it.list != null }) loaded = true
         if (feeds.values.any { it.supported == true }) keep(true)
         else if (feeds.isNotEmpty() && feeds.values.all { it.supported == false }) keep(false)
         badge = InboxBadge(now.decide.size, now.decide.isEmpty() && now.review.any { !it.item.seen })
         settle()
-        val still = now.all.mapTo(HashSet()) { it.id }
-        val went = had.all.filter { it.id !in still && it.computer in feeds }
-        if (went.isNotEmpty()) left(went)
+        // One whose chat another computer shows now is still there.
+        val still = now.all.flatMapTo(HashSet()) { listOf(it.id, it.chat) }
+        val went = had.all.filter { it.id !in still && it.chat !in still && it.computer in feeds }
+        if (went.isNotEmpty()) left(went + went.flatMap { hadCopies[it.item.open.mesh].orEmpty() })
     }
 
     private fun keep(now: Boolean) {
@@ -186,12 +210,15 @@ class InboxModel(private val scope: CoroutineScope, private val clock: () -> Lon
     fun isOpen(p: InboxPart) = p == InboxPart.Decide || p == InboxPart.Review || p in unfolded
 
     /** How many of a part are new: what was looked at waits on, uncounted. */
-    fun news(p: InboxPart): Int = parts[p].count { !it.item.seen }
+    fun news(p: InboxPart): Int = if (p == InboxPart.Past) 0 else parts[p].count { !it.item.seen }
 
     fun fold(p: InboxPart) { unfolded = if (p in unfolded) unfolded - p else unfolded + p }
 
     /** The rows on show, in the order the cards follow each other. */
     val deck: List<InboxRow> get() = InboxPart.entries.filter(::isOpen).flatMap { parts[it] }
+
+    /** Those of them that wait: what was read never comes up by itself. */
+    val waiting: List<InboxRow> get() = deck.filter { it.item.group != InboxItem.Group.Read }
 
     /** Where the card is among those of its part, from 1, and how many. */
     val position: Pair<Int, Int>? get() {
@@ -203,7 +230,21 @@ class InboxModel(private val scope: CoroutineScope, private val clock: () -> Lon
         return null
     }
 
-    private fun row(id: String) = parts.all.firstOrNull { it.id == id }
+    /** The row, or the one that stands for it: the same chat from another
+     *  computer. */
+    private fun row(id: String) = find(id, parts.all)
+
+    /** The same, one that was read too. */
+    private fun anyRow(id: String) = row(id) ?: find(id, parts.past)
+    private fun find(id: String, rows: List<InboxRow>) =
+        rows.firstOrNull { it.id == id } ?: stands[id]?.let { other -> rows.firstOrNull { it.id == other } }
+
+    /** The rows and the same chats on the other computers there are: what is
+     *  done with one is done with all. */
+    private fun everywhere(rows: List<InboxRow>): List<InboxRow> {
+        val ids = rows.mapTo(HashSet()) { it.id }
+        return rows + rows.flatMap { copies[it.item.open.mesh].orEmpty() }.filter { it.id !in ids && canAct(it) }
+    }
 
     fun canAct(r: InboxRow) = r.computer !in offline
 
@@ -211,18 +252,18 @@ class InboxModel(private val scope: CoroutineScope, private val clock: () -> Lon
 
     fun open(r: InboxRow) {
         if (r.id != current?.id) leaveCard()
-        show(row(r.id) ?: r)
+        show(anyRow(r.id) ?: r)
     }
 
     /** By the chat a notification is of, or by a thread it leads that asks.
      *  False when it isn't in the list (yet). */
     fun open(computer: String, ref: String): Boolean {
         row("$computer|$ref")?.let { open(it); return true }
-        for (r in parts.all) if (r.computer == computer) {
-            val i = r.item.asks.indexOfFirst { it.ref == ref }
-            if (i < 0) continue
-            open(r)
-            pickAsk(i)
+        for (r in parts.all + copies.values.flatten()) if (r.computer == computer) {
+            val k = r.item.asks.firstOrNull { it.ref == ref } ?: continue
+            val shown = row(r.id) ?: continue
+            open(shown)
+            pickAsk(shown.item.asks.indexOfFirst { shown.place(it) == r.place(k) }.coerceAtLeast(0))
             return true
         }
         return false
@@ -257,7 +298,7 @@ class InboxModel(private val scope: CoroutineScope, private val clock: () -> Lon
         val at = place
         leaveCard()
         // The one just read is out of the list: the next is in its place.
-        val r = row(to.id) ?: return
+        val r = anyRow(to.id) ?: return
         show(r)
         if (n > 0 && place > at + n) place = at + n
     }
@@ -265,14 +306,16 @@ class InboxModel(private val scope: CoroutineScope, private val clock: () -> Lon
     fun canMove(n: Int) = target(n) != null
 
     /** Something comes up once this one is dealt with. */
-    val hasMore: Boolean get() = deck.any { it.id != current?.id } || (current?.item?.asks?.size ?: 0) > 1
+    val hasMore: Boolean get() = waiting.any { it.id != current?.id } || (current?.item?.asks?.size ?: 0) > 1
 
     fun partOf(r: InboxRow): InboxPart? = InboxPart.entries.firstOrNull { p -> parts[p].any { it.id == r.id } }
 
     private fun target(n: Int): InboxRow? {
         var to = place + n
         if (elsewhere && n > 0) to -= 1 // the row below is in its place already
-        return deck.getOrNull(to)?.takeIf { it.id != current?.id }
+        val r = deck.getOrNull(to)?.takeIf { it.id != current?.id } ?: return null
+        // What waits and what was read are looked through each for itself.
+        return r.takeIf { (it.item.group == InboxItem.Group.Read) == (current?.item?.group == InboxItem.Group.Read) }
     }
 
     /** On to the card now in the place of the one dealt with, else the last;
@@ -280,7 +323,7 @@ class InboxModel(private val scope: CoroutineScope, private val clock: () -> Lon
     /** The next card. [past]: the row just dealt with, which may stay for
      *  another reason: it isn't the next one. */
     private fun advance(past: String = "") {
-        val rows = deck
+        val rows = waiting
         val at = place
         current = null
         elsewhere = false
@@ -317,8 +360,15 @@ class InboxModel(private val scope: CoroutineScope, private val clock: () -> Lon
             return
         }
         val cur = current ?: return
-        val r = row(cur.id)
+        // One that waited and was read somewhere else stays as it is; one that
+        // was opened as read is still that.
+        val r = if (cur.item.group == InboxItem.Group.Read) anyRow(cur.id) else row(cur.id)
         if (r != null) {
+            if (r.id != cur.id) {
+                // An answer on its way is its own computer's.
+                if (sending != null) return
+                carry(cur, r)
+            }
             deck.indexOfFirst { it.id == r.id }.let { if (it >= 0) place = it }
             elsewhere = false
             if (r != cur) {
@@ -330,6 +380,25 @@ class InboxModel(private val scope: CoroutineScope, private val clock: () -> Lon
             elsewhere = true
             place = minOf(place, deck.size)
         }
+    }
+
+    /** The chat on the card is shown from another computer now, the one it
+     *  runs on back or gone: what was begun, and what is on show, go along. */
+    private fun carry(a: InboxRow, b: InboxRow) {
+        for (k in b.item.asks) {
+            val was = a.item.asks.firstOrNull { a.place(it) == b.place(k) } ?: continue
+            drafts.remove(a.computer + "|" + was.id)?.let { drafts[b.computer + "|" + k.id] = it }
+            lend(detailId(a, was), detailId(b, k))
+        }
+        lend(detailId(a, null), detailId(b, null))
+        lacks.remove(a.id)?.let { lacks[b.id] = it }
+        if (kept.remove(a.id)) kept.add(b.id)
+    }
+
+    /** The words are the same: they stay on show until its own are read. */
+    private fun lend(a: String, b: String) {
+        val v = details[a]?.value ?: return
+        if (details[b] == null) details[b] = Detail(-1, v)
     }
 
     /** The ask on the card. */
@@ -361,7 +430,7 @@ class InboxModel(private val scope: CoroutineScope, private val clock: () -> Lon
         if (had?.busy == true || (had?.at == r.item.at && !again)) return
         val api = feeds[r.computer]?.api ?: return
         if (details.size >= 60) {
-            val shown = parts.all.map { it.id + "|" }
+            val shown = (parts.all + parts.past + r).map { it.id + "|" }
             details.keys.filter { d -> shown.none { d.startsWith(it) } }.forEach { details.remove(it) }
         }
         details[id] = Detail(r.item.at, had?.value, busy = true)
@@ -376,8 +445,12 @@ class InboxModel(private val scope: CoroutineScope, private val clock: () -> Lon
 
     // ---- What the user does ----
 
-    /** Rows that leave the list at once, and what tells their computers. */
-    private fun act(rows: List<InboxRow>, hide: Boolean = true, send: suspend (InboxApi, List<String>) -> InboxList?) {
+    /** Rows that leave the list at once, and what tells their computers: the
+     *  keys there, and the newest of them. That another computer didn't hear
+     *  of a chat it only shows is not told. */
+    private fun act(own: List<InboxRow>, hide: Boolean = true, send: suspend (InboxApi, List<String>, Long) -> InboxList?) {
+        val rows = everywhere(own)
+        val told = own.mapTo(HashSet()) { it.computer }
         if (hide) {
             for (r in rows) gone[r.id] = (gone[r.id] ?: 0) + 1
             rebuild()
@@ -387,7 +460,7 @@ class InboxModel(private val scope: CoroutineScope, private val clock: () -> Lon
             scope.launch {
                 var why: Throwable? = null
                 try {
-                    if (feed != null) feed.take(send(feed.api, mine.map { it.item.key }))
+                    if (feed != null) feed.take(send(feed.api, mine.map { it.item.key }, mine.maxOf { it.item.at }))
                 } catch (e: Throwable) {
                     why = e
                     feed?.take((e as? InboxRefused)?.list)
@@ -398,24 +471,27 @@ class InboxModel(private val scope: CoroutineScope, private val clock: () -> Lon
                     }
                 }
                 rebuild()
-                why?.let { say(words(it)) }
+                why?.takeIf { computer in told }?.let {
+                    want = null
+                    say(words(it))
+                }
             }
         }
     }
 
-    /** Marks replies as read. */
     /** Rows with a card or a pull request were looked at: they stay, quiet,
      *  until there is something new about them. */
     private fun look(rows: List<InboxRow>) {
         val fresh = rows.filter { !it.item.seen && looked[it.id] != it.item.sign }
         if (fresh.isEmpty()) return
-        for (r in fresh) {
+        val all = everywhere(fresh)
+        for (r in all) {
             kept.remove(r.id)
             looked[r.id] = r.item.sign
             if (r.item.open.pane.isNotEmpty()) paneRead(r.computer, r.item.open.pane)
         }
-        left(fresh)
-        for ((computer, mine) in fresh.groupBy { it.computer }) {
+        left(all)
+        for ((computer, mine) in all.groupBy { it.computer }) {
             val feed = feeds[computer] ?: continue
             scope.launch {
                 try {
@@ -432,23 +508,23 @@ class InboxModel(private val scope: CoroutineScope, private val clock: () -> Lon
         }
     }
 
+    /** Marks replies as read. */
     private fun read(rows: List<InboxRow>) {
         if (rows.isEmpty()) return
-        for (r in rows) {
+        for (r in everywhere(rows)) {
             kept.remove(r.id)
             if (r.item.open.pane.isNotEmpty()) paneRead(r.computer, r.item.open.pane)
         }
-        val at = rows.maxOf { it.item.at }
         val back = current?.id
-        act(rows) { api, keys -> api.read(keys, at = at) }
+        act(rows) { api, keys, at -> api.read(keys, at = at) }
         val name = short(rows[0].item.name)
         say(if (rows.size > 1) InboxL.read(rows.size) else if (rows[0].item.stays) InboxL.putAway(name) else InboxL.read(name)) {
             for (r in rows) {
                 kept.add(r.id)
-                looked.remove(r.id)
+                forget(r)
             }
             if (back != null && rows.size == 1) want = rows[0].id
-            act(rows, hide = false) { api, keys -> api.read(keys, unread = true) }
+            act(rows, hide = false) { api, keys, _ -> api.read(keys, unread = true) }
         }
     }
 
@@ -467,18 +543,35 @@ class InboxModel(private val scope: CoroutineScope, private val clock: () -> Lon
         read(go)
     }
 
+    /** Back in the list as something to read: the card that is up stays, now
+     *  as one that waits. */
+    fun putBack(r: InboxRow) {
+        if (r.item.group != InboxItem.Group.Read || !r.item.back || !canAct(r)) return
+        forget(r)
+        if (r.id == current?.id) {
+            want = r.id
+            // It is being looked at: leaving it now doesn't read it again.
+            kept.add(r.id)
+        }
+        act(listOf(r), hide = false) { api, keys, _ -> api.read(keys, unread = true) }
+    }
+
+    /** It is new again, wherever it is shown. */
+    private fun forget(r: InboxRow) { for (x in everywhere(listOf(r))) looked.remove(x.id) }
+
     /** Leaving the card won't read it. */
     fun keepUnread(r: InboxRow) {
+        if (r.item.group != InboxItem.Group.Review) return
         kept.add(r.id)
-        looked.remove(r.id)
-        if (r.item.seen) act(listOf(r), hide = false) { api, keys -> api.read(keys, unread = true) }
+        forget(r)
+        if (r.item.seen) act(listOf(r), hide = false) { api, keys, _ -> api.read(keys, unread = true) }
         if (r.id == current?.id && canMove(1)) move(1)
     }
 
     fun later(r: InboxRow, until: Instant) {
-        if (!canAct(r)) return
+        if (r.item.group == InboxItem.Group.Read || !canAct(r)) return
         val onCard = r.id == current?.id
-        act(listOf(r)) { api, keys -> api.later(keys, until.toEpochMilli()) }
+        act(listOf(r)) { api, keys, _ -> api.later(keys, until.toEpochMilli()) }
         say(InboxL.movedToLater(LaterChoice.`when`(until, Instant.ofEpochMilli(clock())))) {
             if (onCard) want = r.id
             wake(r)
@@ -487,7 +580,7 @@ class InboxModel(private val scope: CoroutineScope, private val clock: () -> Lon
     }
 
     /** Back from Later. */
-    fun wake(r: InboxRow) = act(listOf(r), hide = false) { api, keys -> api.later(keys, null) }
+    fun wake(r: InboxRow) = act(listOf(r), hide = false) { api, keys, _ -> api.later(keys, null) }
 
     /** The card has been up long enough for a tap to be meant for it. */
     val armed: Boolean get() = clock() - shownAt >= ARMED_AFTER
@@ -551,7 +644,7 @@ class InboxModel(private val scope: CoroutineScope, private val clock: () -> Lon
         val r = row("$computer|$key") ?: return
         if (r.item.group != InboxItem.Group.Review || r.id in gone) return
         if (r.item.stays) return look(listOf(r))
-        act(listOf(r)) { api, keys -> api.read(keys, at = r.item.at) }
+        act(listOf(r)) { api, keys, at -> api.read(keys, at = at) }
     }
 
     // ---- Words over the foot ----
