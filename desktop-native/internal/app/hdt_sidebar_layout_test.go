@@ -31,6 +31,11 @@ type hdtLayoutHost struct {
 }
 
 func hdtLayoutTUI(cols, rows int) string {
+	// A pane can be queried before its first viewport has been reported.
+	// In that case this synthetic host has no terminal body yet.
+	if cols <= 0 || rows < 4 {
+		return ""
+	}
 	line := func(s string) string {
 		w := herdr.TextWidth(s)
 		if w+4 <= cols {

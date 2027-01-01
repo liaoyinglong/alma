@@ -294,24 +294,26 @@ func TestQuotaGlance(t *testing.T) {
 	}
 
 	waitFor("figures in the foot", func() bool { return tt.HasText("24%") })
-	for _, want := range []string{"62%", "96%"} { // Codex's account with the most left, agy's group with the most
-		if !tt.HasText(want) {
-			t.Errorf("the foot lacks %s", want)
-		}
+	// System font metrics and the neighbouring host button determine how
+	// many automatic figures fit at 260px. Codex and Claude remain
+	// discoverable here; AGY may fit too, but must be readable in the card.
+	if !tt.HasText("62%") {
+		t.Errorf("the narrow foot lacks Codex's figure")
 	}
 	for _, not := range []string{"6%", "0%", "¥42.10"} { // whole texts: "96%" has a 6%
 		if slices.Contains(tt.Texts(), not) {
 			t.Errorf("the foot shows %s", not)
 		}
 	}
-	foot, _ := tt.Find("24%")
-	if foot.X+foot.W > 260 {
-		t.Errorf("a figure past the sidebar's end: %+v", foot)
+	for _, shown := range []string{"24%", "62%", "96%"} {
+		if foot, ok := tt.Find(shown); ok && (foot.W <= 0 || foot.H <= 0 || foot.X+foot.W > 260) {
+			t.Errorf("%s lacks a whole hitbox in the narrow foot: %+v", shown, foot)
+		}
 	}
 	shot("foot")
 
 	click("24%")
-	for _, want := range []string{"Work · Plus", "7-day · Fable", "¥42.10", "Quota left"} {
+	for _, want := range []string{"Codex", "Claude", "Antigravity", "Work · Plus", "7-day · Fable", "¥42.10", "Quota left", "24%", "62%", "96%", "98%", "20%"} {
 		if !tt.HasText(want) {
 			t.Errorf("the panel lacks %q; texts: %q", want, tt.Texts())
 		}
@@ -355,6 +357,17 @@ func TestQuotaGlance(t *testing.T) {
 		t.Errorf("the choice is not kept: %v", again)
 	}
 	a.sb.quota.togglePin("deepseek:1")
+
+	// With more room the automatic AGY figure must reappear, whole,
+	// without losing either of the other vendors.
+	a.sb.width = 320
+	frames(60)
+	for _, want := range []string{"24%", "62%", "96%"} {
+		if foot, ok := tt.Find(want); !ok || foot.W <= 0 || foot.H <= 0 || foot.X+foot.W > a.sb.width {
+			t.Errorf("wide foot lacks a whole %s figure: %+v", want, foot)
+		}
+	}
+	a.sb.width = 260
 
 	// Windows chosen in the panel are the account's figures, the others stay.
 	frames(10)
