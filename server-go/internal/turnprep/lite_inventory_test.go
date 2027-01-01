@@ -74,7 +74,7 @@ func TestLiteBundledSkillInventory(t *testing.T) {
 		}
 	}
 	slices.Sort(removed)
-	want := []string{"alchemy", "artifact-sidebar", "board", "bots", "browser", "computer-use", "daily-report", "discord", "file-manager", "google-drive", "herdr", "image-gen", "lead", "legion", "memory-management", "music-gen", "music-listener", "notebook", "personal-agent", "plan-mode", "plan-weave", "plugin-creator", "poppy", "reactions", "relay-setup", "self-management", "self-reflection", "selfie", "send-file", "skill-hub", "skill-search", "team", "telegram", "theme-creator", "thread-management", "travel", "twitter-cli", "twitter-media", "voice", "xiaohongshu-cli"}
+	want := []string{"alchemy", "artifact-sidebar", "board", "bots", "browser", "computer-use", "daily-report", "discord", "file-manager", "google-drive", "herdr", "image-gen", "inbox", "lead", "legion", "memory-management", "music-gen", "music-listener", "notebook", "personal-agent", "plan-mode", "plan-weave", "plugin-creator", "poppy", "reactions", "relay-setup", "self-management", "self-reflection", "selfie", "send-file", "skill-hub", "skill-search", "team", "telegram", "theme-creator", "thread-management", "travel", "twitter-cli", "twitter-media", "voice", "xiaohongshu-cli"}
 	if slices.Contains(full.Available, "chrome-relay") || !slices.Contains(lite.Available, "chrome-relay") {
 		t.Fatal("Chrome-specific skill is Lite-only")
 	}

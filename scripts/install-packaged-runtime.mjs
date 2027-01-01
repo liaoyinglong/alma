@@ -25,12 +25,15 @@ export function runtimeLock(lock, deps) {
 }
 
 export function assertPortableTree(dir) {
+    // Compare canonical paths on both sides (macOS /var -> /private/var).
+    // The boundary is still the physical package root.
+    const root = fs.realpathSync(dir);
     const visit = directory => {
         for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
             const file = path.join(directory, entry.name);
             if (entry.isSymbolicLink()) {
                 const target = fs.realpathSync(file);
-                const rel = path.relative(dir, target);
+                const rel = path.relative(root, target);
                 if (rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) throw new Error('Runtime link escapes packaged tree: ' + file);
             } else if (entry.isDirectory()) visit(file);
         }

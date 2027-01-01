@@ -323,7 +323,7 @@ func (a *App) hdcChangedCardIn(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, i
 					if t.Clicked() {
 						if sideDiffLite() {
 							if len(f.changes) > 0 {
-								a.sideDiffOpenRecords(sideDiffRecordsForFile(&f, "Recorded change · relative line numbers"))
+								a.sideDiffOpenRecords(sideDiffRecordsForFile(f, "Recorded change · relative line numbers"))
 							}
 						} else {
 							if a.hdcChangedFlip == nil {
