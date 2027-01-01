@@ -17,6 +17,11 @@ type sideDiffPageKey struct{ source, page int }
 
 type sideDiffState struct {
 	doc             *sideDiffDoc
+	reviewScope     reviewScope
+	reviewRepo      string
+	reviewDoc       *sideDiffDoc
+	reviewAnchor    reviewAnchor
+	reviewItems     []reviewItem
 	records         []sideDiffRecord
 	record          int
 	recordNext      int
@@ -41,7 +46,15 @@ type sideDiffState struct {
 
 func (a *App) sideDiffOpen(doc *sideDiffDoc) {
 	a.tk.qPop.open = false
-	a.sideDiff = &sideDiffState{doc: doc, jump: true, ownerThread: a.current}
+	a.sideDiff = &sideDiffState{doc: doc, jump: true, ownerThread: a.current, reviewScope: a.reviewScopeFor(a.current)}
+	if doc.git {
+		s := a.artS()
+		if s.threadID == a.current {
+			a.sideDiff.reviewRepo = s.gitp.repo
+		} else {
+			a.sideDiff.reviewScope = reviewScope{}
+		}
+	}
 }
 
 func (a *App) sideDiffClose() { a.sideDiff = nil }
@@ -137,6 +150,7 @@ func (a *App) sideDiffOverlay(c *ui.Context, p *theme.Palette) {
 		s.recordChange = false
 		s.selectRecord(s.recordNext)
 	}
+	a.reviewDiffFrame(s)
 	d := s.doc
 	ww, wh := c.Size()
 	pw, ph := min(float32(1500), max(float32(1), ww-40)), max(float32(1), wh-48)
@@ -160,7 +174,7 @@ func (a *App) sideDiffOverlay(c *ui.Context, p *theme.Palette) {
 	s.nav = min(max(0, s.nav), max(0, len(nav)-1))
 	ui.Overlay(c, func() {
 		root := ui.Box(c.Key("side-diff-overlay")).Absolute().Left(0).Top(0).Right(0).Bottom(0).Modal()
-		if root.OverlayShortcut(0, ui.KeyEscape) {
+		if a.review.edit == nil && root.OverlayShortcut(0, ui.KeyEscape) {
 			a.sideDiffClose()
 			return
 		}
@@ -241,6 +255,9 @@ func (a *App) sideDiffOverlay(c *ui.Context, p *theme.Palette) {
 				bothW := pw - 2
 				half := (bothW - 1) / 2
 				gutter := max(float32(43), float32(len(strconv.Itoa(d.maxLine))+2)*w6DiffAdvance()+7)
+				if s.reviewScope.valid() {
+					gutter += 18
+				}
 				ui.Row(c.Key("side-diff-labels")).FillWidth().Height(29).Shrink(0).Background(p.Muted.Alpha(.5)).
 					BorderWidth(0, 0, 1, 0).BorderColor(p.Border.Alpha(.7)).Children(func() {
 					if single {
@@ -370,43 +387,52 @@ func sideDiffLook(p *theme.Palette, cell sideDiffCell) (bg, gut, fg ui.Color) {
 	return p.Background, p.Muted.Alpha(.2), p.MutedForeground.Alpha(.8)
 }
 
-func sideDiffNumber(c *ui.Context, p *theme.Palette, s *sideDiffState, cell sideDiffCell, gutter float32, bg, fg ui.Color, row int, before bool) {
+func (a *App) sideDiffNumber(c *ui.Context, p *theme.Palette, s *sideDiffState, cell sideDiffCell, gutter float32, bg, fg ui.Color, row int, before bool) {
 	num := ""
 	if cell.present && cell.number > 0 {
 		num = strconv.Itoa(cell.number)
 	}
-	var box ui.Element
-	if cell.present {
-		side := "After"
-		if before {
-			side = "Before"
-		}
-		label := fmt.Sprintf("Select %s line %d", side, cell.number)
-		box = ui.ButtonBase(c).Label(label).Tooltip(label+" · Shift-click a range").Width(gutter).FillHeight().Shrink(0).Background(bg).AlignItems(ui.Center).Padding(0, 6).Gap(2)
-		if s.selection.contains(row, before) {
-			box.Background(p.Primary.Alpha(.22))
-		}
-		if box.Hovered() {
-			box.Background(p.Primary.Alpha(.15))
-		}
-		if box.Clicked() {
-			s.selection.pick(row, before, box.ClickModifiers()&ui.Shift != 0)
-		}
-	} else {
-		box = ui.Row(c).Width(gutter).FillHeight().Shrink(0).Background(bg).AlignItems(ui.Center).Padding(0, 6).Gap(2)
+	side := "After"
+	if before {
+		side = "Before"
 	}
-	box.Children(func() {
-		ui.Text(c, num).Font(theme.FontMono).FontSize(textXs).TextColor(fg).TextAlign(ui.End).NoWrap().Grow(1).MinWidth(0).Unselectable()
-		sign := " "
-		if cell.present {
-			if cell.kind == artGAdd {
-				sign = "+"
+	review := s.reviewScope.valid() && s.reviewAnchor.Path != "" && s.ownerThread == a.current
+	if cell.present && s.selection.contains(row, before) {
+		bg = p.Primary.Alpha(.22)
+	}
+	ui.Row(c).Width(gutter).FillHeight().Shrink(0).Background(bg).AlignItems(ui.Center).Padding(0, 6).Gap(2).Children(func() {
+		if review {
+			if cell.present && cell.number > 0 {
+				anchor := s.reviewAnchor
+				anchor.Side = side
+				a.reviewMarker(c.Key("review"), p, s.reviewScope, anchor, s.reviewItems, cell.number, func() { a.reviewDiffLine(s, cell, before) })
+			} else {
+				ui.Box(c).Width(18).Shrink(0).FillHeight()
 			}
-			if cell.kind == artGDel {
+		}
+		var number ui.Element
+		if cell.present {
+			label := fmt.Sprintf("Select %s line %d", side, cell.number)
+			number = ui.ButtonBase(c.Key("select")).Label(label).Tooltip(label + " · Shift-click a range").Grow(1).MinWidth(0).FillHeight().AlignItems(ui.Center).Gap(2)
+			if number.Hovered() {
+				number.Background(p.Primary.Alpha(.15))
+			}
+			if number.Clicked() {
+				s.selection.pick(row, before, number.ClickModifiers()&ui.Shift != 0)
+			}
+		} else {
+			number = ui.Row(c.Key("select")).Grow(1).MinWidth(0).FillHeight().AlignItems(ui.Center).Gap(2)
+		}
+		number.Children(func() {
+			ui.Text(c, num).Font(theme.FontMono).FontSize(textXs).TextColor(fg).TextAlign(ui.End).NoWrap().Grow(1).MinWidth(0).Unselectable()
+			sign := " "
+			if cell.present && cell.kind == artGAdd {
+				sign = "+"
+			} else if cell.present && cell.kind == artGDel {
 				sign = "−"
 			}
-		}
-		ui.Text(c, sign).Font(theme.FontMono).FontSize(textXs).TextColor(fg).Width(8).TextAlign(ui.Center).Shrink(0).Unselectable()
+			ui.Text(c, sign).Font(theme.FontMono).FontSize(textXs).TextColor(fg).Width(8).TextAlign(ui.Center).Shrink(0).Unselectable()
+		})
 	})
 }
 
@@ -427,7 +453,7 @@ func (a *App) sideDiffCell(c *ui.Context, p *theme.Palette, s *sideDiffState, ce
 		bg = p.Primary.Alpha(.12).Over(bg)
 	}
 	ui.Row(c).Width(width).FillHeight().Shrink(0).Background(bg).Clip().Children(func() {
-		sideDiffNumber(c, p, s, cell, gutter, gut, fg, row, before)
+		a.sideDiffNumber(c, p, s, cell, gutter, gut, fg, row, before)
 		a.sideDiffCode(c, p, s, cell, width-gutter)
 	})
 }
@@ -442,8 +468,8 @@ func (a *App) sideDiffUnifiedCell(c *ui.Context, p *theme.Palette, s *sideDiffSt
 		bg = p.Primary.Alpha(.12).Over(bg)
 	}
 	ui.Row(c).Width(width).FillHeight().Shrink(0).Background(bg).Clip().Children(func() {
-		sideDiffNumber(c.Key("old"), p, s, r.left, gutter, gut, fg, row, true)
-		sideDiffNumber(c.Key("new"), p, s, r.right, gutter, gut, fg, row, false)
+		a.sideDiffNumber(c.Key("old"), p, s, r.left, gutter, gut, fg, row, true)
+		a.sideDiffNumber(c.Key("new"), p, s, r.right, gutter, gut, fg, row, false)
 		a.sideDiffCode(c, p, s, cell, width-2*gutter)
 	})
 }

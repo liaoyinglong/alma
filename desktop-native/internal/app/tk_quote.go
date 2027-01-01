@@ -324,6 +324,11 @@ func (a *App) tkQuotePopupView(c *ui.Context, p *theme.Palette, s *artState) {
 			// neither, there is nowhere to put them and they are not shown.
 			hd := a.hdQuoteDraft()
 			composer := threadID != "" || hd != nil
+			if q.code && q.start > 0 && a.reviewScopeFile(s).valid() && button("review", tkQuoteIcon, "Review") {
+				if a.reviewFileSelection(s, q.start, q.end) {
+					done()
+				}
+			}
 			if composer && button("quote", tkQuoteIcon, i18n.T("references.actions.quoteSelection", "Quote selection")) {
 				fq := &tkQuote{filePath: q.path, content: q.text, start: q.start, end: q.end, diff: q.diff}
 				done()

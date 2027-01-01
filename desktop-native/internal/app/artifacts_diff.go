@@ -464,6 +464,9 @@ func (a *App) artDiffItem(c *ui.Context, p *theme.Palette, s *artState, f *artDi
 					rs = append(rs, sideDiffRecord{path: ch.FilePath, scope: scope, old: old, next: next, start: 1, cached: st.changeDiff(ch)})
 				}
 				a.sideDiffOpenRecords(rs)
+				if a.sideDiff != nil && (s.threadID != a.current || s.wsID != a.sideDiff.reviewScope.Workspace || s.wsPath != a.sideDiff.reviewScope.Root) {
+					a.sideDiff.reviewScope = reviewScope{}
+				}
 			} else if open {
 				delete(st.expanded, k)
 			} else {

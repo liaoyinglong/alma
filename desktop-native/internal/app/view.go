@@ -209,6 +209,7 @@ func (a *App) View(c *ui.Context) {
 	a.ux34DockOverlays(c, p) // ux34_side_home.go
 	a.rcOverlays(c, p)       // this computer's dialogs over the Alma side (rc_host.go)
 	a.sideDiffOverlay(c, p)  // read-only expanded comparison of the exact source
+	a.reviewOverlay(c, p)
 	if !a.gwcHideChrome() {
 		// Sonner toasts paint last, above every modal dialog (Crystal, Settings, Capture, etc.).
 		a.toaster(c, p)

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -28,16 +29,18 @@ type ibxRig struct {
 	tt   *ui.Tester
 	post chan func()
 
-	mu     sync.Mutex
-	rev    float64
-	items  []api.InboxItem
-	all    []api.InboxItem // as they came, for an undo
-	past   []api.InboxItem // what was read
-	says   map[string]api.InboxDetail
-	calls  []string // "answer herdr:w1:p2 [{[2] }]"
-	refuse int      // the status the next write fails with
-	none   bool     // a server from before the inbox
-	core   string   // its herdr's name for the computer
+	mu                     sync.Mutex
+	rev                    float64
+	items                  []api.InboxItem
+	all                    []api.InboxItem // as they came, for an undo
+	past                   []api.InboxItem // what was read
+	says                   map[string]api.InboxDetail
+	calls                  []string                          // "answer herdr:w1:p2 [{[2] }]"
+	refuse                 int                               // the status the next write fails with
+	none                   bool                              // a server from before the inbox
+	core                   string                            // its herdr's name for the computer
+	chatRoutes             map[string]api.ThreadWithMessages // optional real chat HTTP fixture
+	chatReads, chatCreates int
 }
 
 func ibxAgo(d time.Duration) float64 { return float64(time.Now().Add(-d).UnixMilli()) }
@@ -153,6 +156,21 @@ func newIbxRigOf(t *testing.T, fix func() ([]api.InboxItem, map[string]api.Inbox
 func (g *ibxRig) serve(w http.ResponseWriter, r *http.Request) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if g.chatRoutes != nil && strings.HasPrefix(r.URL.Path, "/api/threads") {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodPost && r.URL.Path == "/api/threads" {
+			g.chatCreates++
+		}
+		if id, ok := strings.CutPrefix(r.URL.Path, "/api/threads/"); ok && r.Method == http.MethodGet {
+			g.chatReads++
+			if snap, ok := g.chatRoutes[id]; ok {
+				_ = json.NewEncoder(w).Encode(snap)
+				return
+			}
+		}
+		http.Error(w, `{"error":"Thread not found"}`, http.StatusNotFound)
+		return
+	}
 	what, ok := strings.CutPrefix(r.URL.Path, "/api/inbox")
 	if !ok || g.none {
 		http.Error(w, `{"error":"no such route"}`, http.StatusNotFound)
@@ -1050,5 +1068,107 @@ func TestInboxManyAnswersLeaveSendInSight(t *testing.T) {
 	last, ok := g.tt.Find("Answer number 9")
 	if !ok || last.Y < q.Y || last.Y+last.H > foot.Y {
 		t.Fatalf("the answer picked is at %+v (%v), the foot at %+v", last, ok, foot)
+	}
+}
+
+func TestLiteInboxNavigation(t *testing.T) {
+	t.Setenv("ALMA_LITE", "1")
+	if os.Getenv("ALMA_E2E_SHOTS") == "" && os.Getenv("ALMA_LITE_UI_SHOTS") != "" {
+		t.Setenv("ALMA_E2E_SHOTS", os.Getenv("ALMA_LITE_UI_SHOTS"))
+	}
+	if !liteHerdrRouteUnavailable("/agents/local/pane") || liteHerdrRouteUnavailable("/agents/local/screen") {
+		t.Fatal("Inbox must be independent of the disabled Herdr agent route, with remote screen retained")
+	}
+	fix := func() ([]api.InboxItem, map[string]api.InboxDetail) {
+		return []api.InboxItem{
+			{Key: "alma:ages", Source: "alma", Kind: "reply", Group: "review", Title: "Existing thread", At: ibxAgo(time.Minute), Open: api.InboxOpen{ThreadID: "ages"}},
+			{Key: "alma:gone", Source: "alma", Kind: "reply", Group: "review", Title: "Deleted thread", At: ibxAgo(2 * time.Minute), Open: api.InboxOpen{ThreadID: "gone"}},
+		}, map[string]api.InboxDetail{
+			"alma:ages|": {Key: "alma:ages", You: "Existing question", Says: "Existing answer"},
+			"alma:gone|": {Key: "alma:gone", You: "Old question", Says: "Old answer"},
+		}
+	}
+	g := newIbxRigOf(t, fix)
+	// The test is about routing rather than the one-second auto-read
+	// timer; keep both rows for repeated clicks even on a slow runner.
+	g.a.ibx.keep = map[string]bool{"alma:ages": true, "alma:gone": true}
+	g.mu.Lock()
+	g.chatRoutes = map[string]api.ThreadWithMessages{
+		"here": {Thread: *g.a.threadByID("here")},
+		"ages": {Thread: *g.a.threadByID("ages")},
+	}
+	g.mu.Unlock()
+	g.tt.SetRendering(true)
+	g.settle()
+	click := func(label string) {
+		t.Helper()
+		if err := g.tt.Click(label); err != nil {
+			t.Fatalf("click %q: %v; visible %v", label, err, g.tt.Texts())
+		}
+		g.settle()
+	}
+	click("Inbox")
+	if g.a.cvRoute() != ibxRoute || g.tt.HasText("Where shall we begin?") {
+		botIMShot(t, g.tt, "lite-inbox-regression.png")
+		t.Fatalf("the Inbox tab left route %q, text %v", g.a.cvRoute(), g.tt.Texts())
+	}
+	g.read()
+	botIMShot(t, g.tt, "lite-inbox-detail.png")
+	if !g.tt.HasText("Existing answer") {
+		t.Fatalf("missing inbox detail: %v", g.tt.Texts())
+	}
+	click("Deleted thread")
+	g.read()
+	if !g.tt.HasText("Old answer") {
+		t.Fatalf("missing selected detail: %v", g.tt.Texts())
+	}
+	click("Open chat")
+	g.until("unavailable chat message", func() bool {
+		g.tt.Frame()
+		return g.tt.HasText("This chat could not be opened.")
+	})
+	if g.a.cvRoute() != ibxRoute {
+		t.Fatalf("missing destination navigated: %q", g.a.cvRoute())
+	}
+	click("Existing thread")
+	g.read()
+	click("Open chat")
+	g.until("existing thread to open", func() bool { return g.a.current == "ages" })
+	g.settle()
+	if g.a.ibxShown() || g.a.rcFront() != g.a || g.tt.HasText("Where shall we begin?") {
+		t.Fatalf("existing chat wasn't opened: %q %v", g.a.cvRoute(), g.tt.Texts())
+	}
+	g.a.goBack()
+	g.settle()
+	if g.a.cvRoute() != ibxRoute {
+		t.Fatalf("Back didn't restore Inbox: %q", g.a.cvRoute())
+	}
+	click("Alma")
+	if g.a.cvRoute() != "ages" {
+		t.Fatalf("Alma didn't restore previous chat: %q", g.a.cvRoute())
+	}
+	if g.a.ibxOpenUnread("", "alma:ages") {
+		t.Fatal("unread shouldn't route to Inbox without that preference")
+	}
+	g.a.settingsTree = map[string]any{"general": map[string]any{"unreadOpens": "inbox"}}
+	if g.a.ibxOpenUnread("", "alma:unknown") || !g.a.ibxOpenUnread("", "alma:ages") || g.a.cvRoute() != ibxRoute {
+		t.Fatal("unread setting failed to route a matching row, or took an unknown row")
+	}
+	g.settle()
+	g.drop("alma:ages")
+	g.drop("alma:gone")
+	g.settle()
+	// A row that disappeared while open deliberately remains visible until
+	// we leave; a new visit to the empty Inbox renders the empty state.
+	click("Alma")
+	click("Inbox")
+	botIMShot(t, g.tt, "lite-inbox-empty.png")
+	if !g.tt.HasText("Nothing waits for you") || g.tt.HasText("Where shall we begin?") {
+		t.Fatalf("empty Inbox: %v", g.tt.Texts())
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.chatCreates != 0 || g.chatReads == 0 {
+		t.Fatalf("unexpected chat HTTP create=%d reads=%d", g.chatCreates, g.chatReads)
 	}
 }
