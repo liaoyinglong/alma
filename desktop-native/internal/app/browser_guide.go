@@ -249,6 +249,7 @@ func (a *App) browserGuide(c *ui.Context, p *theme.Palette, ts *threadState, msg
 	}
 	code, id := bgdNeed(msgs, s.turns)
 	if code == "" || s.closed[id] {
+		a.tabGrantCards(c, p, ts, pad...)
 		return
 	}
 	a.bgdSync()
@@ -269,6 +270,77 @@ func (a *App) browserGuide(c *ui.Context, p *theme.Palette, ts *threadState, msg
 	}
 	wrap.Children(func() {
 		a.bgdCard(c.Key("card"), p, ts, id, state, generating).MaxWidth(468).MinWidth(300)
+	})
+	a.tabGrantCards(c, p, ts, pad...)
+}
+
+// tabGrantCards renders inline original-tab authorization cards inside a chat
+// when a pending or approved tab grant exists for that thread.
+func (a *App) tabGrantCards(c *ui.Context, p *theme.Palette, ts *threadState, pad ...float32) {
+	if ts == nil || a.client == nil {
+		return
+	}
+	st := pageState[chromeRelayState](&a.sw, "chromeRelay")
+	if time.Since(st.grantsLoaded) > 3*time.Second && !st.grantsBusy {
+		st.grantsBusy = true
+		go func() {
+			grants, err := a.client.ChromeRelayGrants(a.ctx, "")
+			a.update(func() {
+				st.grantsBusy = false
+				st.grantsLoaded = time.Now()
+				if err == nil {
+					st.grants = grants
+				}
+			})
+		}()
+	}
+	var mine []api.ChromeRelayTabGrant
+	for _, g := range st.grants {
+		if g.Session == ts.id && (g.Status == "pending" || g.Status == "approved") {
+			mine = append(mine, g)
+		}
+	}
+	if len(mine) == 0 {
+		return
+	}
+	T := i18n.T
+	ui.Column(c.Key("tab-grants")).Padding(pad...).Gap(8).Children(func() {
+		for _, g := range mine {
+			g := g
+			title := g.Title
+			if title == "" {
+				title = g.URL
+			}
+			ui.Column(c.Key("tg-"+g.ID)).MaxWidth(468).MinWidth(300).Radius(mgCardRadius).Border(1, p.Border).Background(p.Card).Padding(12, 14).Gap(6).Children(func() {
+				ui.Row(c.Key("hdr")).Gap(6).AlignItems(ui.Center).Children(func() {
+					dot := g5Green500
+					label := T("browserGuide.grantActive", "Authorized original tab")
+					if g.Status == "pending" {
+						dot = g5Yellow500
+						label = T("browserGuide.grantPending", "Allow access to original tab?")
+					}
+					g5Dot(c, dot)
+					ui.Text(c, label).FontSize(12.5).Bold().TextColor(p.Foreground)
+				})
+				ui.Text(c, g.ProfileName+" · "+title).FontSize(12).TextColor(p.Foreground)
+				ui.Text(c, g.URL).FontSize(11).TextColor(p.MutedForeground)
+				ui.Text(c, T("browserGuide.grantScope", "Scope: {{scope}}", "scope", strings.Join(g.Scope, ", "))).FontSize(11).TextColor(p.MutedForeground)
+				ui.Row(c.Key("btns")).Gap(8).Padding(4, 0, 0, 0).Children(func() {
+					if g.Status == "pending" && sButton(c.Key("allow"), p, btnOutlineSm, T("browserGuide.grantAllow", "Allow this tab"), false).Clicked() {
+						go func() {
+							_, _ = a.client.ChromeRelayApproveGrant(a.ctx, g.ID)
+							a.update(func() { st.grantsLoaded = time.Time{} })
+						}()
+					}
+					if sButton(c.Key("stop"), p, btnGhost, T("browserGuide.grantStop", "Stop & revoke"), false).Clicked() {
+						go func() {
+							_, _ = a.client.ChromeRelayRevokeGrant(a.ctx, g.ID, "Stopped from chat card")
+							a.update(func() { st.grantsLoaded = time.Time{} })
+						}()
+					}
+				})
+			})
+		}
 	})
 }
 
