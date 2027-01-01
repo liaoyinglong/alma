@@ -600,11 +600,11 @@ function activate(ctx) {
     const chat = new Chat(ctx),
         reviews = new Reviews(ctx, chat, before);
     chat.reviews = reviews;
-    chat.onActive = () => reviews.restore();
+    chat.onActive = () => reviews.sync();
     const updateScope = () => { if (chat.view?.visible) void chat.refresh().catch(() => chat.tell({ kind: 'offline' })); };
     ctx.subscriptions.push(
         vscode.window.onDidChangeActiveTextEditor(updateScope),
-        vscode.workspace.onDidChangeWorkspaceFolders(updateScope),
+        vscode.workspace.onDidChangeWorkspaceFolders(() => { updateScope(); void reviews.restore().catch(e => vscode.window.showErrorMessage('D-Alma: ' + e.message)); }),
         vscode.window.registerWebviewViewProvider('alma.chat', chat, { webviewOptions: { retainContextWhenHidden: true } }),
         vscode.workspace.registerTextDocumentContentProvider('alma-before', { provideTextDocumentContent: uri => before.get(uri.query)?.text || '' })
     );
@@ -645,6 +645,7 @@ function activate(ctx) {
         const c = await selection(chat);
         await openLink(chat, c.path, true);
     });
+    cmd('alma.review.copyAll', () => reviews.copyAll());
     cmd('alma.review.add', () => reviews.start());
     cmd('alma.review.reply', reply => reviews.reply(reply));
     cmd('alma.review.edit', comment => reviews.edit(comment));
@@ -660,6 +661,7 @@ function activate(ctx) {
             chat.transport?.dispose();
         },
     });
+    void reviews.restore().catch(e => vscode.window.showErrorMessage('D-Alma: ' + e.message));
     if (ctx.extensionMode === vscode.ExtensionMode.Test) return { chat, reviews };
 }
 module.exports = { activate, deactivate() {} };

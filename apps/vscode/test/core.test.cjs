@@ -208,3 +208,6 @@ test('D-Alma branding retains the installed extension identity and both icon ass
  assert.match(readme,/https:\/\/github\.com\/yetone\/alma/);
  assert.match(readme,/alma-local\.alma-lite/);
 });
+
+// Clipboard queue regressions run with the existing lightweight contract command.
+require('./review-clipboard.test.cjs');

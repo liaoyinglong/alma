@@ -6,13 +6,13 @@ D-Alma is an independent, personal MIT-licensed fork of [Alma by yetone](https:/
 
 ## Get started
 
-1. Start **one** compatible D-Alma or original Alma backend. The extension connects over loopback (default port `23001`); it never launches another daemon or opens the SQLite database. Use the desktop client to configure providers, models, ACP and MCP.
+1. For Chat, start **one** compatible D-Alma or original Alma backend. The extension connects over loopback (default port `23001`); it never launches another daemon or opens the SQLite database. Use the desktop client to configure providers, models, ACP and MCP.
 2. Build and install the VSIX from the D-Alma repository root (Node.js 22+, pnpm 10):
    ```sh
    pnpm package:vscode
    code --install-extension apps/vscode/alma-lite.vsix
    ```
-3. Open your local project or Git worktree in VS Code. Click **D-Alma** in the Activity Bar, then open a conversation from History or create a **New chat**.
+3. Open your local project or Git worktree in VS Code. Native review and copy work offline; for Chat, click **D-Alma** in the Activity Bar, then open a conversation from History or create a **New chat**.
 
 If you are developing the extension itself:
 
@@ -33,7 +33,16 @@ Install the VSIX using **Extensions → … → Install from VSIX…** if the `c
 | **Composer** | Paste or drag images/files, numbered inline image references (`[#image1]`), add file/selection from the editor, workspace `@` references and grouped `/` skills/ACP commands/prompts. Arrow keys/Tab select suggestions; send, queue, steer (Ctrl/⌘+Enter), stop and retry. |
 | **Responses** | Streaming Markdown, tables, code blocks, collapsible thinking/tool results, copying, image previews and selected-text quotes. Tool permissions, approval/questions and configured MCP selection use server state. |
 | **Code changes** | Click local file/line references in replies or inspect actual Git/recorded tool changes with VS Code's native editor/diff. External HTTP(S) links open explicitly. |
-| **Native reviews** | Use **D-Alma: Add Review Comment** or the editor's Comments gutter, including historical diff documents. Save, edit or delete comments using VS Code's own Comments UI. New comments are selected for the current draft; use the review picker to include/exclude them. They are not sent until you submit the draft. |
+| **Native reviews** | Add comments in VS Code's native gutter or with **D-Alma: Add Review Comment**. Saving does not open Chat, create a conversation or contact a server. |
+| **Copy reviews** | Use **D-Alma: Copy All Reviews** in the Command Palette (bind your own shortcut to `alma.review.copyAll`) or the copy icon in the native **Comments** panel title. Paste the plain text into any agent. |
+
+### Review without Chat
+
+1. Review one or more files in the editor. Pending reviews survive a window reload in local VS Code workspace storage. Historical D-Alma diff comments keep their recorded side and original excerpt.
+2. **Copy All Reviews** exports every pending comment in the current local worktree, across conversations (not just the selected chat chips), with file, line range, code and feedback. In a multi-root window, the active local editor chooses the folder; with no applicable editor, pick the folder explicitly.
+3. A successful clipboard write clears precisely the copied revisions from the gutter and Comments panel. Clipboard failure keeps the queue; a comment added or edited during export remains pending. **Undo Clear** restores the removed comments without changing the clipboard.
+
+Chat is optional. A comment saved with a matching active conversation is selected for that draft as before. Offline/unbound comments can be explicitly selected into a matching chat using the review picker or **Add review to D-Alma draft**. Other conversations' selections stay private to their draft; only an acknowledged send consumes them. There is no server-side review sync.
 
 ### File links and Jira
 
