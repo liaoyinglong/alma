@@ -14,11 +14,19 @@ checks are now manual only, not triggered on PR or push.
 | Herdr inventory, Windows identity/attach, Windows quota/ACP paths | Windows fixtures, plus the affected native/backend suite(s) |
 | Android app, Gradle, or Android UI tests | Android JVM + offline Lite APK/emulator integration |
 | Private Go compute/prompt/tool internals | Go server + Lite core data/agent/streaming tests |
-| Go client-facing contracts, shared messages/types, Node runtime/bridge | Affected backend and clients; conservative wider coverage |
+| Go client-facing contracts, shared messages/types, Node runtime/bridge | Affected Go/Core, Desktop and Android JVM consumers; no unrelated Android emulator |
+| Android/mobile Relay transport, shared Relay framing, mobile push, remote screen | Relevant backend/client suites **plus** real Android APK/emulator |
+| Full IAB browser implementation | Go/Core and actual Full IAB Chrome integration; independent Chrome Relay extension remains its own packed MV3 fixture |
 | Native package/Lite resource/profile inputs | Relevant suites plus Full/Lite Linux package audit |
 | Root lockfile, unknown paths, routing/CI or ambiguous changes | All routine suites (standalone VS Code workflow is manual only) |
 
-Routes are unioned for mixed PRs. The planner reads the complete NUL-delimited
+Routes are unioned for mixed PRs. The Android emulator is retained for Android
+app, mobile Relay/remote-screen integration, and full checks; ordinary
+server/Node edits still exercise Go/Core and affected Android JVM contracts.
+The real Chrome step for Full IAB is retained for its own implementation or
+full checks. Chrome Relay's real MV3 integration is separate and still runs
+when its extension/relay/skill/build paths change. An unrelated new root or
+build/CI change remains fail-open, rather than silently skipping tests. The planner reads the complete NUL-delimited
 `git diff --no-renames` from the PR base to the **actual merge checkout**.
 Deleted files and both sides of renames matter, and there is no 300-file API
 limit. A missing base, invalid diff or failed planner defaults to executing
@@ -31,7 +39,11 @@ protection rule. No workflow that deploys, releases, signs or publishes was chan
 
 Create a repository label named exactly `ci:full` if it does not exist yet.
 Apply it to a PR before pushing the next
-commit to run every routine suite (not the manual-only VS Code workflow). For an already-open PR, push an empty
+commit to run every suite (including real Android emulator, Full IAB Chrome,
+Full/Lite actual packaging and packed MV3, but not the manual-only VS Code
+workflow). The recurring pinned upstream sync PR branch
+`q/sync-upstream-<revision>` targeting `lite` automatically requests this same
+full validation even if upstream only touched a small set of files. For an already-open PR, push an empty
 commit (`git commit --allow-empty -m "ci: full verification" && git push`)
 to request a new full run. Leaving the label on retains full coverage for
 subsequent commits. Label changes alone do not create duplicate runs or
@@ -72,9 +84,33 @@ observed job log spans:
   6m39s desktop and 4m59s server (passing).
 
 These are job log spans, not billable minutes or predicted parallel wall time.
-Before routing, a VS Code-only PR scheduled eight unconditional Tests jobs
-and one VS Code job. After routing it schedules one heavy VS Code job and
-three small scope jobs (no SDK installs) in that baseline. There is now no routine VS Code job; VSIX build and Node contracts remain available manually. A docs-only PR still schedules zero
-heavy jobs; desktop UI one; Android app changes two. A protocol or ambiguous
-build change deliberately retains wider coverage rather than trading safety
-for lower cost.
+These earlier times predate manual-only VS Code and are historical, not
+current total workflow cost. For the recent [upstream sync Android job](https://github.com/liaoyinglong/alma/actions/runs/53089930320/job/164398920391),
+the log spanned about 12 minutes; APK/JVM passed, but the offline emulator
+precondition failed. The unrelated Full IAB browser step in the [same
+sync's Go server job](https://github.com/liaoyinglong/alma/actions/runs/53089930320/job/164398920365)
+took ~10 seconds and passed.
+
+### Route comparison against the previous planner
+
+Counts below exclude the two small routing jobs, count the desktop/server
+package matrix as two jobs, and do not count a step as a separate job.
+These are deterministic planner results, not predicted wall-clock speedups.
+
+| Representative change | Heavy jobs before | After | Actual Full IAB Chrome step |
+| --- | ---: | ---: | --- |
+| VS Code only | 0 | 0 | No (manual-only workflow) |
+| Desktop app UI only | 1 | 1 | No |
+| Android app only | 2 | 2 | No (Android real emulator remains) |
+| Mobile Relay service | 4 | 4 | No (Android real emulator remains) |
+| Go chat HTTP route | 5 | 4 | No |
+| Go server route | 6 | 5 | No longer incidental |
+| Shared chat types / ordinary Node Agent | 8 | 7 | No longer incidental |
+| Chrome Relay WS | 7 | 6 | No; actual packed MV3 stays |
+| Full IAB host | 5 | 4 | Yes |
+| Root lockfile, routing changes, full/upstream sync | 10 | 10 | Yes |
+
+The reduction comes from skipping the expensive Android emulator for
+unrelated wire/backend changes and the unrelated Full IAB Chrome step.
+All original suites remain available; there is no new dependency, runner
+job or release action.
