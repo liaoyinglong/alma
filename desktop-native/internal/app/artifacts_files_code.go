@@ -337,6 +337,10 @@ func (a *App) artCodeView(c *ui.Context, p *theme.Palette, s *artState) {
 	adv := artMonoAdvance()
 	digits := len(strconv.Itoa(n))
 	gutter := max(float32(artCodeGutter), 6.5+13+float32(digits)*adv)
+	reviewScope, reviewAnchor, reviewItems := a.reviewFileFrame(s)
+	if reviewScope.valid() {
+		gutter += 18
+	}
 	goTo := st.gotoLine > 0 && st.gotoPath == v.path && v.content != nil && !v.loading
 	if goTo {
 		st.flashLine, st.flashAt = min(st.gotoLine, n), c.Now()
@@ -347,7 +351,7 @@ func (a *App) artCodeView(c *ui.Context, p *theme.Palette, s *artState) {
 			st.wrapRow = 0 // the search's line, not where the file was left
 			st.wrapList.ScrollTo(st.flashLine-1, ui.Center)
 		}
-		a.artCodeWrapped(c, p, s, lines, bg, numFg, gutter)
+		a.artCodeWrapped(c, p, s, lines, bg, numFg, gutter, reviewScope, reviewAnchor, reviewItems)
 		return
 	}
 	sc := ui.ScrollBoth(c.Key("art-code")).Grow(1).FillWidth().MinHeight(0).Background(bg).TrackScroll(&st.codeScroll)
@@ -374,9 +378,12 @@ func (a *App) artCodeView(c *ui.Context, p *theme.Palette, s *artState) {
 				a.tkQuoteLine(ui.RichText(lc, a.czTxSpans(v.path, i+1, lines[i])...).Font(theme.FontMono).FontSize(artCodeSize).LineHeight(1.5).
 					NoWrap().Absolute().Top(top).Left(gutter+6.5), i+1)
 				// sticky left-0: the number rides the horizontal scroll.
-				ui.Text(lc, strconv.Itoa(i+1)).Font(theme.FontMono).FontSize(artCodeSize).LineHeight(1.5).
-					TextColor(numFg).TextAlign(ui.End).Absolute().Top(top).Left(st.codeScroll.X).
-					Width(gutter).Height(artCodeRow).Padding(0, 13, 0, 6.5).Background(bg).Unselectable()
+				ui.Row(c.Key("code-gutter-" + strconv.Itoa(i))).Absolute().Top(top).Left(st.codeScroll.X).Width(gutter).Height(artCodeRow).Background(bg).AlignItems(ui.Center).Children(func() {
+					if reviewScope.valid() {
+						a.reviewMarker(lc.Key("review"), p, reviewScope, reviewAnchor, reviewItems, i+1, func() { a.reviewFileSelection(s, i+1, i+1) })
+					}
+					ui.Text(lc, strconv.Itoa(i+1)).Font(theme.FontMono).FontSize(artCodeSize).LineHeight(1.5).TextColor(numFg).TextAlign(ui.End).Grow(1).MinWidth(0).Padding(0, 13, 0, 6.5).Unselectable()
+				})
 			}
 			a.c1ArtCodeCaret(c, p, v, gutter+6.5, n)
 		})
@@ -384,7 +391,7 @@ func (a *App) artCodeView(c *ui.Context, p *theme.Palette, s *artState) {
 }
 
 // artCodeWrapped is the word-wrapped view: rows grow with their lines.
-func (a *App) artCodeWrapped(c *ui.Context, p *theme.Palette, s *artState, lines [][]ui.Span, bg, numFg ui.Color, gutter float32) {
+func (a *App) artCodeWrapped(c *ui.Context, p *theme.Palette, s *artState, lines [][]ui.Span, bg, numFg ui.Color, gutter float32, reviewScope reviewScope, reviewAnchor reviewAnchor, reviewItems []reviewItem) {
 	st := &s.files
 	n := len(lines)
 	if st.wrapRow > 0 && n > 0 {
@@ -394,8 +401,12 @@ func (a *App) artCodeWrapped(c *ui.Context, p *theme.Palette, s *artState, lines
 	wrap := ui.List(c.Key("art-code-wrap"), &st.wrapList, n, func(i int) {
 		lc := c.Key(i)
 		ui.Row(lc).FillWidth().AlignItems(ui.Start).Children(func() {
-			ui.Text(lc, strconv.Itoa(i+1)).Font(theme.FontMono).FontSize(artCodeSize).LineHeight(artCodeRow/artCodeSize).
-				TextColor(numFg).TextAlign(ui.End).Width(gutter).Shrink(0).Padding(0, 13, 0, 6.5).Unselectable()
+			ui.Row(lc.Key("gutter")).Width(gutter).Height(artCodeRow).Shrink(0).AlignItems(ui.Center).Children(func() {
+				if reviewScope.valid() {
+					a.reviewMarker(lc.Key("review"), p, reviewScope, reviewAnchor, reviewItems, i+1, func() { a.reviewFileSelection(s, i+1, i+1) })
+				}
+				ui.Text(lc, strconv.Itoa(i+1)).Font(theme.FontMono).FontSize(artCodeSize).LineHeight(artCodeRow/artCodeSize).TextColor(numFg).TextAlign(ui.End).Grow(1).MinWidth(0).Padding(0, 13, 0, 6.5).Unselectable()
+			})
 			a.tkQuoteLine(ui.RichText(lc, a.czTxSpans(st.view.path, i+1, lines[i])...).Font(theme.FontMono).FontSize(artCodeSize).LineHeight(artCodeRow/artCodeSize).
 				Grow(1).Shrink(1).MinWidth(0).MinHeight(artCodeRow).Padding(0, 13, 0, 6.5), i+1)
 		})

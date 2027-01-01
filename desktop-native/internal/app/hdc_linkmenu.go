@@ -137,6 +137,12 @@ func (a *App) hdcFileMenuItems(abs string, line, col int) []ui.LinkMenuItem {
 			a.artOpenChatFile(abs)
 			a.w5().res.foldOnOpen = a.artS().files.pending
 		})})
+	} else if reviewEnabled() && artPreviewKind(abs) == artKindText && !hdcRunsWhenOpened(abs) {
+		items = append(items, ui.LinkMenuItem{Label: "Preview source in D-Alma", Run: run(func() {
+			a.artOpenFile(abs)
+			s := a.artS()
+			s.files.gotoPath, s.files.gotoLine = s.files.pending, line
+		})})
 	}
 	if webFileUI {
 		return append(items,

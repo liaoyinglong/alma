@@ -118,11 +118,13 @@ type artFileView struct {
 	unlimited bool // previewing a large file anyway
 
 	// the code view's highlighted lines, for content of this dark scheme
-	lines     [][]ui.Span
-	linesDark bool
-	linesGen  int // x2_codetheme.go
-	linesOf   *api.ArtFileContent
-	codeW     float32 // the widest line, in DIPs
+	lines        [][]ui.Span
+	linesDark    bool
+	linesGen     int // x2_codetheme.go
+	linesOf      *api.ArtFileContent
+	reviewHashOf *api.ArtFileContent
+	reviewHash   string
+	codeW        float32 // the widest line, in DIPs
 
 	img        ui.ImageSource
 	imgPlay    *ui.VideoPlayer // img playing, for a GIF that moves
