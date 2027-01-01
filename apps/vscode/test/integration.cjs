@@ -271,13 +271,31 @@ async function run() {
         const submitNative=['workbench.action.submitComment','editor.action.submitComment'].find(c=>nativeCmds.has(c));
         if(submitNative)await vscode.commands.executeCommand(submitNative);
         else await exec('xdotool',['key','ctrl+Return']);
-        try{await until(()=>reviews.items.some(i=>i.comment==='Native review entered before opening Alma'),'actual native Comments submit before chat binds current workspace',30000);}
+        try{await until(()=>reviews.items.some(i=>i.comment==='Native review entered before opening Alma'),'actual native Comments submit before opening Chat',30000);}
         catch(e){console.error('Native pre-chat submit diagnostics',JSON.stringify({submitNative,active:chat.active,ready:chat.ready,items:reviews.items,requests:requests.slice(-12),commentCommands:[...nativeCmds].filter(x=>/submit.*comment|comment.*submit/i.test(x))}));if(process.env.ALMA_VSCODE_SHOTS)await exec('import',['-window','root',path.join(process.env.ALMA_VSCODE_SHOTS,'vscode-native-comment-submit-failure.png')]);throw e;}
         const firstReview=reviews.items.find(i=>i.comment==='Native review entered before opening Alma');
         assert.equal(firstReview.threadId,chat.active);assert.equal(firstReview.path,'src/App.tsx');
-        assert.equal(createdThreads.length,0,'existing workspace chat reused, not duplicate');
-        await reviews.remove({id:firstReview.id});
-        assert.deepEqual(reviews.items,[]);
+        assert.equal(chat.active,''); assert(!chat.view,'saving a comment must not mount Chat');
+        assert.equal(requests.length,beforeRange,'saving before chat never contacts the local server');
+        assert.equal(createdThreads.length,0,'no chat created');
+        await vscode.commands.executeCommand('workbench.action.focusCommentsPanel');
+        await shotBeforeChat('vscode-offline-review-comments');
+        // Use the command palette exactly as a user would, even when the
+        // D-Alma sidebar has never been opened. Capture the actual OS clipboard.
+        await vscode.commands.executeCommand('workbench.action.showCommands');
+        await pause(250);
+        await exec('xdotool',['type','--clearmodifiers','D-Alma: Copy All Reviews']);
+        await shotBeforeChat('vscode-offline-review-command');
+        await exec('xdotool',['key','Return']);
+        await until(async()=>reviews.items.length===0 && (await vscode.env.clipboard.readText()).includes(firstReview.comment),'palette copies reviews and clears queue');
+        assert((await vscode.env.clipboard.readText()).includes('src/App.tsx:'));
+        assert.equal(reviews.native.size,0); assert.equal(chat.active,'');
+        assert.equal(requests.length,beforeRange,'copy/clear does not wake Alma');
+        await shotBeforeChat('vscode-offline-review-copied');
+        await vscode.commands.executeCommand('workbench.action.closePanel');
+        async function shotBeforeChat(name){
+            if(process.env.ALMA_VSCODE_SHOTS){await pause(600);await exec('import',['-window','root',path.join(process.env.ALMA_VSCODE_SHOTS,name+'.png')]);}
+        }
         assert.deepEqual(
             ext.packageJSON.contributes.views.alma.map(v => v.id),
             ['alma.chat'],
@@ -560,8 +578,8 @@ async function run() {
         // conversation, not whatever another project/thread is being viewed.
         await chat.open(blankThread.id);
         await until(
-            () => chat.testState?.active === blankThread.id && chat.testState?.selectedReviews.length === 0 && reviews.native.size === 0,
-            'other conversation has no review references'
+            () => chat.testState?.active === blankThread.id && chat.testState?.selectedReviews.length === 0 && reviews.native.has(first.id),
+            'native workspace comments remain visible without leaking references to another conversation'
         );
         await chat.open(thread.id);
         await until(

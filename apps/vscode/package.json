@@ -58,6 +58,7 @@
       }
     },
     "commands": [
+      { "command": "alma.review.copyAll", "title": "D-Alma: Copy All Reviews", "icon": "$(copy)" },
       {
         "command": "alma.addSelection",
         "title": "D-Alma: Add Selection to Chat"
@@ -113,6 +114,9 @@
       }
     ],
     "menus": {
+      "view/title": [
+        { "command": "alma.review.copyAll", "when": "view == workbench.panel.comments && !remoteName && workspaceFolderCount > 0", "group": "navigation@9" }
+      ],
       "editor/context": [
         {
           "command": "alma.addSelection",
