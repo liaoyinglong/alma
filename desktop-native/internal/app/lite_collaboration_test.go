@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 // Use the real SettingsView and its HTTP stand-in, not a mock of the menu.
@@ -13,22 +14,24 @@ func TestLiteCollaborationSettings(t *testing.T) {
 	for _, mode := range []string{"0", "1"} {
 		t.Run("profile_"+mode, func(t *testing.T) {
 			t.Setenv("ALMA_LITE", mode)
-			h := newSettingsHarness(t, "chat", 1800)
+			h := newSettingsHarness(t, "chat", 2400)
 			h.frames(6)
 			h.clickNav(t, "More")
+			h.frames(2)
+			h.tt.Advance(time.Second) // upstream More is now animated
 			h.frames(6)
 			want := mode == "0"
-			for _, name := range []string{"People", "Team", "Voice", "Channels", "Personal agent", "Bots & rooms", "Memory", "Activity recorder", "Browser extension"} {
+			for _, name := range []string{"People", "Team", "Voice", "Channels", "Personal agent", "Bots & rooms", "Memory", "Activity recorder"} {
 				if got := h.navHas(name); got != want {
 					t.Errorf("navigation %s=%v want %v", name, got, want)
 				}
 			}
-			for _, name := range []string{"Chat", "Agents", "MCP servers", "Remote access"} {
+			for _, name := range []string{"Chat", "Agents", "MCP servers", "Remote access", "Browser extension"} {
 				if !h.navHas(name) {
 					t.Errorf("missing core section: %s", name)
 				}
 			}
-			for _, tab := range []string{"people", "team", "whisper", "channels", "personal", "bots", "memory", "activity", "chromeRelay"} {
+			for _, tab := range []string{"people", "team", "whisper", "channels", "personal", "bots", "memory", "activity"} {
 				found := false
 				for _, hit := range h.a.settingsSearch(tab) {
 					if hit.tab == tab {
@@ -39,6 +42,18 @@ func TestLiteCollaborationSettings(t *testing.T) {
 				if found != want {
 					t.Errorf("search section %s=%v want %v", tab, found, want)
 				}
+			}
+			// The dedicated Chrome Relay was explicitly restored; both profiles must
+			// expose its settings rather than the old in-app Browser.
+			chromeFound := false
+			for _, hit := range h.a.settingsSearch("chromeRelay") {
+				if hit.tab == "chromeRelay" {
+					chromeFound = true
+					break
+				}
+			}
+			if !chromeFound {
+				t.Error("Chrome extension missing from settings search")
 			}
 			if dir := os.Getenv("ALMA_LITE_UI_SHOTS"); dir != "" {
 				h.tt.SetRendering(true)

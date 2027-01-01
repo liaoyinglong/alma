@@ -327,6 +327,19 @@ func (a *App) sbStatusSection(c *ui.Context, p *theme.Palette) {
 				if a.sbStatusHead(c, p, kind, title, n, rows[0].kind != kind, folds[kind]) {
 					a.sbStatusFoldToggle(kind)
 				}
+				// Lite keeps the original immediate row layout. The nested
+				// measured fold can reopen with zero hitbox inside the
+				// virtualized status list, blocking running-chat shortcuts.
+				if desktopLiteEnabled() {
+					if !folds[kind] {
+						for _, r := range rows {
+							if r.kind == kind {
+								a.sbStatusRow(c, p, r)
+							}
+						}
+					}
+					return
+				}
 				a.sbFoldRows(c, "sbStRows"+strconv.Itoa(kind), !folds[kind], func(ui.Element) {
 					for _, r := range rows {
 						if r.kind == kind {

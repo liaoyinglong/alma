@@ -18,6 +18,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/herdr"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
@@ -736,6 +737,16 @@ func TestQuotaEmptyRefreshNative(t *testing.T) {
 	if gets.Load() != 1 || refreshes.Load() != 2 {
 		t.Fatalf("hover caused calls: GET %d refresh %d", gets.Load(), refreshes.Load())
 	}
+	// The icon must remain actionable after the upstream footer changes.
+	if err := tt.Click(entrance); err != nil {
+		t.Fatal(err)
+	}
+	wait("compact quota opens cached details", func() bool {
+		return a.sb.quota.open && tt.HasText("Antigravity") && tt.HasText("Codex")
+	})
+	if gets.Load() != 1 || refreshes.Load() != 2 {
+		t.Fatalf("compact cached open caused calls: GET %d refresh %d", gets.Load(), refreshes.Load())
+	}
 }
 
 // The new upstream computer footer must give way to the quota entrance
@@ -752,14 +763,22 @@ func TestQuotaHostYieldsForEmptyRefresh(t *testing.T) {
 	q := &quotaFrom{}
 	var evaluated bool
 	tt := ui.NewTester(func(c *ui.Context) {
-		f := footHost{}
+		// Upstream now renders the local computer as a compact icon.
+		// A long remote label is the relevant width-yield case.
+		local := footHost{}
+		localRoom := local.width(c) + quotaCompactW + 1
+		a.footHostYield(c, &local, q, localRoom)
+		if a.quotaRoomFor(c, q, localRoom-local.width(c)) != 1 {
+			t.Fatal("local icon crowded out the quota entrance")
+		}
+		f := footHost{cur: &herdr.Host{Remote: true, Label: "A very long remote computer label for the quota fixture"}}
 		whole := f.width(c)
 		f.tight = true
 		bare := f.width(c)
 		if whole <= bare+1 {
 			t.Fatalf("fixture must have a longer host label: whole %v, bare %v", whole, bare)
 		}
-		room := bare + quotaCompactW + 1
+		room := max(whole, bare+quotaCompactW+1)
 		a.footHostYield(c, &f, q, room)
 		if !f.tight || a.quotaRoomFor(c, q, room-f.width(c)) != 1 {
 			t.Fatalf("host did not make room for the empty quota entrance: whole %v bare %v tight %v", whole, bare, f.tight)

@@ -19,6 +19,9 @@ import { renderCapabilityHint } from './services/activityContext';
 import { estimateTokensFromText } from './token-counter';
 import { ACP_ALMA_CLI_PROMPT, ACP_IDENTITY_PROMPT, assembleBasePrompt, type BasePromptFacts } from './turn-prompt';
 import { turnGuidance } from './turn-guide';
+import liteOnlySkills from '../server-go/internal/liteprofile/lite-only-skills.json';
+import excludedSkills from '../server-go/internal/liteprofile/excluded-skills.json';
+import optionalSkills from '../server-go/internal/liteprofile/optional-skills.json';
 
 const bytes = (s: string) => Buffer.byteLength(s, 'utf8');
 
@@ -62,12 +65,14 @@ function facts(over: Partial<BasePromptFacts> = {}): BasePromptFacts {
 }
 
 /** The ACP skills block for the bundled skills under auto selection (turn-skills.ts). */
-function bundledSkillsBlock(): string {
+function bundledSkillsBlock(lite = false): string {
     const dir = path.join(__dirname, 'skills', 'bundled');
     const at = (name: string) => `/Applications/Alma.app/Contents/Resources/skills/${name}/SKILL.md`;
     const picked: string[] = [];
     const rest: string[] = [];
     for (const name of fs.readdirSync(dir).sort()) {
+        // Full never installs Lite-only skills; Lite omits excluded/opt-in entries.
+        if (lite ? excludedSkills.includes(name) || optionalSkills.includes(name) || name === 'programmatic-tools' : liteOnlySkills.includes(name)) continue;
         const file = path.join(dir, name, 'SKILL.md');
         if (!fs.existsSync(file)) continue;
         const fm = fs.readFileSync(file, 'utf8').split('\n---')[0];
@@ -82,7 +87,7 @@ function bundledSkillsBlock(): string {
 function acpSystemPrompt(f: BasePromptFacts): string {
     const base = assembleBasePrompt(f).systemPrompt;
     const guide = turnGuidance({ toolSearch: false, acp: true, artifacts: false, workspacePath: f.workspacePath });
-    return base + guide + bundledSkillsBlock() + '\n\n' + renderCapabilityHint();
+    return base + guide + bundledSkillsBlock(!!f.lite) + (f.lite ? '' : '\n\n' + renderCapabilityHint());
 }
 
 describe('the system prompt of an ACP turn', () => {
@@ -98,7 +103,20 @@ describe('the system prompt of an ACP turn', () => {
                 `whole system prompt: ${bytes(before)} B (~${estimateTokensFromText(before)} tok) -> ${bytes(after)} B (~${estimateTokensFromText(after)} tok)`
         );
         expect(bytes(head)).toBeLessThan(2_500);
-        expect(bytes(after)).toBeLessThan(16_000);
+        // Preserve upstream Full behavior and account only for its one newly
+        // added read-only Inbox catalog entry, not arbitrary prompt growth.
+        const inboxLine = bundledSkillsBlock().split('\n').find(s => s.startsWith('- "inbox"'));
+        expect(inboxLine).toBeDefined();
+        expect(bytes(after) - bytes(inboxLine! + '\n')).toBeLessThan(16_000);
+        // Strict independent Lite budget: no excluded product, no opt-in
+        // skill, and no built-in PTC in ACP.
+        let lite = "";
+        vi.stubEnv("ALMA_LITE","1");
+        try { lite = acpSystemPrompt(facts({ acp:true, lite:true })); } finally { vi.unstubAllEnvs(); }
+        expect(bytes(lite)).toBeLessThan(6_000);
+        expect(lite).not.toContain('- "inbox"');
+        expect(lite).not.toContain('- "browser"');
+        expect(lite).toContain('- "chrome-relay"');
         expect(bytes(after) * 2).toBeLessThan(bytes(before));
     });
 

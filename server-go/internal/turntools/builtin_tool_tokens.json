@@ -158,8 +158,8 @@
     },
     "ChromeRelayNavigate": {
       "name": "ChromeRelayNavigate",
-      "digest": "31c3ea0bc2217176",
-      "units": 1121,
+      "digest": "974ec8154cd448c2",
+      "units": 1134,
       "cjk": 0
     },
     "ChromeRelayClick": {
