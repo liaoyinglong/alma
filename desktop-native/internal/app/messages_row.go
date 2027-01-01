@@ -26,13 +26,12 @@ import (
 // msgUIState is the message rows' view state, keyed by message, segment
 // or tool call so that it survives the list recycling rows.
 type msgUIState struct {
-	segs     map[string]*msgSegState
-	rows     map[string]bool // a rail row's detail is open, by tool call
-	compact  map[string]bool // a compaction divider's summary is open
-	collapse map[string]*msgCollapseState
-	derived  map[string]*msgDerived
-	sig      []byte            // msgDerive's, written over each time
-	failed   map[string]string // a row that panicked: the error boundary
+	segs    map[string]*msgSegState
+	rows    map[string]bool // a rail row's detail is open, by tool call
+	compact map[string]bool // a compaction divider's summary is open
+	derived map[string]*msgDerived
+	sig     []byte            // msgDerive's, written over each time
+	failed  map[string]string // a row that panicked: the error boundary
 
 	cullAtEnd bool // the chat list building this row was at its end (msg_toolcull.go)
 
@@ -64,7 +63,6 @@ func (a *App) msgState() *msgUIState {
 		s.segs = map[string]*msgSegState{}
 		s.rows = map[string]bool{}
 		s.compact = map[string]bool{}
-		s.collapse = map[string]*msgCollapseState{}
 		s.derived = map[string]*msgDerived{}
 		s.failed = map[string]string{}
 	}
@@ -124,6 +122,10 @@ func (a *App) msgMarkdown(p *theme.Palette) *msgUIState {
 	proseExt := parser.Default | parser.ExtDashRules | parser.ExtDoubleTildeStrike
 	if dollar {
 		proseExt |= parser.ExtDollarMath
+	} else {
+		// Models write $\pi/2$ whatever the setting says; what can only be
+		// a formula shows as one, and money stays text (postmortem 826).
+		proseExt |= parser.ExtDollarTeX
 	}
 	s.prose.Extensions = proseExt
 	s.think.Extensions = proseExt
@@ -381,7 +383,7 @@ func (a *App) msgCompaction(c *ui.Context, p *theme.Palette, m *api.Message) {
 			}
 			if summary != "" {
 				ic := ui.Icon(c, msgIcChevronDown).Size(9.75, 9.75).TextColor(p.MutedForeground)
-				ic.Rotate(180 * ic.AnimateWith("rot", boolf(open), hoverDuration, twDefault))
+				mcChevron(c, ic, open)
 			}
 		})
 		if summary != "" {

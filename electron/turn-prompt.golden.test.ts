@@ -20,6 +20,8 @@ import { estimateTokensFromText } from './token-counter';
 
 const TESTDATA = path.join(__dirname, '..', 'server-go', 'internal', 'turnprompt', 'testdata');
 const GOLDEN = path.join(TESTDATA, 'golden.jsonl');
+const LITE_GOLDEN = path.join(TESTDATA, 'lite-golden.jsonl');
+const digest = (text: string) => crypto.createHash('sha256').update(text).digest('hex');
 
 describe('assembleBasePrompt golden', () => {
     it('matches golden.jsonl', () => {
@@ -27,7 +29,7 @@ describe('assembleBasePrompt golden', () => {
             name: string;
             facts: BasePromptFacts;
         }>;
-        const lines = cases.map(c => {
+        const lines = cases.filter(c => !c.facts.lite).map(c => {
             const p = assembleBasePrompt(c.facts);
             return JSON.stringify({
                 name: c.name,
@@ -42,8 +44,24 @@ describe('assembleBasePrompt golden', () => {
         if (process.env.TURN_PROMPT_GOLDEN_UPDATE === '1') {
             fs.writeFileSync(GOLDEN, got);
             process.stdout.write('GOLDEN-BEGIN\n' + got + 'GOLDEN-END\n');
+
         }
         expect(got).toBe(fs.readFileSync(GOLDEN, 'utf8'));
+        // Lite pins every field and ordered once block by digest, without
+        // storing duplicate prompt/context text in the fixture.
+        const lite = cases.filter(c => c.facts.lite).map(c => {
+            const p = assembleBasePrompt(c.facts);
+            return JSON.stringify({
+                name: c.name,
+                systemPromptLength: p.systemPrompt.length,
+                systemPromptSha256: digest(p.systemPrompt),
+                dynamicContextSha256: digest(p.dynamicContext),
+                fileMemoryContextSha256: digest(p.fileMemoryContext),
+                onceSha256: (p.once ?? []).map(digest),
+            });
+        }).join('\n') + '\n';
+        if (process.env.TURN_PROMPT_GOLDEN_UPDATE === '1') fs.writeFileSync(LITE_GOLDEN, lite);
+        expect(lite).toBe(fs.readFileSync(LITE_GOLDEN, 'utf8'));
     });
 
     it('reduces Lite prompt estimates while keeping explicit controls', () => {

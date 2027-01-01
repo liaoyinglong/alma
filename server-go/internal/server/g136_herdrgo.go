@@ -134,7 +134,11 @@ func (s *Server) herdrGoRuntime(o herdr.RuntimeOptions) *herdr.Runtime {
 	svc.RPC = rt.PhoneRPC()
 	svc.PaneCwd = rt.PaneCwd()
 	svc.Transcript = rt.TranscriptFor()
-	svc.MutesChanged = herdr.RuntimeMutes
+	svc.MutesChanged = func(ctx context.Context, tabs, workspaces []string) error {
+		s.inboxPanesSeen()
+		return herdr.RuntimeMutes(ctx, tabs, workspaces)
+	}
+	svc.OnTabs = s.inboxPanesSeen
 	svc.PinsChanged = rt.RuntimePins()
 	svc.GroupsChanged = rt.RuntimeGroups()
 	svc.LaterChanged = rt.RuntimeLater()

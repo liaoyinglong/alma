@@ -78,10 +78,14 @@ func (a *App) w8Unread(c *ui.Context, st *w8State) {
 		st.leadUnreadShow = showLead
 	}
 	focused := c.WindowFocused()
-	if focused && st.focusSeen && !st.focused && a.current != "" && a.current != ux36Held {
+	back := focused && st.focusSeen && !st.focused
+	if back && a.current != "" && a.current != ux36Held {
 		a.rsRead(a.current) // window focus → markRead(active), on every device
 	}
 	st.focused, st.focusSeen = focused, true
+	if back {
+		a.ibxReadShown() // an agent's round that ended behind another window
+	}
 	if sig := w8UnreadSig(a.unread); sig != st.unreadSaved {
 		st.unreadSaved = sig
 		ids := make([]string, 0, len(a.unread))
@@ -139,6 +143,7 @@ func (a *App) w8OnCompleted(ev api.Event) {
 	}
 	st := a.w8()
 	if d.ThreadID == a.current && st.focused {
+		a.ibxSeen("alma:" + d.ThreadID)
 		return
 	}
 	if !a.showLeadChildrenInUnread() && a.isLeadChildThread(d.ThreadID) {

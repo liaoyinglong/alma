@@ -72,8 +72,8 @@ android {
         minSdk = 28
         targetSdk = 36
         // Kept in step with the iOS app's MARKETING_VERSION.
-        versionCode = 797
-        versionName = "11.42"
+        versionCode = 805
+        versionName = "11.50"
 
         val buildCommit = resolveGitCommit().replace("\"", "").replace("\\", "")
         val buildTime = System.getenv("ALMA_BUILD_TIME")?.trim().takeUnless { it.isNullOrEmpty() }

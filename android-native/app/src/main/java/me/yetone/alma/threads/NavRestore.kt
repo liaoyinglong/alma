@@ -2,6 +2,7 @@ package me.yetone.alma.threads
 
 import me.yetone.alma.agents.AgentRoute
 import me.yetone.alma.agents.HerdrScope
+import me.yetone.alma.inbox.InboxRoute
 import me.yetone.alma.support.JsonValue
 import me.yetone.alma.support.PairingScoped
 
@@ -63,6 +64,7 @@ object NavRestore {
                 (me.yetone.alma.LiteProfile.personalAvailable || !me.yetone.alma.personal.PersonalRoute.isPersonalPage(id)) &&
                 (me.yetone.alma.LiteProfile.herdrAvailable || !AgentRoute.isAgentPage(id) || id == AgentRoute.BOARDS || id == AgentRoute.LEGION || id.startsWith(AgentRoute.BOARD_PREFIX)) &&
                 !id.startsWith(AgentRoute.NEW_PREFIX) &&
+                id != InboxRoute.CARD && // which row it showed isn't kept
                 (!id.startsWith("draft-") || hasLiveThread(id))
         }
     }
@@ -72,7 +74,7 @@ object NavRestore {
     fun persistableIds(ids: List<String>, resolveDraft: (String) -> String?): List<String> =
         ids.mapNotNull { id ->
             when {
-                id.isEmpty() || id.startsWith(AgentRoute.NEW_PREFIX) -> null
+                id.isEmpty() || id.startsWith(AgentRoute.NEW_PREFIX) || id == InboxRoute.CARD -> null
                 id.startsWith("draft-") -> resolveDraft(id)?.takeIf { it.isNotEmpty() && !it.startsWith("draft-") }
                 else -> id
             }
@@ -89,7 +91,7 @@ object NavRestore {
         val obj = JsonValue.parse(raw) ?: return null
         val savedAt = obj["savedAt"]?.string?.toLongOrNull() ?: return null
         val ids = obj["ids"]?.array?.mapNotNull { it.string } ?: emptyList()
-        val side = if (obj["side"]?.string == SidebarSide.Herdr.name) SidebarSide.Herdr else SidebarSide.Alma
+        val side = normalizeSide(SidebarSide.entries.firstOrNull { it.name == obj["side"]?.string } ?: SidebarSide.Alma)
         return NavRestoreSnapshot(ids = ids, side = side, savedAt = savedAt)
     }
 
@@ -152,5 +154,5 @@ object NavRestore {
     }
 
     private fun normalizeSide(side: SidebarSide): SidebarSide =
-        if (side == SidebarSide.Herdr) SidebarSide.Herdr else SidebarSide.Alma
+        if (side == SidebarSide.Screen) SidebarSide.Alma else side
 }

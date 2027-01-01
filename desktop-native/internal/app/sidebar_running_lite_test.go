@@ -86,9 +86,22 @@ func TestLiteCollaborationRunningSidebar(t *testing.T) {
 				t.Fatal(e)
 			}
 			sbStatusFrames(tt)
-			if e := tt.Click("Chat 5"); e != nil {
-				t.Fatal(e)
+			// The upstream fold animation and hover action change the row's
+			// layout. Let the actual hover settle, then click the title area
+			// (not the contextual archive action on the right).
+			rs := sbRowsOf(tt, "Chat 5")
+			if len(rs) != 1 || rs[0].W <= 0 || rs[0].H <= 0 {
+				t.Fatalf("expected one visible reopened running shortcut: %v", rs)
 			}
+			at := rs[0]
+			tt.Move(at.X+min(32, at.W/2), at.Y+at.H/2)
+			sbStatusFrames(tt)
+			rs = sbRowsOf(tt, "Chat 5")
+			if len(rs) != 1 {
+				t.Fatalf("shortcut disappeared on hover: %v", rs)
+			}
+			at = rs[0]
+			tt.ClickAt(at.X+min(32, at.W/2), at.Y+at.H/2)
 			sbStatusFrames(tt)
 			if a.current != "c5" || len(a.threads) != 8 {
 				t.Fatalf("shortcut opened %q, threads=%d", a.current, len(a.threads))

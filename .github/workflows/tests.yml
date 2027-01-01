@@ -296,7 +296,7 @@ jobs:
           ALMA_LITE_UI_SHOTS: ${{ runner.temp }}/lite-shots
         run: |
           mkdir -p "$ALMA_LITE_UI_SHOTS"
-          go test -count=1 ./internal/app -run '^TestLite(Collaboration|Slash)'
+          go test -count=1 ./internal/app -run '^TestLite(Collaboration|Slash|Inbox)'
           go test -count=1 ./internal/herdr -run '^TestLiteStoreKeepsDisplayButNotAgentSocket$'
 
       - name: D-Alma native client identity and attach-only recovery
@@ -364,7 +364,7 @@ jobs:
         working-directory: android-native
         env:
           ALMA_LITE: '1'
-        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests 'me.yetone.alma.LiteProfileTest' --tests 'me.yetone.alma.chat.VoiceNoteTest'
+        run: ./gradlew --no-daemon :app:testDebugUnitTest --tests 'me.yetone.alma.LiteProfileTest' --tests 'me.yetone.alma.chat.VoiceNoteTest' --tests 'me.yetone.alma.inbox.InboxModelTest.liteSharedServerRows'
 
   android-lite-ui:
     needs: scope

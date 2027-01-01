@@ -18,7 +18,7 @@ const { ALMA_MANAGED_SKILL_MARKER, liteLegacyBundledSkillDigest, liteLegacyBundl
 const { skillsManager, compactSkillPath } = await import('./skillsManager');
 const { skillTool } = await import('../tools/skill');
 const runSkill = (skill: string) => (skillTool as unknown as { execute: (a: { skill: string }, b: unknown) => Promise<string> }).execute({ skill }, { toolCallId: 'fixture', messages: [] });
-const removed = ['browser','computer-use','google-drive','image-gen','notebook','plan-mode','relay-setup','skill-hub','skill-search'];
+const removed = ['browser','computer-use','google-drive','image-gen','inbox','notebook','plan-mode','relay-setup','skill-hub','skill-search'];
 
 afterAll(() => {
     vi.unstubAllEnvs();
@@ -36,8 +36,9 @@ describe('Lite bundled skill catalog and execution', () => {
         vi.stubEnv('ALMA_LITE','0');
         const full = await skillsManager.loadSkills();
         const fullBundled = full.filter(s => s.source === 'bundled');
-        expect(fullBundled).toHaveLength(52);
+        expect(fullBundled).toHaveLength(53);
         const oldIds = new Map(fullBundled.map(s => [s.name,s.id]));
+        expect(oldIds.has('chrome-relay')).toBe(false);
         for (const name of removed) expect(oldIds.has(name)).toBe(true);
         expect(skillsManager.getAlwaysInjectSkills().map(s => s.name)).toContain('image-gen');
         expect(await runSkill('image-gen')).toContain('# Skill: image-gen');
@@ -45,7 +46,8 @@ describe('Lite bundled skill catalog and execution', () => {
         vi.stubEnv('ALMA_LITE','1');
         // Profile is part of the cache key; no manual refresh is needed.
         const lite = await skillsManager.loadSkills();
-        expect(lite.filter(s => s.source === 'bundled')).toHaveLength(12);
+        expect(lite.filter(s => s.source === 'bundled')).toHaveLength(13);
+        expect(lite.some(s => s.name === 'chrome-relay' && s.source === 'bundled')).toBe(true);
         expect(skillsManager.getAlwaysInjectSkills().map(s => s.name)).not.toContain('image-gen');
         for (const name of removed) {
             expect(lite.some(s => s.name === name && s.source === 'bundled')).toBe(false);
@@ -80,7 +82,7 @@ describe('Lite bundled skill catalog and execution', () => {
         expect(await runSkill('reactions')).toContain('USER REACTIONS');
         for(const file of [oldLead,oldMemory,legacyVoice,legacyBoard,independent]) expect(fs.existsSync(file)).toBe(true);
         const defaults = skillsManager.getEnabledSkills().filter(s => s.source === 'bundled').map(s => s.name).sort();
-        expect(defaults).toEqual(['alma-guide','programmatic-tools','references','system-info','todo','web-fetch','web-search']);
+        expect(defaults).toEqual(['alma-guide','chrome-relay','programmatic-tools','references','system-info','todo','web-fetch','web-search']);
         const optional = lite.find(s => s.name === 'scheduler')!;
         const saved = new Map<string,any>();
         skillsManager.setDBCallbacks(async()=>Array.from(saved.values()),async state=>{saved.set(state.id,state)});

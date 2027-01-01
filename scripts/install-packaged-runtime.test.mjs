@@ -24,9 +24,13 @@ test('portable package rejects broken or global-store links; internal links rema
     fs.writeFileSync(path.join(nm,'a'),'a');
     fs.symlinkSync('a',path.join(nm,'internal'));
     assert.doesNotThrow(()=>assertPortableTree(nm));
+    const alias = path.join(root,'alias');
+    fs.symlinkSync('node_modules',alias,'dir');
+    assert.doesNotThrow(()=>assertPortableTree(alias));
     fs.symlinkSync('missing',path.join(nm,'broken'));
     assert.throws(()=>assertPortableTree(nm));fs.unlinkSync(path.join(nm,'broken'));
     fs.writeFileSync(path.join(root,'external'),'outside');
     fs.symlinkSync('../external',path.join(nm,'global'));
     assert.throws(()=>assertPortableTree(nm),/escapes/);
+    assert.throws(()=>assertPortableTree(alias),/escapes/);
 });

@@ -231,6 +231,7 @@ func (a *App) shortcuts(c *ui.Context) {
 	a.ux15Shortcuts(c) // ⌘K, ⌘⇧[ ⌘⇧], ⌘⇧M, ⌘Z after a delete (ux15_keys.go)
 	a.menusSync()      // global shortcuts, tray, Dock (menus_sys.go)
 	a.cvShortcuts(c)   // mouse back/forward (chatview_route.go)
+	a.ibxShortcuts(c)  // ibx_keys.go
 	a.hdsShortcuts(c)  // ⌘⇧A Alma/Herdr, side paths (hds_state.go)
 	a.gb1Frame()       // $pageview on a route change, loading watchdog (gb1_analytics.go)
 	if c.Shortcut(0, ui.KeyEscape) {
@@ -258,6 +259,7 @@ func (a *App) shortcuts(c *ui.Context) {
 		case a.bpFocusActive(): // bp_focus.go
 			a.bpFocusEsc()
 		case a.n3aReplyEscape(): // the focused composer's reply (n3a_reply.go)
+		case a.ibxEscape(): // ibx_keys.go
 		case a.ux1EscStop(): // last: Esc stops the open thread's turn (ux1_stop.go)
 		}
 	}

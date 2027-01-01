@@ -68,9 +68,6 @@ func (a *App) sbRevealPrep(groups []sbProjGroup, idleFrom int) bool {
 				delete(s.projCollapsed, g.id)
 				a.sbSaveCollapsed()
 			}
-			if s.mo.closeID == g.id {
-				s.mo.closeID = ""
-			}
 			nested := id != a.current && a.sbRevealUnfold(g, a.sbThread(ti)) // the open chat is never folded away
 			if n := a.sbRecentN(); k >= n || nested && len(g.threads) > n {
 				if s.projRevealed == nil {

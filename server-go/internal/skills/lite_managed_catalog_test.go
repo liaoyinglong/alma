@@ -35,6 +35,9 @@ func TestLiteManagedSkillCatalog(t *testing.T) {
 	if len(initial) != 13 {
 		t.Fatalf("installed %d want 13", len(initial))
 	}
+	if initial["inbox"] != nil {
+		t.Fatal("mixed Full Inbox skill must stay excluded; ordinary chat Inbox is a client surface")
+	}
 	if chrome := initial["chrome-relay"]; chrome == nil || chrome.Val("source") != "bundled" || chrome.Val("enabled") != true || initial["browser"] != nil {
 		t.Fatal("the dedicated Chrome Relay skill must be installed and enabled; the mixed browser skill must remain excluded")
 	}

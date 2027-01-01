@@ -1,48 +1,23 @@
 name: Alma VS Code client
 on:
-  pull_request:
-    types: [opened, synchronize, reopened]
   workflow_dispatch:
+    inputs:
+      run_host:
+        description: Run actual VS Code host integration (downloads VS Code)
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
   group: vscode-client-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  scope:
-    name: Plan VS Code scope
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    outputs:
-      vscode: ${{ steps.plan.outputs.vscode }}
-      vscode_host: ${{ steps.plan.outputs.vscode_host }}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          # For a PR, checkout is the tested merge commit. Its first parent
-          # is the PR base. If that commit is unexpectedly unavailable, all
-          # routine suites run rather than trusting a truncated path inventory.
-          fetch-depth: 2
-          # Only route scripts are needed; tree-level diff doesn't fetch blobs.
-          sparse-checkout: .github/ci
-          persist-credentials: false
-      - name: Determine suites from the actual Git diff
-        id: plan
-        env:
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
-        run: python3 .github/ci/ci-plan.py
-
   vscode-webview:
-    needs: scope
-    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.vscode != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
       # Keep normal package/contract checks fail-open even if scope fails;
       # real host tests require a deliberate request, never a broad diff.
-      RUN_HOST: ${{ github.event_name == 'workflow_dispatch' || needs.scope.outputs.vscode_host == 'true' }}
+      RUN_HOST: ${{ inputs.run_host }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

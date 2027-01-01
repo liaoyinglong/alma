@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
 	"image/png"
 	"io"
@@ -17,6 +18,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/herdr"
 	"github.com/yetone/alma/desktop-native/internal/i18n"
 )
 
@@ -292,24 +294,26 @@ func TestQuotaGlance(t *testing.T) {
 	}
 
 	waitFor("figures in the foot", func() bool { return tt.HasText("24%") })
-	for _, want := range []string{"62%", "96%"} { // Codex's account with the most left, agy's group with the most
-		if !tt.HasText(want) {
-			t.Errorf("the foot lacks %s", want)
-		}
+	// System font metrics and the neighbouring host button determine how
+	// many automatic figures fit at 260px. Codex and Claude remain
+	// discoverable here; AGY may fit too, but must be readable in the card.
+	if !tt.HasText("62%") {
+		t.Errorf("the narrow foot lacks Codex's figure")
 	}
 	for _, not := range []string{"6%", "0%", "¥42.10"} { // whole texts: "96%" has a 6%
 		if slices.Contains(tt.Texts(), not) {
 			t.Errorf("the foot shows %s", not)
 		}
 	}
-	foot, _ := tt.Find("24%")
-	if foot.X+foot.W > 260 {
-		t.Errorf("a figure past the sidebar's end: %+v", foot)
+	for _, shown := range []string{"24%", "62%", "96%"} {
+		if foot, ok := tt.Find(shown); ok && (foot.W <= 0 || foot.H <= 0 || foot.X+foot.W > 260) {
+			t.Errorf("%s lacks a whole hitbox in the narrow foot: %+v", shown, foot)
+		}
 	}
 	shot("foot")
 
 	click("24%")
-	for _, want := range []string{"Work · Plus", "7-day · Fable", "¥42.10", "Quota left"} {
+	for _, want := range []string{"Codex", "Claude", "Antigravity", "Work · Plus", "7-day · Fable", "¥42.10", "Quota left", "24%", "62%", "96%", "98%", "20%"} {
 		if !tt.HasText(want) {
 			t.Errorf("the panel lacks %q; texts: %q", want, tt.Texts())
 		}
@@ -353,6 +357,17 @@ func TestQuotaGlance(t *testing.T) {
 		t.Errorf("the choice is not kept: %v", again)
 	}
 	a.sb.quota.togglePin("deepseek:1")
+
+	// With more room the automatic AGY figure must reappear, whole,
+	// without losing either of the other vendors.
+	a.sb.width = 320
+	frames(60)
+	for _, want := range []string{"24%", "62%", "96%"} {
+		if foot, ok := tt.Find(want); !ok || foot.W <= 0 || foot.H <= 0 || foot.X+foot.W > a.sb.width {
+			t.Errorf("wide foot lacks a whole %s figure: %+v", want, foot)
+		}
+	}
+	a.sb.width = 260
 
 	// Windows chosen in the panel are the account's figures, the others stay.
 	frames(10)
@@ -487,6 +502,90 @@ func TestQuotaNoRoom(t *testing.T) {
 	if !tt.HasText("80%") {
 		t.Errorf("room for one: %q", tt.Texts())
 	}
+}
+
+// The pills' labels make way for the figures, and where not one fits the
+// first account's icon is left, which opens the panel: a chat archived in a
+// narrow sidebar took the figures away (X: @Coffee12s, #1473).
+func TestQuotaBesideArchived(t *testing.T) {
+	prev := i18n.Language()
+	i18n.SetLanguage("en")
+	t.Cleanup(func() { i18n.SetLanguage(prev) })
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/quotas" {
+			w.Write([]byte(quotaTestReply(time.Now())))
+			return
+		}
+		w.Write([]byte(`{}`))
+	}))
+	t.Cleanup(srv.Close)
+	store, path := filepath.Join(t.TempDir(), "local.json"), cvLocalPath
+	cvLocalPath = func() string { return store }
+	t.Cleanup(func() { localFiles.flush(); cvLocalPath = path })
+	for _, width := range []float32{200, 226, 260, 320} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			env := newHdtLayoutHarness(t, 1200, &hdtLayoutHost{}, true, width)
+			a, tt := env.a, env.tt
+			a.client = api.NewClient(srv.URL)
+			frames := func(n int) {
+				for range n {
+					env.step(16 * time.Millisecond)
+					tt.Frame()
+					time.Sleep(time.Millisecond)
+				}
+			}
+			for i := 0; i < 400 && quotaTestLabel(tt) == ""; i++ {
+				frames(1)
+			}
+			if quotaTestLabel(tt) == "" {
+				t.Fatalf("no figures before a chat is archived: %q", tt.Texts())
+			}
+			a.threads = append(a.threads, api.Thread{ID: "put-away", Title: "Put away", UpdatedAt: time.Now().Format(time.RFC3339),
+				Metadata: json.RawMessage(`{"gtdStatus":"archived"}`)})
+			a.sidebarMode = "chrono"
+			frames(30)
+			if len(tt.FindAll("Archived 1")) == 0 {
+				t.Fatalf("no Archived in the foot: %q", tt.Texts())
+			}
+			label := quotaTestLabel(tt)
+			if label == "" {
+				t.Fatalf("a chat archived, and nothing of the quota is left: %q", tt.Texts())
+			}
+			for range 10 { // the labels don't come and go
+				frames(1)
+				if quotaTestLabel(tt) != label {
+					t.Fatal("the foot flips from frame to frame")
+				}
+			}
+			if name := os.Getenv("ALMA_SHOTS"); name != "" {
+				f, err := os.Create(filepath.Join(name, fmt.Sprintf("quota-archived-%v.png", width)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer f.Close()
+				if err := png.Encode(f, tt.Image()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := tt.Click(label); err != nil {
+				t.Fatal(err)
+			}
+			frames(20)
+			if !a.sb.quota.open || !tt.HasText("Quota left") {
+				t.Errorf("a click opens no panel: %q", tt.Texts())
+			}
+		})
+	}
+}
+
+// quotaTestLabel is the label of the foot's quota button, "" without one.
+func quotaTestLabel(tt *ui.Tester) string {
+	for _, s := range tt.Texts() {
+		if strings.HasPrefix(s, "Quota left: ") {
+			return s
+		}
+	}
+	return ""
 }
 
 func TestQuotaResetTime(t *testing.T) {
@@ -651,6 +750,16 @@ func TestQuotaEmptyRefreshNative(t *testing.T) {
 	if gets.Load() != 1 || refreshes.Load() != 2 {
 		t.Fatalf("hover caused calls: GET %d refresh %d", gets.Load(), refreshes.Load())
 	}
+	// The icon must remain actionable after the upstream footer changes.
+	if err := tt.Click(entrance); err != nil {
+		t.Fatal(err)
+	}
+	wait("compact quota opens cached details", func() bool {
+		return a.sb.quota.open && tt.HasText("Antigravity") && tt.HasText("Codex")
+	})
+	if gets.Load() != 1 || refreshes.Load() != 2 {
+		t.Fatalf("compact cached open caused calls: GET %d refresh %d", gets.Load(), refreshes.Load())
+	}
 }
 
 // The new upstream computer footer must give way to the quota entrance
@@ -667,14 +776,22 @@ func TestQuotaHostYieldsForEmptyRefresh(t *testing.T) {
 	q := &quotaFrom{}
 	var evaluated bool
 	tt := ui.NewTester(func(c *ui.Context) {
-		f := footHost{}
+		// Upstream now renders the local computer as a compact icon.
+		// A long remote label is the relevant width-yield case.
+		local := footHost{}
+		localRoom := local.width(c) + quotaCompactW + 1
+		a.footHostYield(c, &local, q, localRoom)
+		if a.quotaRoomFor(c, q, localRoom-local.width(c)) != 1 {
+			t.Fatal("local icon crowded out the quota entrance")
+		}
+		f := footHost{cur: &herdr.Host{Remote: true, Label: "A very long remote computer label for the quota fixture"}}
 		whole := f.width(c)
 		f.tight = true
 		bare := f.width(c)
 		if whole <= bare+1 {
 			t.Fatalf("fixture must have a longer host label: whole %v, bare %v", whole, bare)
 		}
-		room := bare + quotaCompactW + 1
+		room := max(whole, bare+quotaCompactW+1)
 		a.footHostYield(c, &f, q, room)
 		if !f.tight || a.quotaRoomFor(c, q, room-f.width(c)) != 1 {
 			t.Fatalf("host did not make room for the empty quota entrance: whole %v bare %v tight %v", whole, bare, f.tight)

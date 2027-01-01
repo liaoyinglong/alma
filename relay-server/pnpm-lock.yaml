@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       alma-relay:
-        specifier: https://github.com/yetone/alma-relay/archive/refs/tags/v1.10.0.tar.gz
-        version: https://github.com/yetone/alma-relay/archive/refs/tags/v1.10.0.tar.gz
+        specifier: https://github.com/yetone/alma-relay/archive/refs/tags/v1.10.1.tar.gz
+        version: https://github.com/yetone/alma-relay/archive/refs/tags/v1.10.1.tar.gz
     devDependencies:
       wrangler:
         specifier: ^4.20.0
@@ -396,9 +396,9 @@ packages:
   '@speed-highlight/core@1.2.24':
     resolution: {integrity: sha512-qeW2e1l78afw8VhRPfPQ1Gjj+KU5XFQ/OFV5ti6eTa9bruO7mJyZtA4vw0ofqmA3tKCkROE9xLk3VZoeRc98nw==}
 
-  alma-relay@https://github.com/yetone/alma-relay/archive/refs/tags/v1.10.0.tar.gz:
-    resolution: {tarball: https://github.com/yetone/alma-relay/archive/refs/tags/v1.10.0.tar.gz}
-    version: 1.10.0
+  alma-relay@https://github.com/yetone/alma-relay/archive/refs/tags/v1.10.1.tar.gz:
+    resolution: {tarball: https://github.com/yetone/alma-relay/archive/refs/tags/v1.10.1.tar.gz}
+    version: 1.10.1
     engines: {node: '>=20'}
     hasBin: true
 
@@ -756,7 +756,7 @@ snapshots:
 
   '@speed-highlight/core@1.2.24': {}
 
-  alma-relay@https://github.com/yetone/alma-relay/archive/refs/tags/v1.10.0.tar.gz:
+  alma-relay@https://github.com/yetone/alma-relay/archive/refs/tags/v1.10.1.tar.gz:
     dependencies:
       ws: 8.22.1
     transitivePeerDependencies:
