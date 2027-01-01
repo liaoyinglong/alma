@@ -336,3 +336,19 @@ func TestStreamReplaysPendingOnConnect(t *testing.T) {
 	}
 	<-c3
 }
+
+func TestQuestionWaitBudget(t *testing.T) {
+	for _, c := range []struct {
+		value any
+		want  time.Duration
+	}{
+		{nil, 24 * time.Hour},
+		{float64(0), 24 * time.Hour},
+		{float64((15 * time.Minute) / time.Millisecond), 15 * time.Minute},
+		{float64((25 * time.Hour) / time.Millisecond), 24 * time.Hour},
+	} {
+		if got := timeoutOf(c.value); got != c.want {
+			t.Fatalf("timeoutOf(%v) = %v, want %v", c.value, got, c.want)
+		}
+	}
+}

@@ -861,6 +861,7 @@
             "title": "Skills",
             "auto": "Auto",
             "autoDesc": "Let Alma automatically select the most relevant skills based on your message.",
+            "pickedDesc": "This chat uses only the skills you check. To use one just once, type / in your message.",
             "selectAll": "Select all",
             "clearAll": "Clear all",
             "bundled": "Built-in skills",
@@ -1493,6 +1494,7 @@
             "chat": "Chat",
             "panel": "Side panel",
             "bots": "Bots & rooms",
+            "computers": "Computers",
             "goals": "Goals & loops",
             "openInEditor": "Open in editor",
             "simulator": "Simulator",
@@ -1563,7 +1565,10 @@
             "analytics": {
                 "enable": "Enable anonymous analytics"
             },
-            "autoResumeUsageLimit": "Resume after usage limits"
+            "autoResumeUsageLimit": "Resume after usage limits",
+            "unreadOpens": "Clicking an unread message",
+            "unreadOpensChat": "Opens the chat",
+            "unreadOpensInbox": "Shows it in the inbox"
         },
         "toolModel": {
             "title": "Tool model",
@@ -1943,7 +1948,7 @@
             "useSystemCaretDesc": "Use native system caret instead of custom animated caret in the input area",
             "sidebarSwitcherTrack": "Sidebar switcher background",
             "sidebarMergeAgents": "Herdr agents in Alma's sidebar",
-            "foldLeadThreads": "Fold a lead's chats under it",
+            "foldLeadThreads": "Fold child chats under their main chat",
             "botDMChatView": "Bot DMs in the chat view",
             "projectRecentLimit": "Recent chats per project",
             "largeWindowCorners": "Large window corners (26px)",
@@ -2168,6 +2173,7 @@
             "appQrAndroid": "Scan to download Alma for Android",
             "showPairingCode": "Show the pairing code",
             "pairingLink": "Pairing link",
+            "pairingLinkOff": "Turn on Use Alma from your phone to get the link that connects another computer to this one.",
             "probe": {
                 "check": "Check connection",
                 "checking": "Checking…",
@@ -2206,17 +2212,12 @@
         },
         "permissions": {
             "title": "Permissions",
-            "heading": "System permissions",
             "intro": "What Alma is allowed to see on this Mac. Each one can be changed any time in System Settings.",
-            "onboardingIntro": "Alma needs a couple of system permissions to do its best work. Grant them now, or later in Settings.",
-            "local": "Everything stays on your machine. Alma only reads what it needs to answer your current question.",
-            "activityRecorderHint": "Records your screen and analyzes it with your chat model in the background. Off until you turn it on, here or later in Settings.",
             "checking": "Checking permissions…",
             "unknown": "Could not determine permission status.",
             "noneRequired": "No permissions are needed on {{platform}}.",
             "grant": "Grant",
             "pending": "Pending",
-            "continue": "Continue",
             "back": "Back",
             "toastTitle": "Permissions granted",
             "toastDesc": "Alma can now read your focused window and capture screen context.",
@@ -2227,7 +2228,7 @@
                 },
                 "screen_recording": {
                     "label": "Screen recording",
-                    "description": "Lets Alma capture the screen for tools that look at a page or an app"
+                    "description": "Lets Alma capture the screen, for Remote Screen on your phone, the activity recorder, and tools that look at an app"
                 }
             }
         },
@@ -3864,6 +3865,7 @@
             },
             "newBot": "New bot",
             "fromTemplate": "From a template",
+            "roleFile": "Role file",
             "change": "Change",
             "personality": "Personality",
             "chooseAnother": "Choose another…",
@@ -4230,7 +4232,7 @@
             "favorites": "Favorites",
             "status": "Status",
             "labels": "Labels",
-            "inbox": "Inbox",
+            "inbox": "Unsorted",
             "todo": "To Do",
             "inProgress": "In Progress",
             "done": "Done",
@@ -4312,6 +4314,8 @@
             "renameCategoryTitle": "Rename category",
             "namePlaceholder": "Category name",
             "emptyName": "Enter a category name",
+            "newChat": "New chat in category",
+            "archiveChats": "Archive its chats",
             "deleteCategory": "Delete category",
             "moveToCategory": "Smart category",
             "moveToUncategorized": "Move to Uncategorized"
@@ -7025,7 +7029,16 @@
             "disconnected": "Disconnected",
             "connect": "Connect",
             "fullScreen": "Full Screen",
-            "exitFullScreen": "Exit Full Screen"
+            "exitFullScreen": "Exit Full Screen",
+            "filesCount": "{{count}} files",
+            "filesUpdate": "Update Alma on that computer to copy files.",
+            "filesReady": "Ready to paste there: {{name}}",
+            "filesHere": "Ready to paste here: {{name}}",
+            "filesFolders": "Folders can't be copied between computers. Zip them first.",
+            "filesFailed": "The files couldn't be copied. Check the connection and try again.",
+            "filesSending": "Sending {{name}} · {{percent}}",
+            "filesGetting": "Getting {{name}} · {{percent}}",
+            "filesOffer": "Get {{name}} ({{size}})"
         },
         "simulator": {
             "title": "Simulator",
@@ -7186,11 +7199,14 @@
             "loadFailed": "Couldn't load the image."
         },
         "stop": {
-            "failed": "Couldn’t stop it: {{error}}"
+            "failed": "Couldn’t stop it: {{error}}",
+            "doneCount": "Stopped {{count}} agents"
         },
         "delete": {
             "title": "Delete {{name}}?",
             "description": "The agent quits and the chat leaves Alma, its archive and past sessions included.",
+            "titleMany": "Delete {{count}} chats?",
+            "descriptionMany": "The agents quit and the chats leave Alma, its archive and past sessions included.",
             "sessionRecord": "Also delete {{agent}}'s session",
             "action": "Delete",
             "failed": "Couldn't delete it: {{error}}"
@@ -7610,7 +7626,12 @@
             "enableDesc": "Iterate unattended until verification passes",
             "keepOrRevertShort": "Keep or revert",
             "reviewGateDesc": "Independent reviewer checks each diff",
-            "tracksDesc": "Explore ideas simultaneously in separate worktrees"
+            "tracksDesc": "Explore ideas simultaneously in separate worktrees",
+            "limits": "Limits",
+            "limitAttempts": "Attempts",
+            "limitMinutes": "Time (minutes)",
+            "limitCost": "Cost (USD)",
+            "limitCostDesc": "Estimated at API prices. 0 for no limit"
         },
         "runs": {
             "emptyTitle": "No Autopilot runs yet",
@@ -8341,5 +8362,48 @@
     "lightbox": {
         "hintSingle": "Scroll to zoom · Esc to close",
         "hintMulti": "← → to browse · Scroll to zoom · Esc to close"
+    },
+    "inbox": {
+        "title": "Inbox",
+        "decide": "Needs you",
+        "review": "To read",
+        "older": "Earlier",
+        "later": "Later",
+        "allRead": "Mark all read",
+        "empty": "Nothing waits for you",
+        "none": "Congrats, you're all done",
+        "tea": "Time for a cup of tea",
+        "about": {
+            "approval": "Asks for permission",
+            "question": "Asks you something",
+            "failed": "Stopped with an error",
+            "card": "Waits for you to accept it"
+        },
+        "openChat": "Open chat",
+        "done": "Done",
+        "keepUnread": "Keep unread",
+        "undo": {
+            "read": "“{{title}}” read",
+            "readCount_one": "{{count}} read",
+            "readCount_other": "{{count}} read",
+            "away": "“{{title}}” put away"
+        },
+        "silent": "It finished without saying anything.",
+        "elsewhere": "No longer in the inbox",
+        "blind": "This one can only be answered in its chat.",
+        "tooLate": "That turn is over, so this can no longer be answered.",
+        "expired": "That turn is over. Your answer goes out as a new message.",
+        "noAnswer": "Don't answer",
+        "send": "Send",
+        "keepInReview": "Keep in review",
+        "sendBack": "Send back: what's still missing?",
+        "openCard": "Open card",
+        "pr": {
+            "fail": "Checks failed",
+            "conflict": "Has conflicts",
+            "changes": "Changes requested",
+            "review": "Waits for review",
+            "merge": "Ready to merge"
+        }
     }
 }

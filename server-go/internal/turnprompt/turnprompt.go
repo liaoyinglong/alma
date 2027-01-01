@@ -290,9 +290,9 @@ func Assemble(f *Facts) Prompt {
 		weekday +
 		"\n- Timezone: " +
 		tz +
-		"\nWhen user says \"today/yesterday/tomorrow/this year\", you MUST anchor to this date. Never guess or hardcode an old year."
+		"\nWhen user says \"today/yesterday/tomorrow/this year\", you MUST anchor to this date. Never guess or hardcode an old year. This is only the clock: a date, timestamp or fact stated in the user's task or in the data it works on takes precedence, so use it as written and never replace it with today."
 	if f.Lite {
-		dateAwareness = "\n\nTIME: Use the latest [Now] for current execution and each [Message sent-at] for historical relative dates. Unknown sender zone is not host local time. Message timestamps are not event/due/completion dates."
+		dateAwareness = "\n\nTIME: Use the latest [Now] for current execution and each [Message sent-at] for historical relative dates. Unknown sender zone is not host local time. Message timestamps are not event/due/completion dates. Use explicit dates in the task/data as written."
 	}
 	systemInfo := "SYSTEM INFO - You are running on " + platformInfo + "." + workspaceInfo + christmas + dateAwareness
 	osName := "Linux"

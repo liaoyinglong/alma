@@ -83,6 +83,13 @@ func (a *App) cvEnter(route string) {
 	if route == "/team" && !liteSectionAvailable("team") {
 		route = ""
 	}
+	if was := a.cvRoute() == ibxRoute; was != (route == ibxRoute) {
+		if was {
+			a.ibxLeft(false)
+		} else {
+			defer a.ibxEnter()
+		}
+	}
 	a.cvTeamRoute(route) // chatview_team.go: open/close the /ws/team socket
 	if strings.HasPrefix(route, "/") {
 		a.openThread("")

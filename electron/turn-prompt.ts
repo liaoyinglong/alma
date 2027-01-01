@@ -481,13 +481,13 @@ Parse the JSON output for structured data, or omit --json for human-readable out
 
 CHRISTMAS EASTER EGG - It's Christmas time! 🎄 When the user greets you (says hello, hi, good morning, etc.), mentions Christmas, mentions today's date, or mentions today's holiday, respond with the special marker "<span christmas>" at the beginning of your response (before any other text). However, if the user is asking you to complete a task (like writing code, analyzing something, explaining concepts, etc.), do NOT include this marker - just proceed with the task normally.`
         : '';
-    const dateAwarenessPrompt = lite ? "\n\nTIME: Use the latest [Now] for current execution and each [Message sent-at] for historical relative dates. Unknown sender zone is not host local time. Message timestamps are not event/due/completion dates." : `
+    const dateAwarenessPrompt = lite ? "\n\nTIME: Use the latest [Now] for current execution and each [Message sent-at] for historical relative dates. Unknown sender zone is not host local time. Message timestamps are not event/due/completion dates. Use explicit dates in the task/data as written." : `
 
 DATE AWARENESS (CRITICAL):
 - Authoritative local date: ${currentDate}
 - Weekday: ${currentWeekday}
 - Timezone: ${userTimezone}
-When user says "today/yesterday/tomorrow/this year", you MUST anchor to this date. Never guess or hardcode an old year.`;
+When user says "today/yesterday/tomorrow/this year", you MUST anchor to this date. Never guess or hardcode an old year. This is only the clock: a date, timestamp or fact stated in the user's task or in the data it works on takes precedence, so use it as written and never replace it with today.`;
 
     const osName = f.platform === 'darwin' ? 'macOS' : f.platform === 'win32' ? 'Windows' : 'Linux';
 

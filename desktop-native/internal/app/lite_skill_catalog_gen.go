@@ -14,6 +14,7 @@ var liteExcludedSkillNames = []string{
 	"google-drive",
 	"herdr",
 	"image-gen",
+	"inbox",
 	"lead",
 	"legion",
 	"memory-management",

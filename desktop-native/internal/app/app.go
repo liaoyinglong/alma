@@ -158,6 +158,8 @@ type App struct {
 
 	trash trashState // Recently Deleted (trash.go)
 
+	ibx ibxState // the inbox (ibx_state.go)
+
 	relayIn relaySignInState // the relay sign-in ran out (relay_signin.go)
 
 	n1    n1State   // origin/main renderer catch-up (n1_*.go)
@@ -524,6 +526,7 @@ func nowMs() int64 { return nowMsFn() }
 func (a *App) refreshAll() {
 	a.fetchThreads()
 	a.botsRefresh()
+	a.ibxConnected()
 	a.sb.pers.stale = true // and which is Alma's (sidebar_personal.go)
 	for id, ts := range a.states {
 		ts.readTries = 0

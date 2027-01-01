@@ -68,7 +68,11 @@ func main() {
 	if !mygo.App.RequestSingleInstanceLock() {
 		return // the first instance takes our arguments (OnSecondInstance)
 	}
-	app.Fa6Logs()   // fa6_logs.go: userData/logs/native.log, main-crash.log
+	app.Fa6Logs() // fa6_logs.go: userData/logs/native.log, main-crash.log
+	if !clientidentity.Shared() && app.JoinInstall() {
+		log.Print("updater: an update is being installed; Alma opens again when it is done")
+		return
+	}
 	app.LcInstall() // lc_lifecycle.go: userData/lifecycle.log
 	if !clientidentity.Shared() {
 		app.Z1MigrateElectron()

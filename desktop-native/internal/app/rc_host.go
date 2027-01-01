@@ -138,7 +138,7 @@ func (a *App) rcRoot() *App {
 // chat on the Alma side, else a.
 func (a *App) rcFront() *App {
 	r := a.rcRoot()
-	if r.rc.sel == "" || r.hdsOn() {
+	if r.rc.sel == "" || r.hdsOn() || r.cvRoute() == ibxRoute {
 		return r
 	}
 	if k := r.rcKid(r.rc.sel); k != nil {
@@ -285,7 +285,7 @@ func (a *App) rcCommit(id string) {
 			reg.Select(hid)
 		}
 	}
-	if r.hdsOn() && !r.rc.stay {
+	if (r.hdsOn() || r.cvRoute() == ibxRoute) && !r.rc.stay {
 		r.navigate(r.hdsSidePath(false))
 	}
 	r.rc.stay = false

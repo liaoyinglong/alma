@@ -120,9 +120,23 @@ func lgIndexOpsByLead(ops []api.LegionOp) map[string]api.LegionOp {
 	return out
 }
 
+// lgFlatFold is the fold a Legion row opens and shuts (sidebar_fold.go).
+func lgFlatFold(r *lgFlatRow) string {
+	switch {
+	case r.kind == lgFlatCmd && r.tree != nil:
+		return "kids:" + r.tree.FoldKey
+	case r.kind == lgFlatAgent && r.agent != nil:
+		return "kids:" + r.agent.Key
+	}
+	return ""
+}
+
 func (a *App) lgFolded(key string, defaultFolded bool) bool {
 	if key == "" {
 		return defaultFolded
+	}
+	if a.sbFoldHeld("kids:", key) {
+		return false // its rows are still on their way out
 	}
 	if f, ok := a.leadHub().nest.folded[key]; ok {
 		return f
@@ -969,6 +983,7 @@ func (a *App) lgCmdRow(c *ui.Context, p *theme.Palette, tree *lgNestTree, indent
 				FontSize(mgText).LineHeight(lhSm).TextColor(fg)
 		}, func() {
 			if foldClicked, _ = sbFoldArrow(c, "chev-btn", tip, open, fg); foldClicked {
+				a.sbFoldAsk("kids:"+tree.FoldKey, !open, 0)
 				a.lgToggleFold(tree.FoldKey, true)
 			}
 		})
@@ -1036,6 +1051,7 @@ func (a *App) lgAgentRow(c *ui.Context, p *theme.Palette, ag *lgNestAgent, inden
 		}
 	})
 	if row.Clicked() {
+		a.sbFoldAsk("kids:"+ag.Key, !open, 0)
 		a.lgToggleFold(ag.Key, true)
 	}
 }
@@ -1240,15 +1256,9 @@ func (a *App) hdsLegionAgentRow(c *ui.Context, p *theme.Palette, ag lgNestAgent,
 	b.Transition(colorFade(150 * time.Millisecond))
 	fg = fadeColor(b, fgKey{}, fg, 150*time.Millisecond)
 	b.Children(func() {
-		rot := float32(-90)
-		if open {
-			rot = 0
-		}
 		sz := w3Num(11, 12)
 		ic := ui.Icon(c.Key("chev"), hdsIChevronDown).Size(sz, sz).Shrink(0).TextColor(fg.Alpha(.65))
-		if rot = ic.AnimateWith(hdsChevronKey{}, rot, 180*time.Millisecond, twEaseOut); rot != 0 {
-			ic.Rotate(rot)
-		}
+		foldTurn(c, ic, open, -90, 0)
 		leadAgentMark(c, p, ag.Agent, 13)
 		ui.Row(c).Grow(1).Shrink(1).MinWidth(0).Gap(4).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, ag.Label).FontSize(textSm).LineHeight(lhSm).TextColor(fg).Shrink(1).MinWidth(0).MaxLines(1).Ellipsis("…")
@@ -1344,15 +1354,9 @@ func (a *App) hdsLegionAlmaCmdHeader(c *ui.Context, p *theme.Palette, tree *lgNe
 	b.Children(func() {
 		cb := ui.ButtonBase(c.Key("chev-btn")).Size(14, 18).Radius(radiusSm).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).Label(tip).Tooltip(tip)
 		cb.Children(func() {
-			rot := float32(-90)
-			if open {
-				rot = 0
-			}
 			sz := w3Num(11, 12)
 			ic := ui.Icon(c.Key("chev"), hdsIChevronDown).Size(sz, sz).Shrink(0).TextColor(fg.Alpha(.65))
-			if rot = ic.AnimateWith(hdsChevronKey{}, rot, 180*time.Millisecond, twEaseOut); rot != 0 {
-				ic.Rotate(rot)
-			}
+			foldTurn(c, ic, open, -90, 0)
 		})
 		if cb.Clicked() {
 			toggled = true

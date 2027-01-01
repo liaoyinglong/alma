@@ -181,9 +181,11 @@ func (a *App) rcAllLeave(id string) {
 	r.rcCommit(host)
 }
 
-// rcAllShown reports whether side's sidebar is drawing All computers now.
+// rcAllShown reports whether side's sidebar is drawing All computers now:
+// neither herdr's side nor the inbox (ibx_list.go) is in its place.
 func (a *App) rcAllShown() bool {
-	return a.rcAllOn() && !a.rcRoot().hdsSidebarOn()
+	r := a.rcRoot()
+	return a.rcAllOn() && !r.hdsSidebarOn() && r.cvRoute() != ibxRoute
 }
 
 // rcAllOthers are the listed Apps no View or rcSide work runs for.

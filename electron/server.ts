@@ -781,7 +781,7 @@ const WHISPER_HEADERS_TIMEOUT_MS = 20_000;
 // Copilot account ids name files under userData/.copilot_accounts.
 const COPILOT_ACCOUNT_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 import { platformSkillOffered, skillsManager, type Skill } from './skills/skillsManager';
-import { userNamedSkill } from './skills/manualSkills';
+import { turnNamedSkillIds, userNamedSkill } from './skills/manualSkills';
 import { pluginManager } from './plugins';
 import { hooksManager } from './hooks/hooksManager';
 import { themeManager } from './plugins/themeManager';
@@ -837,6 +837,7 @@ import { writeConversationFile } from './conversationFile';
 import { PersonalAgent, getPersonalAgent, personalStateDir, setPersonalAgent, type PersonalHost } from './personal/personalAgent';
 import { GoPersonalAgent, personalHostOp, type PersonalAgentApi } from './personal/goBridge';
 import { postPersonalNotice } from './personal/notice';
+import { isBackgroundSource } from './personal/policy';
 import {
     parseNewChatReasoningEffort,
     resolveNewThreadReasoningEffort,
@@ -29429,7 +29430,9 @@ ${memoryList}`;
         // (Discord: dcca233 — a cron run could not use MCP).
         const cronMcpTools = threadForAnalysis && isCronThread(threadForAnalysis) ? mcpToolsForAnalysis.map(t => t.id) : [];
         // Everything is switched off for this turn: no tools and the short prompt (plainChat.ts).
+        const namedSkillIds = turnNamedSkillIds(threadId, opts);
         const plainChat = isPlainChat({
+            namedSkillIds,
             toolKeys: opts?.toolKeys,
             enabledMCPServerIds: opts?.enabledMCPServerIds,
             source: opts?.source,
@@ -29892,6 +29895,7 @@ ${memoryList}`;
             forceNoTools,
             acp: provider?.type === 'acp',
             enabledSkills,
+            namedSkillIds,
         };
         // go-bridge(turnpromptbody) R7b3: a Go-driven turn asks Go for its
         // prompt body in one turn_prompt frame (each section as its /turn/*
@@ -31917,6 +31921,7 @@ ${memoryList}`;
                       // so it needs the hidden overview and the channel-thread skip.
                       notificationOverview: almaNotificationOverview || undefined,
                       channelMapped: isChannelSource(opts?.source) || channelMappingService.getAnyMappingByThreadId(threadId) ? true : undefined,
+                      reportedInMain: ((isBackgroundSource(opts?.source) || opts?.source === 'background-resume') && getPersonalAgent()?.ownsNotification(threadId)) || undefined,
                       quiet: quietCompletion || undefined,
                       cronRunId: opts?.userMessageMetadata?.cronRunId,
                       cronAttemptId: opts?.userMessageMetadata?.cronAttemptId,

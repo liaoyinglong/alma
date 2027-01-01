@@ -45,7 +45,7 @@ func TestLiteSlashCatalogAndACP(t *testing.T) {
 		t.Fatalf("slash default offerings: %v", names)
 	}
 	for _, n := range liteExcludedSkillNames {
-		if _, _, _, ok := a.cmpSkillCommand("t1", "/skills:"+n+" test"); ok {
+		if _, ok := a.cmpSkillCommand("t1", "/skills:"+n+" test"); ok {
 			t.Fatalf("typed disabled slash loaded %s", n)
 		}
 		if len(a.cmpSlashSkills("<"+n+">")) != 0 {
@@ -65,15 +65,15 @@ func TestLiteSlashCatalogAndACP(t *testing.T) {
 	}
 	a.cmp.skillList = append(a.cmp.skillList, api.SKSkill{ID: "mine", Name: "voice", Source: "project", Enabled: true})
 	a.cmp.listsAt = time.Now()
-	if out, sel, _, ok := a.cmpSkillCommand("t1", "/skills:voice test"); !ok || out != "<voice> test" || !slices.Contains(sel.ids, "mine") {
-		t.Fatalf("own same-name skill: %q %+v", out, sel)
+	if out, ok := a.cmpSkillCommand("t1", "/skills:voice test"); !ok || out != "<voice> test" {
+		t.Fatalf("own same-name skill: %q", out)
 	}
-	if _, _, _, ok := a.cmpSkillCommand("t1", "/scheduler go"); !ok {
+	if _, ok := a.cmpSkillCommand("t1", "/scheduler go"); !ok {
 		t.Fatal("explicit optional missing")
 	}
 	// Disable it while the previous row is still in the open picker.
 	a.cmpSkillChanged("old-scheduler", &api.SKSkill{ID: "old-scheduler", Name: "scheduler", Source: "bundled", Enabled: false, EnabledExplicit: true})
-	if _, _, _, ok := a.cmpSkillCommand("t1", "/scheduler go"); ok {
+	if _, ok := a.cmpSkillCommand("t1", "/scheduler go"); ok {
 		t.Fatal("old optional selection remained enabled")
 	}
 	staleOptional := cmpSlashItem{kind: cmpSlashSkill, id: "old-scheduler", name: "scheduler"}
@@ -112,7 +112,7 @@ func TestLiteSlashCatalogAndACP(t *testing.T) {
 	}) {
 		t.Fatal("independent project skill missing from exact search")
 	}
-	if _, _, _, ok := a.cmpSkillCommand("t1", "/skills:voice test"); ok {
+	if _, ok := a.cmpSkillCommand("t1", "/skills:voice test"); ok {
 		t.Fatal("ACP command taken by host skill")
 	}
 }

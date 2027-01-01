@@ -829,7 +829,7 @@ private struct AgentDockOutputs: View {
                     AgentDockFileRow(name: f.name, folder: folder) { trailing(f) }
                 }
             } else if f.sent {
-                SentFileCard(name: f.name, route: HerdrSent.url(pane: model.paneID, path: f.path), detail: folder.isEmpty ? nil : folder, row: true)
+                SentFileCard(name: f.name, route: HerdrSent.url(pane: model.paneID, path: f.path), detail: folder.isEmpty ? nil : folder, look: .list)
                     .padding(.vertical, 6)
             } else if f.changed {
                 NavigationLink(value: AgentDockPath.dock(.changes(path: f.path, subagent: subagent))) {

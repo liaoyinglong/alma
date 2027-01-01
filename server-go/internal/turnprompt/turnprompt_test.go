@@ -69,6 +69,48 @@ func TestGolden(t *testing.T) {
 		}
 		i++
 	}
+	if err := sc.Err(); err != nil {
+		t.Fatal(err)
+	}
+	// Full uses the byte-identical upstream fixture. Lite pins each output
+	// field and each ordered once block without copying prompt/context text.
+	lite, err := os.Open(filepath.Join("testdata", "lite-golden.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lite.Close()
+	lc := bufio.NewScanner(lite)
+	for lc.Scan() {
+		type digestGolden struct {
+			Name                    string   `json:"name"`
+			SystemPromptLength      int      `json:"systemPromptLength"`
+			SystemPromptSha256      string   `json:"systemPromptSha256"`
+			DynamicContextSha256    string   `json:"dynamicContextSha256"`
+			FileMemoryContextSha256 string   `json:"fileMemoryContextSha256"`
+			OnceSha256              []string `json:"onceSha256"`
+		}
+		var want digestGolden
+		if err := json.Unmarshal(lc.Bytes(), &want); err != nil {
+			t.Fatal(err)
+		}
+		if i >= len(cases) || cases[i].Name != want.Name || !cases[i].Facts.Lite {
+			t.Fatalf("Lite case %d: golden %q", i, want.Name)
+		}
+		hash := func(text string) string { sum := sha256.Sum256([]byte(text)); return hex.EncodeToString(sum[:]) }
+		p := Assemble(&cases[i].Facts)
+		once := make([]string, 0, len(p.Once))
+		for _, text := range p.Once {
+			once = append(once, hash(text))
+		}
+		got := digestGolden{want.Name, len(utf16.Encode([]rune(p.SystemPrompt))), hash(p.SystemPrompt), hash(p.DynamicContext), hash(p.FileMemoryContext), once}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("Lite digest %s: got %+v want %+v", want.Name, got, want)
+		}
+		i++
+	}
+	if err := lc.Err(); err != nil {
+		t.Fatal(err)
+	}
 	if i != len(cases) {
 		t.Fatalf("golden has %d of %d cases", i, len(cases))
 	}

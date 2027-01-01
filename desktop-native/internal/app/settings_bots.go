@@ -60,6 +60,7 @@ type botsSettingsState struct {
 	newColor      string
 	newDesc       string
 	newModel      string
+	newRole       botRolePick
 	newPickerOpen bool
 	newPicker     botAvatarPickerState
 
@@ -525,6 +526,7 @@ func (a *App) botsCreateCustom(st *botsSettingsState) {
 	if strings.TrimSpace(st.newModel) != "" {
 		body["model"] = strings.TrimSpace(st.newModel)
 	}
+	st.newRole.into(body)
 	st.busy, st.err, st.msg = true, "", ""
 	go func() {
 		b, err := a.client.CreateBot(a.ctx, body)
@@ -535,6 +537,7 @@ func (a *App) botsCreateCustom(st *botsSettingsState) {
 				return
 			}
 			st.newName, st.newAvatar, st.newColor, st.newDesc = "", "", "", ""
+			st.newRole = botRolePick{}
 			st.newPickerOpen = false
 			st.newPicker = botAvatarPickerState{}
 			a.botPut(b)
@@ -1037,9 +1040,8 @@ func (a *App) botsAvatarRow(c *ui.Context, p *theme.Palette, key string, open *b
 			*open = !*open
 		}
 	}}
-	if *open {
-		spec.below = func() { botAvatarPicker(c, p, key, a.botPicPick, ps, avatar, color, seed) }
-	}
+	spec.folds, spec.open = true, *open
+	spec.below = func() { botAvatarPicker(c, p, key, a.botPicPick, ps, avatar, color, seed) }
 	sRowOf(c.Key("avatar"), p, spec)
 }
 
@@ -1056,6 +1058,7 @@ func (a *App) botsNewForm(c *ui.Context, p *theme.Palette, st *botsSettingsState
 							a.botsCreateFromTemplate(st, t.ID)
 						}
 					}
+					a.botRoleChip(c, p, &st.newRole, &st.newName, &st.newDesc, st.busy)
 				})
 			})
 		}
