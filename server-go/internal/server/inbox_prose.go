@@ -271,9 +271,14 @@ func (b *inboxHub) readReply(r inboxReply, x *inboxProse) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), proseTime)
 	defer cancel()
-	questions, err := b.questionsIn(ctx, inboxRef(r.key))
-	if err == nil {
-		err = b.store.SetProse(ctx, r.key, r.at, questions)
+	// A look that began before the last answer was written down still lists
+	// the reply: it isn't asked about twice.
+	var questions string
+	known, err := b.store.Proses(ctx)
+	if p, ok := known[r.key]; err == nil && (!ok || p.At != r.at) {
+		if questions, err = b.questionsIn(ctx, inboxRef(r.key)); err == nil {
+			err = b.store.SetProse(ctx, r.key, r.at, questions)
+		}
 	}
 	now := time.Now().UnixMilli()
 	b.mu.Lock()

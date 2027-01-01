@@ -12,6 +12,8 @@ import (
 const (
 	Decide = "decide"
 	Review = "review"
+	// Read is of what left the inbox: it is in no list of what waits.
+	Read = "read"
 )
 
 // Ask is one thing asked, by the thread that asks it: Ref is the chat's own
@@ -69,6 +71,10 @@ type Item struct {
 	Card *Card
 	PR   *PR
 	Seen bool
+	// ReadAt is when the user was done with one of those that left (Past), Back
+	// that it can be put back.
+	ReadAt int64
+	Back   bool
 	// Where it opens.
 	ThreadID, Pane, Tab, Workspace string
 	BoardID, CardID                string // a card with no chat of its own
@@ -134,6 +140,12 @@ func (it *Item) JSON() *jsonx.Object {
 	}
 	if it.Seen {
 		o.Set("seen", true)
+	}
+	if it.ReadAt > 0 {
+		o.Set("readAt", float64(it.ReadAt))
+	}
+	if it.Back {
+		o.Set("back", true)
 	}
 	open := jsonx.NewObject()
 	for _, kv := range [][2]string{{"threadId", it.ThreadID}, {"pane", it.Pane}, {"tab", it.Tab}, {"workspace", it.Workspace}, {"mesh", it.Mesh}, {"boardId", it.BoardID}, {"cardId", it.CardID}} {

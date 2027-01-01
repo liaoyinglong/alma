@@ -659,7 +659,10 @@ func New(cfg Config) *Server {
 	if !nodebridge.SyncHubsOwned() { // G8 kill switch: Node's frames come through the upstream
 		s.SettingsW.Upstream = func() string { return "ws://" + s.Child.Addr() + "/ws/settings" }
 	}
-	s.Settings = &settings.Service{DB: s.DB, Bridge: s.Bridge, Channel: s.SettingsW, OnWrite: s.Health.Invalidate}
+	s.Settings = &settings.Service{DB: s.DB, Bridge: s.Bridge, Channel: s.SettingsW, OnWrite: func() {
+		s.Health.Invalidate()
+		s.inboxSettingsWritten()
+	}}
 	s.SettingsW.OnClientMessage = s.Settings.OnClientMessage
 	s.SettingsW.OnUpstreamMessage = func(msg []byte) bool {
 		s.onNodeSettingsSync(msg)
@@ -1581,6 +1584,11 @@ func New(cfg Config) *Server {
 		return s.Bridge.HerdrLater(ctx, o)
 	}, Transcript: s.Bridge.HerdrTranscript, Hub: s.Bridge.HerdrB88, DB: s.DB, Idle: s.herdrIdle, SysInfo: s.herdrSysInfo(), StepSummaries: s.toolGroupSummaries} // G22: Idle; G120: SysInfo
 	s.herdrSvc.RemoteTree = s.herdrRemoteTree // G312
+	s.herdrSvc.FromPhone = func(r *http.Request) bool {
+		// Not mobilerelay.FromPhone: a paired desktop comes through the same
+		// tunnels as a phone, and shows this computer's chats.
+		return isPhoneRequest(r.Header) || s.revoked(r.Context(), r.Header)
+	}
 	// G136: the runtime first, so Register adds the routes it answers
 	// (G150: they were left to Node before).
 	s.herdrRT = s.herdrGoRuntime(herdr.RuntimeOptions{})

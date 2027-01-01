@@ -73,7 +73,7 @@ internal fun InboxCardFollows(app: AppModel, path: NavPath) {
 }
 
 private data class Shown(val row: InboxRow, val ask: InboxAsk?) {
-    val id get() = row.id + "|" + (ask?.id ?: "")
+    val id get() = row.place(ask)
 }
 
 @Composable
@@ -165,9 +165,10 @@ private fun CardButtons(app: AppModel, row: InboxRow, back: (Boolean) -> Unit) {
                     if (!menu) return@buildList
                     add(MenuItem(InboxL.previous, "chevron.left", enabled = inbox.canMove(-1)) { move(-1) })
                     add(MenuItem(InboxL.next, "chevron.right", enabled = inbox.canMove(1)) { move(1) })
-                    if (inbox.canAct(row) && !inbox.elsewhere) {
+                    val past = row.item.group == InboxItem.Group.Read
+                    if (inbox.canAct(row) && !inbox.elsewhere && (!past || row.item.back)) {
                         add(MenuItem.Divider)
-                        add(
+                        if (past) add(backMenu(inbox, row)) else add(
                             if (row.item.later > 0) MenuItem("Back to List", "arrow.uturn.backward") { inbox.wake(row) }
                             else laterMenu(inbox, row),
                         )
@@ -191,9 +192,11 @@ private fun InboxCard(app: AppModel, row: InboxRow, ask: InboxAsk?, nameLeft: (B
     val inbox = app.inbox
     val decides = row.item.group == InboxItem.Group.Decide
     val gone = inbox.elsewhere && inbox.current?.id == row.id
-    val foot = !decides || gone
+    // Of one that was read there is only the way back.
+    val past = row.item.group == InboxItem.Group.Read
+    val foot = gone || if (past) row.item.back else !decides
     // A board's card is accepted here, or goes back with words.
-    val card = row.item.card?.takeIf { !decides && !gone }
+    val card = row.item.card?.takeIf { !decides && !gone && !past }
     Column(Modifier.fillMaxSize()) {
         // Its foot stands on the keyboard itself.
         BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().then(if (card == null) Modifier.imePadding() else Modifier)) {
@@ -225,10 +228,10 @@ private fun InboxCard(app: AppModel, row: InboxRow, ask: InboxAsk?, nameLeft: (B
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
                 CardWords(app, row, ask, decides, gone) { nameHeight = it }
-                if (decides) Box(Modifier.padding(top = GAP).onSizeChanged { askHeight = it.height }) { Waits(app, row, ask, gone) }
+                if (decides) Box(Modifier.padding(top = GAP).onSizeChanged { askHeight = it.height }) { Waits(app, row, ask, gone, room) }
             }
         }
-        if (card != null) CardFoot(app, row, card) else if (foot) Foot(inbox, row, gone)
+        if (card != null) CardFoot(app, row, card) else if (foot) Foot(inbox, row, gone, past)
     }
 }
 
@@ -244,7 +247,11 @@ private fun CardWords(app: AppModel, row: InboxRow, ask: InboxAsk?, decides: Boo
         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Words(row.item.name, IosFont.title3.copy(fontWeight = FontWeight.SemiBold), Theme.Text.primary, Modifier.testTag("inboxTitle").onSizeChanged { nameHeight(it.height) }, maxLines = 2)
             Words(
-                listOfNotNull(InboxText.from(app, row), other, Lead.ago(row.item.at, halfMinute())).joinToString(" · "),
+                listOfNotNull(
+                    InboxText.from(app, row), other,
+                    if (row.item.group == InboxItem.Group.Read) InboxL.past + " " + Lead.ago(row.item.readAt, halfMinute())
+                    else Lead.ago(row.item.at, halfMinute()),
+                ).joinToString(" · "),
                 IosFont.footnote.copy(fontFeatureSettings = "tnum"), quiet, maxLines = 1,
             )
         }
@@ -322,15 +329,17 @@ private fun InboxPRRow(pr: InboxPR, open: () -> Unit) {
 /** The list's words, until the chat's come. */
 @Composable
 private fun Early(app: AppModel, row: InboxRow, asked: String) {
-    if ((row.item.preview.isEmpty() || row.item.kind == InboxItem.Kind.Pr) && row.item.group == InboxItem.Group.Review) {
+    if ((row.item.preview.isEmpty() || row.item.kind == InboxItem.Kind.Pr) && row.item.group != InboxItem.Group.Decide) {
         Box(Modifier.fillMaxWidth().padding(top = 48.dp), contentAlignment = Alignment.Center) { Spinner(SpinnerSize.small) }
     } else InboxText.about(app, row).takeIf { it != asked }?.let { Words(it, IosFont.body, Theme.Text.secondary) }
 }
 
 // ---- What it waits for ----
 
+/** What an ask is about takes a third of the [page] at most, so its answers
+ *  are there when it opens. */
 @Composable
-private fun Waits(app: AppModel, row: InboxRow, k: InboxAsk?, gone: Boolean) {
+private fun Waits(app: AppModel, row: InboxRow, k: InboxAsk?, gone: Boolean, page: Dp) {
     val inbox = app.inbox
     val focus = LocalFocusManager.current
     val acts = inbox.canAct(row)
@@ -350,6 +359,7 @@ private fun Waits(app: AppModel, row: InboxRow, k: InboxAsk?, gone: Boolean) {
                     enabled = acts && !gone,
                     kept = { inbox.keep(it, k, row) },
                     known = row.item.name,
+                    aboutRoom = (page * 0.3f).coerceAtLeast(120.dp),
                 ) { answers, n -> send(app, focus) { inbox.answer(k, answers, n) } }
             }
         } else {
@@ -442,15 +452,18 @@ private fun Ways(inbox: InboxModel, k: InboxAsk?, acts: Boolean, dismiss: (Inbox
 // ---- Its foot, where there is only something to read ----
 
 @Composable
-private fun Foot(inbox: InboxModel, row: InboxRow, gone: Boolean) {
+private fun Foot(inbox: InboxModel, row: InboxRow, gone: Boolean, past: Boolean) {
     Box(
         Modifier.fillMaxWidth().background(Theme.Surface.background).iosBottomSafeArea()
             .wrapContentWidth().widthIn(max = PAGE)
             .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 12.dp),
     ) {
-        if (gone) Capsule(if (inbox.deck.isEmpty()) "Back to List" else InboxL.next, Modifier.testTag("inboxNext")) {
+        if (gone) Capsule(if (inbox.waiting.isEmpty()) "Back to List" else InboxL.next, Modifier.testTag("inboxNext")) {
             Haptics.selection()
             inbox.skip()
+        } else if (past) Capsule(InboxL.putBack, Modifier.testTag("inboxPutBack"), filled = false, enabled = inbox.canAct(row)) {
+            Haptics.selection()
+            inbox.putBack(row)
         } else Capsule(if (inbox.hasMore) InboxL.doneNext else "Done", Modifier.testTag("inboxDone"), enabled = inbox.canAct(row)) {
             Haptics.selection()
             inbox.done(row)
@@ -462,7 +475,8 @@ private fun Foot(inbox: InboxModel, row: InboxRow, gone: Boolean) {
 private fun toastFoot(inbox: InboxModel, row: InboxRow?): Dp {
     val i = row?.item ?: return 12.dp
     return when {
-        i.group != InboxItem.Group.Review -> 12.dp
+        i.group == InboxItem.Group.Decide -> 12.dp
+        i.group == InboxItem.Group.Read -> if (i.back || inbox.elsewhere) 72.dp else 12.dp
         i.card == null || inbox.elsewhere -> 72.dp
         i.source == InboxItem.Source.Board -> 124.dp
         else -> 152.dp

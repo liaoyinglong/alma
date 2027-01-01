@@ -86,6 +86,17 @@ func TestInboxProse(t *testing.T) {
 		t.Fatal(g.read())
 	}
 
+	// Nor does a look that began before the answer was written down.
+	known, err := g.b.store.Proses(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := &inboxProse{at: known["alma:t1"].At}
+	g.b.readReply(inboxReply{key: "alma:t1", at: x.at}, x)
+	if g.read() != 1 {
+		t.Fatal(g.reads)
+	}
+
 	id, _ := g.firstAsk().Val("id").(string)
 	body := `{"ref":"alma:t1","ask":"` + id + `","answers":[{"selected":[1],"text":"Keep it small."}]}`
 	routetest.Obj(t, g.reg, "POST", "/api/inbox/answer", body, 200)

@@ -1,6 +1,6 @@
 ---
 name: inbox
-description: "Inbox: what waits for the user across all their chats, in one list — questions and approvals to decide, replies, pull requests and board cards to read. Use when the user asks what needs them, what is waiting, what they missed, or wants a morning round-up. Read-only."
+description: "Inbox: what waits for the user in all their chats, to decide or to read. Questions and approvals, replies, pull requests and board cards. Use when they ask what needs them or what they missed, or want a round-up. Read-only."
 allowed-tools:
   - Bash
 description-zh: "收件箱：把所有对话里等着用户的事汇总成一份：要决定的问题和批准，要看的回复、PR 和看板卡片（只读）"

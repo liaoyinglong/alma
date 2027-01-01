@@ -93,7 +93,7 @@ struct InboxCardPage: View {
         }
     }
 
-    private func cardID(_ row: InboxRow) -> String { row.id + "|" + (inbox.ask?.id ?? "") }
+    private func cardID(_ row: InboxRow) -> String { row.place(inbox.ask) }
     private func barName(_ row: InboxRow) -> String? { unnamed == cardID(row) ? row.item.name : nil }
 
     private func place(_ name: String?) -> some View {
@@ -133,8 +133,14 @@ struct InboxCardPage: View {
             Button { move(1) } label: { Label(String(localized: "inbox.next", defaultValue: "Next"), systemImage: "chevron.right") }
                 .disabled(!inbox.canMove(1))
             if inbox.canAct(row), !inbox.elsewhere {
-                Divider()
-                if row.item.later > 0 {
+                if row.item.group != .past || row.item.back { Divider() }
+                if row.item.group == .past {
+                    if row.item.back {
+                        Button { inbox.putBack(row) } label: {
+                            Label(String(localized: "inbox.putBack", defaultValue: "Put Back in Inbox"), systemImage: "arrow.uturn.backward")
+                        }
+                    }
+                } else if row.item.later > 0 {
                     Button { withAnimation(Motion.snappy) { inbox.wake(row) } } label: { Label("Back to List", systemImage: "arrow.uturn.backward") }
                 } else {
                     InboxLaterMenu(row: row)
@@ -150,7 +156,8 @@ struct InboxCardPage: View {
 
     /// Over the page's own buttons.
     private func toastFoot(_ row: InboxRow?) -> CGFloat {
-        guard let it = row?.item, it.group == .review else { return 12 }
+        guard let it = row?.item, it.group != .decide else { return 12 }
+        if it.group == .past { return it.back || inbox.elsewhere ? 72 : 12 }
         return it.card == nil || inbox.elsewhere ? 72 : it.source == .board ? 124 : 152
     }
 
@@ -185,6 +192,8 @@ private struct InboxCard: View {
     private var inbox: InboxModel { app.inbox }
     private var detail: InboxModel.Detail? { inbox.details[InboxModel.detailID(row, ask)] }
     private var decides: Bool { row.item.group == .decide }
+    /// Read, or dealt with: there is only the way back.
+    private var past: Bool { row.item.group == .past }
     private var gone: Bool { inbox.elsewhere && inbox.current?.id == row.id }
     private var acts: Bool { inbox.canAct(row) }
 
@@ -198,7 +207,7 @@ private struct InboxCard: View {
                         words
                         if decides {
                             Spacer(minLength: 0)
-                            waits
+                            waits(page.size.height)
                                 .id("ask")
                                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { askHeight = $0 }
                         }
@@ -220,7 +229,9 @@ private struct InboxCard: View {
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if gone || !decides && row.item.card == nil {
+            if past, !gone {
+                if row.item.back { foot }
+            } else if gone || !decides && row.item.card == nil {
                 foot
             } else if !decides, let card = row.item.card {
                 cardFoot(card)
@@ -250,7 +261,7 @@ private struct InboxCard: View {
                     .accessibilityIdentifier("inboxTitle")
                     .onGeometryChange(for: CGFloat.self) { $0.frame(in: .scrollView(axis: .vertical)).maxY } action: { titleFoot.moved(to: $0, nameLeft) }
                 TimelineView(.periodic(from: .now, by: 30)) { tl in
-                    Text(verbatim: from + " · " + Lead.ago(row.item.date, now: tl.date)).monospacedDigit()
+                    Text(verbatim: from + " · " + when(tl.date)).monospacedDigit()
                 }
                 .font(.footnote)
                 .foregroundStyle(Theme.Text.secondary)
@@ -319,11 +330,17 @@ private struct InboxCard: View {
     /// The list's words, until the chat's come.
     @ViewBuilder
     private var early: some View {
-        if row.item.preview.isEmpty || row.item.kind == .pr, row.item.group == .review {
+        if row.item.preview.isEmpty || row.item.kind == .pr, !decides {
             Spinner(size: .small).frame(maxWidth: .infinity).padding(.top, 48)
         } else if InboxChatRow.about(row, app) != asked {
             Text(InboxChatRow.about(row, app)).foregroundStyle(Theme.Text.secondary)
         }
+    }
+
+    /// Since when it waits, or when it was read.
+    private func when(_ now: Date) -> String {
+        guard past else { return Lead.ago(row.item.date, now: now) }
+        return String(localized: "inbox.read", defaultValue: "Read") + " " + Lead.ago(row.item.readDate, now: now)
     }
 
     private var from: String {
@@ -334,8 +351,9 @@ private struct InboxCard: View {
 
     // MARK: What it waits for
 
-    @ViewBuilder
-    private var waits: some View {
+    /// What it is about takes a third of the page at most, so the answers are
+    /// there when it opens.
+    private func waits(_ page: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             if let k = ask {
                 whose(k)
@@ -344,7 +362,7 @@ private struct InboxCard: View {
                 }
                 if let a = k.ask, !k.readOnly {
                     LeadAskCard(ask: a, sending: sending(k), draft: inbox.draft(k, on: row), sendTitle: sendTitle, known: row.item.name,
-                                kept: { inbox.keep($0, of: k, on: row) }) { answers, n in
+                                aboutRoom: max(120, page * 0.3), kept: { inbox.keep($0, of: k, on: row) }) { answers, n in
                         send { await inbox.answer(k, answers, option: n) }
                     }
                     .disabled(!acts || gone)
@@ -500,8 +518,16 @@ private struct InboxCard: View {
                 Button {
                     Haptics.selection()
                     inbox.skip()
-                } label: { InboxCapsule(title: Text(inbox.deck.isEmpty ? String(localized: "Back to List") : String(localized: "inbox.next", defaultValue: "Next"))) }
+                } label: { InboxCapsule(title: Text(inbox.waiting.isEmpty ? String(localized: "Back to List") : String(localized: "inbox.next", defaultValue: "Next"))) }
                     .accessibilityIdentifier("inboxNext")
+            } else if past {
+                Button {
+                    Haptics.selection()
+                    inbox.putBack(row)
+                } label: { InboxCapsule(title: Text(String(localized: "inbox.putBack", defaultValue: "Put Back in Inbox")), filled: false) }
+                    .disabled(!acts)
+                    .opacity(acts ? 1 : 0.4)
+                    .accessibilityIdentifier("inboxPutBack")
             } else {
                 Button {
                     Haptics.selection()

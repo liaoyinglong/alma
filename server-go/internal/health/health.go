@@ -21,6 +21,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/httpx"
 	"github.com/yetone/alma/server-go/internal/jsonx"
 	"github.com/yetone/alma/server-go/internal/lazyre"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 )
 
 // Group is the route group's kill-switch name.
@@ -104,6 +105,11 @@ func (s *Service) Get(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) 
 	}
 	if s.DAlmaShared {
 		o.Set("dAlmaShared", true)
+	}
+	// This Alma answers the others for its own chats, followed live
+	// (herdr/farstate.go, farsockets.go). They look for it before they ask.
+	if !liteprofile.Enabled() {
+		o.Set("far", 1)
 	}
 	if s.Daemon {
 		// Tells the desktop app (sidecar fa6Claim) this server is the user's

@@ -22,6 +22,12 @@ func TestWaiting(t *testing.T) {
 	if _, err := r.update(str(c, "id"), "column", "done"); err != "" {
 		t.Fatal(err)
 	}
+	if a := r.svc.AnyCard(str(c, "id")); a == nil || a.Title != "Dark mode" || a.Reply != "Added." || a.BoardID != b {
+		t.Fatalf("a card that waits no more: %+v", a)
+	}
+	if a := r.svc.AnyCard("gone"); a != nil {
+		t.Fatalf("%+v", a)
+	}
 	r.add(b, "title", "By hand", "column", "review")
 	if w := r.svc.Waiting(); len(w) != 0 {
 		t.Fatalf("%+v", w)

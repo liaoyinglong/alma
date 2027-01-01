@@ -11,9 +11,19 @@ import me.yetone.alma.support.JsonValue
 
 /** GET /api/inbox, and what every write answers with. [json]: as it came,
  *  for the copy on disk (InboxFeed). */
-class InboxList private constructor(val rev: Double, val items: List<InboxItem>, val json: JsonValue) {
-    override fun equals(other: Any?) = other is InboxList && other.rev == rev && other.items == items
-    override fun hashCode() = 31 * rev.hashCode() + items.hashCode()
+class InboxList private constructor(
+    val rev: Double, val items: List<InboxItem>, val json: JsonValue,
+    /** What was read or dealt with, for looking at it again; not in [items]. */
+    val read: List<InboxItem>,
+    /** Which computer's agents these are: [InboxItem.Open.mesh] begins with
+     *  it. Empty from an Alma that doesn't say. */
+    val core: String,
+    /** This Alma can say once a day what waits ([AppSettings.inboxReminder]). */
+    val daily: Boolean,
+) {
+    override fun equals(other: Any?) =
+        other is InboxList && other.rev == rev && other.items == items && other.read == read && other.core == core && other.daily == daily
+    override fun hashCode() = 31 * (31 * rev.hashCode() + items.hashCode()) + read.hashCode()
 
     companion object {
         /** Null when it isn't an inbox: an older Alma answers a route it
@@ -21,18 +31,21 @@ class InboxList private constructor(val rev: Double, val items: List<InboxItem>,
         fun from(j: JsonValue?, lite: Boolean = !me.yetone.alma.LiteProfile.personalAvailable): InboxList? {
             val items = j?.get("items")?.array ?: return null
             val rev = j["rev"]?.double ?: return null
-            val parsed = items.mapNotNull { InboxItem.from(it) }
-            // The phone may attach to the original Full server. Keep only ordinary chat rows.
-            val visible = if (lite) parsed.mapNotNull { item ->
-                if (item.source != InboxItem.Source.Alma || !item.key.startsWith("alma:")) return@mapNotNull null
-                val asks = item.asks.filter {
-                    it.ref == item.key && (it.ask?.source == LeadAsk.Source.Question || it.ask?.source == LeadAsk.Source.Approval)
-                }
-                if (item.group == InboxItem.Group.Decide && asks.isEmpty()) return@mapNotNull null
-                if (item.kind in setOf(InboxItem.Kind.Card, InboxItem.Kind.Legion, InboxItem.Kind.Run, InboxItem.Kind.Screen)) return@mapNotNull null
-                item.copy(asks = asks, card = null, lead = false)
-            } else parsed
-            return InboxList(rev, visible, j)
+            fun visible(rows: List<JsonValue>): List<InboxItem> {
+                val parsed = rows.mapNotNull { InboxItem.from(it) }
+                // The phone may attach to the original Full server. Keep only ordinary chat rows.
+                return if (lite) parsed.mapNotNull { item ->
+                    if (item.source != InboxItem.Source.Alma || !item.key.startsWith("alma:")) return@mapNotNull null
+                    val asks = item.asks.filter {
+                        it.ref == item.key && (it.ask?.source == LeadAsk.Source.Question || it.ask?.source == LeadAsk.Source.Approval)
+                    }
+                    if (item.group == InboxItem.Group.Decide && asks.isEmpty()) return@mapNotNull null
+                    if (item.kind in setOf(InboxItem.Kind.Card, InboxItem.Kind.Legion, InboxItem.Kind.Run, InboxItem.Kind.Screen)) return@mapNotNull null
+                    item.copy(asks = asks, card = null, lead = false)
+                } else parsed
+            }
+            return InboxList(rev, visible(items), j, visible(j["read"]?.array.orEmpty()),
+                j["core"]?.string ?: "", j["daily"]?.bool == true)
         }
     }
 }
@@ -63,8 +76,13 @@ data class InboxItem(
     val pr: InboxPR? = null,
     /** Looked at, and still waiting: quiet until something changes. */
     val seen: Boolean = false,
+    /** When it was read or dealt with, Unix ms; 0 while it waits. */
+    val readAt: Long = 0,
+    /** Read, and can go back to the list. */
+    val back: Boolean = false,
 ) {
-    enum class Group { Decide, Review }
+    /** [Read] is kept for looking at it again: none of it waits. */
+    enum class Group { Decide, Review, Read }
     enum class Source { Alma, Bot, Herdr, Board }
     enum class Kind { Question, Approval, Screen, Expired, Legion, Run, Reply, Failed, Card, Pr }
 
@@ -72,6 +90,8 @@ data class InboxItem(
         val threadId: String = "", val pane: String = "", val tab: String = "", val workspace: String = "",
         /** A card with no chat of its own opens on its board. */
         val boardId: String = "", val cardId: String = "",
+        /** An agent's chat, the same on every computer that shows it. */
+        val mesh: String = "",
     )
 
     val scheduled: Boolean get() = title.startsWith(CRON) && title.length > CRON.length
@@ -107,8 +127,9 @@ data class InboxItem(
                 j["at"]?.double?.toLong() ?: 0, j["later"]?.double?.toLong() ?: 0, j["lead"]?.bool ?: false,
                 (j["asks"]?.array ?: emptyList()).mapNotNull { InboxAsk.from(it) },
                 Open(o?.get("threadId")?.string ?: "", o?.get("pane")?.string ?: "", o?.get("tab")?.string ?: "", o?.get("workspace")?.string ?: "",
-                    o?.get("boardId")?.string ?: "", o?.get("cardId")?.string ?: ""),
+                    o?.get("boardId")?.string ?: "", o?.get("cardId")?.string ?: "", o?.get("mesh")?.string ?: ""),
                 InboxBoardCard.from(j["card"]), InboxPR.from(j["pr"]), j["seen"]?.bool ?: false,
+                j["readAt"]?.double?.toLong() ?: 0, j["back"]?.bool ?: false,
             )
         }
     }
