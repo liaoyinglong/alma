@@ -113,6 +113,15 @@ func (a *App) sideDiffSelectionBar(c *ui.Context, p *theme.Palette, s *sideDiffS
 		if artGBtn(c.Key("copy"), p, artGOutline, 26, 8, false, nil, false, "Copy selection", false).Clicked() {
 			c.WriteClipboard(selected.text)
 		}
+		if s.reviewScope.valid() && s.ownerThread == a.current && selected.contiguous &&
+			artGBtn(c.Key("review"), p, artGOutline, 26, 8, false, nil, false, "Review", false).Clicked() {
+			anchor := reviewDiffSelection(s, rows, s.selection.anchor, s.selection.end, s.selection.before)
+			if anchor.valid() {
+				a.reviewOpen(s.reviewScope, anchor)
+			} else {
+				a.showToast("Select a contiguous supplied line range")
+			}
+		}
 		composer := s.ownerThread == a.current && (a.current != "" || a.hdQuoteDraft() != nil)
 		if composer && selected.actual && artGBtn(c.Key("quote"), p, artGGhost, 26, 8, false, nil, false, "Quote selection", false).Clicked() {
 			q := &tkQuote{filePath: s.doc.path, content: selected.quote, start: selected.start, end: selected.end, diff: selected.diff}

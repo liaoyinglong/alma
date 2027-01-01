@@ -178,6 +178,9 @@ func (a *App) composer(c *ui.Context, p *theme.Palette, home bool) {
 	}
 	form.Children(func() {
 		if !home && !a.qwQuickChat() {
+			a.reviewQueue(c, p, a.reviewScopeFor(key))
+		}
+		if !home && !a.qwQuickChat() {
 			// Chat.tsx's composerOverlay: snow piling on the card's top edge
 			// (top -14, inset-x -4, 42 tall), drawn only while it snows.
 			ui.Box(c.Key("cmp-snow")).Absolute().Top(-14).Left(-4).Right(-4).Height(42).PassThrough().Children(func() {
