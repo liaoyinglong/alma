@@ -627,7 +627,11 @@ func artDiffFileCount(raw []json.RawMessage) int {
 		if json.Unmarshal(r, &ch) != nil || ch.FilePath == "" {
 			continue
 		}
-		seen[ch.FilePath] = true
+		key := ch.FilePath
+		if sideDiffLite() && !webBuild {
+			key = changeFileKey(key)
+		}
+		seen[key] = true
 	}
 	m.first, m.n, m.out = first, len(raw), len(seen)
 	return m.out
