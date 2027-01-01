@@ -7,6 +7,7 @@ package app
 // on Refresh.
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 	"time"
@@ -28,12 +29,12 @@ type artDiffState struct {
 	restoreY float32 // the remembered scroll, applied once the rows are in
 
 	// parsed rows, cached by the raw slice they came from
-	rawLen  int
-	raw0    string
-	changes []artDiffChange
-	files   []artDiffFile // changes by file, in the order first touched
-	diffs   map[string]*artDiffResult
-	nextAt  time.Time // the 5s refreshInterval (artifacts_a3.go)
+	rawSnapshot []json.RawMessage
+	changes     []artDiffChange
+	files       []artDiffFile // changes by file, in the order first touched
+	diffs       map[string]*artDiffResult
+	nextAt      time.Time // the 5s refreshInterval (artifacts_a3.go)
+	tree        changeTreeState
 }
 
 // artDiffChange is a ThreadFileChange row.
@@ -47,6 +48,7 @@ type artDiffChange struct {
 	NewString       string  `json:"newString"`
 	ReplaceAll      bool    `json:"replaceAll"`
 	ToolCallID      string  `json:"toolCallId"`
+	revision        string
 }
 
 func (ch *artDiffChange) key() string { return ch.Type + "-" + ch.FilePath + "-" + ch.ToolCallID }
@@ -65,14 +67,19 @@ func (f *artDiffFile) key() string { return "file-" + f.path }
 // artDiffGroup groups changes by path, keeping the order each path first
 // shows up in.
 func artDiffGroup(changes []artDiffChange) []artDiffFile {
+	return artDiffGroupBy(changes, func(p string) string { return p })
+}
+
+func artDiffGroupBy(changes []artDiffChange, key func(string) string) []artDiffFile {
 	var files []artDiffFile
 	at := map[string]int{}
 	for i := range changes {
 		ch := &changes[i]
-		j, ok := at[ch.FilePath]
+		id := key(ch.FilePath)
+		j, ok := at[id]
 		if !ok {
 			j = len(files)
-			at[ch.FilePath] = j
+			at[id] = j
 			files = append(files, artDiffFile{path: ch.FilePath})
 		}
 		files[j].changes = append(files[j].changes, ch)
@@ -120,6 +127,7 @@ func (st *artDiffState) bind(a *App, s *artState) {
 			st.expanded[k] = v
 		}
 		st.restoreY = m.y
+		st.tree.closed, st.tree.hide = m.closed, m.hide
 	}
 	a.artDiffFetch(s)
 }
@@ -134,6 +142,8 @@ func (st *artDiffState) leave(a *App, s *artState) {
 type artDiffMem struct {
 	expanded map[string]bool
 	y        float32
+	closed   map[string]bool
+	hide     bool
 }
 
 // artTabMemCap bounds how many threads or workspaces the tabs remember.
@@ -150,7 +160,7 @@ func (st *artDiffState) remember(s *artState) {
 	if st.restoreY > 0 {
 		y = st.restoreY // never laid out since it came back
 	}
-	s.diffMem[st.thread] = artDiffMem{expanded: st.expanded, y: y}
+	s.diffMem[st.thread] = artDiffMem{expanded: st.expanded, y: y, closed: st.tree.closed, hide: st.tree.hide}
 	artMemTrim(s.diffMem, st.thread)
 }
 
@@ -202,28 +212,50 @@ func (a *App) artDiffFetch(s *artState) {
 // artDiffParse reads the raw rows, reusing the last parse while the poll
 // hands back the same rows.
 func (st *artDiffState) parse(raw []json.RawMessage) []artDiffChange {
-	first := ""
-	if len(raw) > 0 {
-		first = string(raw[len(raw)-1])
+	same := st.changes != nil && len(st.rawSnapshot) == len(raw)
+	if same {
+		for i := range raw {
+			if !bytes.Equal(st.rawSnapshot[i], raw[i]) {
+				same = false
+				break
+			}
+		}
 	}
-	if st.changes != nil && st.rawLen == len(raw) && st.raw0 == first {
+	if same {
 		return st.changes
 	}
-	st.rawLen, st.raw0 = len(raw), first
+	// Fetches replace immutable raw messages; keep slice headers, not a
+	// duplicate of every source snapshot. A frame with unchanged bytes is cheap.
+	st.rawSnapshot = append([]json.RawMessage(nil), raw...)
+	st.tree.root = nil
+	st.diffs = map[string]*artDiffResult{}
 	st.changes = make([]artDiffChange, 0, len(raw))
 	for _, r := range raw {
 		var ch artDiffChange
 		if json.Unmarshal(r, &ch) == nil && ch.FilePath != "" {
+			canonical, _ := json.Marshal(ch)
+			ch.revision = changeDigest(canonical)
 			st.changes = append(st.changes, ch)
 		}
 	}
-	st.files = artDiffGroup(st.changes)
+	if sideDiffLite() && !webBuild {
+		st.files = artDiffGroupBy(st.changes, changeFileKey)
+	} else {
+		st.files = artDiffGroup(st.changes)
+	}
 	return st.changes
 }
 
 // diff is computeLineDiff for a row, cached by its key.
 func (st *artDiffState) diff(ch *artDiffChange) *artDiffResult {
-	k := ch.key()
+	k := ch.revision
+	if k == "" {
+		b, _ := json.Marshal(ch)
+		k = changeDigest(b)
+	}
+	if st.diffs == nil {
+		st.diffs = map[string]*artDiffResult{}
+	}
 	if d := st.diffs[k]; d != nil {
 		return d
 	}
@@ -348,6 +380,10 @@ func (a *App) artChangesTab(c *ui.Context, p *theme.Palette, s *artState) {
 	if st.restoreY > 0 && st.loaded {
 		st.sc.Y, st.restoreY = st.restoreY, 0
 	}
+	if sideDiffLite() && !webBuild {
+		a.artChangesTree(c, p, s)
+		return
+	}
 	ui.Scroll(c.Key("art-diff-scroll")).TrackScroll(&st.sc).Grow(1).Shrink(1).MinHeight(0).FillWidth().Children(func() {
 		ui.Column(c).FillWidth().MinWidth(0).Children(func() {
 			for i := range st.files {
@@ -452,21 +488,7 @@ func (a *App) artDiffItem(c *ui.Context, p *theme.Palette, s *artState, f *artDi
 		})
 		if b.Clicked() {
 			if sideDiffLite() {
-				var rs []sideDiffRecord
-				for _, ch := range f.changes {
-					old, next := w2DiffSides(ch)
-					scope := "Recorded file snapshots"
-					if ch.Type == "edit" {
-						scope = "Recorded edit excerpt · relative line numbers"
-					} else if ch.PreviousContent == nil {
-						scope = "Recorded new file"
-					}
-					rs = append(rs, sideDiffRecord{path: ch.FilePath, scope: scope, old: old, next: next, start: 1, cached: st.changeDiff(ch)})
-				}
-				a.sideDiffOpenRecords(rs)
-				if a.sideDiff != nil && (s.threadID != a.current || s.wsID != a.sideDiff.reviewScope.Workspace || s.wsPath != a.sideDiff.reviewScope.Root) {
-					a.sideDiff.reviewScope = reviewScope{}
-				}
+				a.artDiffOpenFile(s, f)
 			} else if open {
 				delete(st.expanded, k)
 			} else {
@@ -501,6 +523,27 @@ func (a *App) artDiffItem(c *ui.Context, p *theme.Palette, s *artState, f *artDi
 			})
 		})
 	})
+}
+
+// artDiffOpenFile preserves the same recorded snapshots and comment ownership
+// regardless of whether the file row is in the flat list or Changes tree.
+func (a *App) artDiffOpenFile(s *artState, f *artDiffFile) {
+	st := &s.diff
+	var rs []sideDiffRecord
+	for _, ch := range f.changes {
+		old, next := w2DiffSides(ch)
+		scope := "Recorded file snapshots"
+		if ch.Type == "edit" {
+			scope = "Recorded edit excerpt · relative line numbers"
+		} else if ch.PreviousContent == nil {
+			scope = "Recorded new file"
+		}
+		rs = append(rs, sideDiffRecord{path: ch.FilePath, scope: scope, old: old, next: next, start: 1, cached: st.changeDiff(ch)})
+	}
+	a.sideDiffOpenRecords(rs)
+	if a.sideDiff != nil && (s.threadID != a.current || s.wsID != a.sideDiff.reviewScope.Workspace || s.wsPath != a.sideDiff.reviewScope.Root) {
+		a.sideDiff.reviewScope = reviewScope{}
+	}
 }
 
 // changeDiff is a change's line diff: an edit's, or a rewrite's against
