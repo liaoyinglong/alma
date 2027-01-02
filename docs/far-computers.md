@@ -73,6 +73,19 @@ computer's own chats started it, nested under that chat.
 Desktop `hds_once.go` (the sidebar and ⌘K), `AgentFleet.swift`,
 `AgentFleet.kt`.
 
+With one computer picked, its list leaves out what runs on the other paired
+computers, for the same reason: they have a list of their own to pick. That
+also goes while such a computer is away, so its `machine_id` is remembered.
+Three things stay:
+
+- a tab that also has a terminal of this computer's own;
+- a chat that one of this computer's own chats started there, nested under it;
+- the chats of a computer that is only connected and not paired, or whose
+  Alma doesn't send a `machine_id`. They have no other place to be seen.
+
+Desktop `hds_here.go` with `Snapshot.WithoutCores` (`herdr/mesh.go`), iOS and
+Android `AgentFleet.elsewhere`.
+
 It is also told once. On the desktop one computer speaks for each terminal
 (`herdr/mesh.go`): its own while it answers, else one that reaches it.
 Notifications and the Dock number go by that, and reading a chat marks it read

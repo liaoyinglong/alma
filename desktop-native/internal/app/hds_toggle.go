@@ -132,7 +132,7 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 	side := r.hdsShownSide() // an agent opened from Alma's sidebar keeps it (hds_merge.go)
 	waiting := 0
 	if side != hdsSideHerdr {
-		if sel := r.hdsSelected(); sel.Store != nil {
+		if sel := r.hdsHere(r.hdsSelected()); sel.Store != nil {
 			waiting = herdr.AttentionCount(&sel.State)
 		}
 	}
@@ -159,7 +159,7 @@ func (a *App) hdsToggle(c *ui.Context, p *theme.Palette, top float32) {
 		ui.Row(c.Key("hds-tabs")).FillWidth().Gap(2).AlignItems(ui.Center).Children(func() {
 			var sel hdsSel
 			if side == hdsSideHerdr {
-				sel = r.hdsSelected()
+				sel = r.hdsHere(r.hdsSelected())
 			}
 			switch ws := r.hdsOneSpace(sel); {
 			case tabs:

@@ -88,7 +88,12 @@ struct SettingsView: View {
             }
         case .connecting: Text("Connecting…").foregroundStyle(.secondary)
         // One line: the row under Connection has the rest.
-        case .offline(let m): Text(app.relaySignInBlocks ? app.relaySignIn?.title ?? m : m).foregroundStyle(Theme.Status.waiting)
+        case .offline(let m):
+            switch app.trouble {
+            case .computerAway?: Text(app.pairing.map { app.offlineLine($0.id) } ?? m).foregroundStyle(Theme.Status.waiting)
+            case .phoneOffline?: Text("No internet on this phone").foregroundStyle(Theme.Status.waiting)
+            default: Text(app.relaySignInBlocks ? app.relaySignIn?.title ?? m : m).foregroundStyle(Theme.Status.waiting)
+            }
         case .unpaired: Text("Not paired").foregroundStyle(.secondary)
         }
     }
@@ -227,7 +232,7 @@ struct SettingsView: View {
                                     } else if let state = app.presence[p.id] {
                                         HStack(spacing: 5) {
                                             presenceDot(state == .online ? Theme.Status.done : Color(.systemGray3))
-                                            Text(state == .online ? "Online" : "Offline")
+                                            Text(state == .online ? String(localized: "Online") : app.offlineLine(p.id))
                                                 .font(.footnote).foregroundStyle(.secondary).lineLimit(1)
                                         }
                                     } else {

@@ -423,7 +423,7 @@ func TestSideDiffInlineNarrowNative(t *testing.T) {
 	old, next := sideDiffFixtureText()
 	tt := ui.NewTester(func(c *ui.Context) {
 		ui.Column(c).Fill().Background(p.Background).Padding(16).Children(func() {
-			a.w6DiffView(c, p, "side-diff-inline", old, next, "src/http/request.ts", 7, false)
+			a.w6DiffChanges(c, p, "side-diff-inline", []hdcChange{{old: old, new: next, at: diffAt{line: 7}}}, w6DiffOpts{path: "src/http/request.ts"})
 		})
 		a.sideDiffOverlay(c, p)
 	}, 600, 720)
@@ -487,7 +487,7 @@ func TestSideDiffAllEntryPoints(t *testing.T) {
 	edit := rfPart(t, `{"type":"tool-Edit","toolCallId":"edit-fixture","state":"output-available","input":{"file_path":"src/example.ts","old_string":"const recordBefore = 1;\n","new_string":"const recordAfter = 2;\n"},"output":{"file_path":"src/example.ts","replacements":1,"start_line":14}}`)
 	write := rfPart(t, `{"type":"tool-Write","toolCallId":"write-fixture","state":"output-available","input":{"file_path":"src/example.ts","content":"const recordAfter = 2;\n"},"output":"ok"}`)
 	acp := rfPart(t, `{"type":"tool-update","toolCallId":"acp-fixture","state":"output-available","input":{},"output":[{"type":"diff","path":"src/example.ts","oldText":"const recordBefore = 1;\n","newText":"const recordAfter = 2;\n"}]}`)
-	f := hdcChangedFile{path: file, add: 2, del: 2, changes: []hdcChange{{old, next}, {"const recordAfter = 2;\n", "const recordFinal = 3;\n"}}}
+	f := hdcChangedFile{path: file, add: 2, del: 2, changes: []hdcChange{{old: old, new: next}, {old: "const recordAfter = 2;\n", new: "const recordFinal = 3;\n"}}}
 	tests := []struct {
 		name, click string
 		draw        func(*App, *ui.Context, *theme.Palette)

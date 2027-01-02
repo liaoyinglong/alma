@@ -121,6 +121,7 @@ struct AlmaApp: App {
                 ComposerDrafts.flush()
                 AgentComposerDrafts.flush()
                 AppPresence.wentToBackground()
+                if app.status == .online, let id = app.pairing?.id { LastOnline.note(id) }
                 LaunchGuard.shared.sceneLeft(toBackground: true)
             default: LaunchGuard.shared.sceneLeft(toBackground: false)
             }

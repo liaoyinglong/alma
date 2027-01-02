@@ -24,6 +24,7 @@ type sideDiffCell struct {
 	index              int
 	noEOL              bool
 	markStart, markEnd int
+	marks              []diffMark
 }
 
 type sideDiffRow struct {
@@ -141,6 +142,13 @@ func (d *sideDiffDoc) appendHunk(lines []artGLine, oldN, newN int, noEOL map[int
 			if pair.old >= 0 && pair.new >= 0 {
 				a, b := artExpandTabs(dels[pair.old].text), artExpandTabs(adds[pair.new].text)
 				dels[pair.old].markStart, dels[pair.old].markEnd, adds[pair.new].markStart, adds[pair.new].markEnd = sideDiffChangedRange(a, b)
+				// Compare individual words within an already-paired line.
+				// Avoid the token-level LCS for bulk/giant replacements.
+				if len(lines) <= diffPairMost {
+					left, right := w6DiffLine{text: a}, w6DiffLine{text: b}
+					diffMarkPair(&left, &right)
+					dels[pair.old].marks, adds[pair.new].marks = left.mark, right.mark
+				}
 			}
 			if pair.old >= 0 {
 				r.left = dels[pair.old]

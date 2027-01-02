@@ -56,6 +56,7 @@ func ux58Ends(items []herdr.ChatItem, working bool) map[string]ux58End {
 	var turnUser *herdr.ChatItem
 	flush := func() {
 		if lastID != "" {
+			chg.settle()
 			e := ux58End{text: strings.Join(texts, "\n\n"), at: lastAt, files: chg.files, user: turnUser}
 			if !start.IsZero() && last.After(start) {
 				e.worked = last.Sub(start)

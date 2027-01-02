@@ -2070,7 +2070,7 @@ private struct AgentChatView: View {
         .task(id: asking) { await readAsk() }
         .task(id: "\(pane.id)|\(pane.agent ?? "")|\(pane.agentStatus)") { await watchScreenAsk() }
         .task(id: answered) { await watchAnswered() }
-        .task(id: "\(pane.agentStatus == .blocked)|\(subagents.suffix(8).compactMap(\.tool?.id))") { await watchSubagentCalls() }
+        .task(id: "\(pane.agentStatus == .blocked)|\(askableSubagents)") { await watchSubagentCalls() }
         .task(id: "\(app.connectionGeneration)|\(pane.id)|\(pane.sessionID ?? "")|\(pane.agentStatus)") { await readStatusLine() }
         .onChange(of: pane.agentStatus, initial: true) { model.setWorking(pane.agentStatus == .working) }
         .onChange(of: pane.agentStatus) { model.nudge() }
@@ -2407,14 +2407,19 @@ private struct AgentChatView: View {
         return AgentPlan.fromTodos(model.todos) ?? AgentPlan.latest(in: model.items)
     }
 
-    /// Subagents still at work in this turn, oldest first.
-    private var subagents: [HerdrChatItem] {
+    /// Subagents still at work in this turn, oldest first, each followed by
+    /// the ones it started.
+    private var subagents: [SubagentNode] {
         #if DEBUG
         // Subagents at work for a simulator run: ALMA_DEV_SUBAGENTS=3.
-        if let n = ProcessInfo.processInfo.environment["ALMA_DEV_SUBAGENTS"].flatMap(Int.init) { return HerdrChatItem.devSubagents(n) }
+        if let n = ProcessInfo.processInfo.environment["ALMA_DEV_SUBAGENTS"].flatMap(Int.init) { return SubagentNode.rows(own: HerdrChatItem.devSubagents(n), nested: []) }
         #endif
-        return model.items.filter(\.isRunningSubagent)
+        return SubagentNode.rows(own: model.items.filter(\.isRunningSubagent), nested: model.nestedSubagents)
     }
+
+    /// The newest ones that may be asking the person something: one that
+    /// waits for its own asks nothing.
+    private var askableSubagents: [String] { subagents.filter { !$0.waiting }.suffix(8).map(\.id) }
 
     /// The latest turn's tool calls with no result yet: a question waiting
     /// for its answer, a command for its permission.
@@ -2427,7 +2432,7 @@ private struct AgentChatView: View {
     /// transcript, not the pane's, and the screen draws it cut short, with
     /// a panel beside it running into its rows.
     private func watchSubagentCalls() async {
-        let ids = subagents.suffix(8).compactMap(\.tool?.id)
+        let ids = askableSubagents
         let backend = agents.backend
         guard pane.agentStatus == .blocked, !ids.isEmpty else {
             subagentCalls = []

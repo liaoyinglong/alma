@@ -837,7 +837,7 @@ func (a *App) hdsWsDrop(sel hdsSel, ws herdr.Workspace) {
 	}
 	s.wsDropped = time.Now()
 	var all, order []string
-	for _, w := range sel.State.Snapshot.Workspaces {
+	for _, w := range sel.whole().State.Snapshot.Workspaces {
 		all = append(all, w.ID)
 	}
 	for _, id := range d.order {

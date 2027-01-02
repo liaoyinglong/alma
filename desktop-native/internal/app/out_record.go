@@ -98,10 +98,11 @@ func (a *App) outRecord(c *ui.Context, p *theme.Palette, st *outPanelSt, note st
 		return
 	}
 	if sideDiffLite() {
-		rs := make([]sideDiffRecord, len(f.changes))
+		changes := make([]hdcChange, len(f.changes))
 		for i, ch := range f.changes {
-			rs[i] = sideDiffRecord{path: f.path, scope: "Recorded output excerpt · relative line numbers", old: ch.old, next: ch.new, start: 1}
+			changes[i] = ch.hdcChange
 		}
+		rs := sideDiffChanges(f.path, changes)
 		ui.Column(c).FillWidth().Padding(11.375, 9.75).Gap(6.5).Children(func() {
 			outNote(c, p, note)
 			a.sideDiffSummaryRecords(c, p, f.id(), f.path, f.add, f.del, rs)
@@ -128,10 +129,11 @@ func (a *App) outRecord(c *ui.Context, p *theme.Palette, st *outPanelSt, note st
 						FontSize(textXs).LineHeight(lhXs).TextColor(p.MutedForeground)
 				})
 			}
-			for j := from; j < len(f.changes); j++ {
-				ch := f.changes[j]
-				a.w6DiffView(c, p, "out:"+f.id()+"#"+strconv.Itoa(j), ch.old, ch.new, f.path, 1, true)
+			changes := make([]hdcChange, 0, len(f.changes)-from)
+			for _, ch := range f.changes[from:] {
+				changes = append(changes, ch.hdcChange)
 			}
+			a.w6DiffChanges(c, p, "out:"+f.id(), changes, w6DiffOpts{path: f.path, bare: true, done: true, rows: diffListRows})
 		})
 	})
 }

@@ -29,10 +29,10 @@ func (a *App) hdsPickProject(sel hdsSel, id string) {
 		return
 	}
 	act := sel.Activity.State()
-	list := a.hdsConversations(sel, &act, id)
+	list := a.hdsConversations(a.hdsHere(sel), &act, id)
 	shown := a.hds.shownPane
 	if shown == "" && isPane && routeHost == host && routePane != "" && routePane != "screen" {
-		if p := sel.State.Snapshot.FindPane(routePane); p != nil {
+		if p := sel.whole().State.Snapshot.FindPane(routePane); p != nil {
 			shown = p.ID
 		}
 	}
