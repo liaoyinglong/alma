@@ -532,6 +532,7 @@ jobs:
             ${{ runner.temp }}/lite-android-instrumentation.txt
             ${{ runner.temp }}/lite-android-instrumentation-full.txt
             ${{ runner.temp }}/lite-android-runtime-diagnostics.txt
+            ${{ runner.temp }}/lite-android-health-diagnostics/
             ${{ runner.temp }}/lite-android-visual-diagnostics/
             ${{ runner.temp }}/alma-emulator.log
             ${{ runner.temp }}/alma-android-network-*.txt

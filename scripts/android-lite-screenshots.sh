@@ -39,10 +39,44 @@ if [[ "${1:-}" == --all ]]; then
   # assert the complete runner verdict; a lost emulator is still a failure.
   classes=me.yetone.alma.LiteSurfaceTest,me.yetone.alma.chat.AttachmentChipsTest,me.yetone.alma.app.ApprovalActionsTest,me.yetone.alma.relay.ResumeTunnelTest,me.yetone.alma.artifacts.ScreenFitFirstTest,me.yetone.alma.artifacts.ScreenKeysPadTest
   result="$RUNNER_TEMP/lite-android-instrumentation-full.txt"
+  # Diagnostic-only: capture health *before* adb disappears. The original
+  # 13-test invocation, timeout, offline guard and verdict remain unchanged.
+  # No root, account data, process arguments or app payloads are requested.
+  health="$RUNNER_TEMP/lite-android-health-diagnostics"
+  health_pids=()
+  if mkdir -p "$health"; then
+    (
+      set +e
+      for ((sample=0; sample<160; sample++)); do
+        date -u +'%FT%TZ'
+        grep -E '^(MemTotal|MemAvailable|SwapTotal|SwapFree|Committed_AS):' /proc/meminfo
+        for f in /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.events /proc/pressure/memory /proc/pressure/cpu; do
+          if [[ -r "$f" ]]; then printf '%s\n' "$f"; cat "$f"; fi
+        done
+        # Names and resource counts only, not process arguments or environment.
+        ps -eo pid,ppid,comm,rss,%mem,%cpu --sort=-rss | head -n 18
+        timeout 2s adb devices -l
+        echo ---
+        sleep 3
+      done
+    ) > "$health/host-samples.txt" 2>&1 &
+    health_pids+=("$!")
+    # System crash/OOM/transport tags only, from this disposable offline AVD.
+    (
+      ulimit -f 4096
+      exec timeout -k 3s 8m "${device[@]}" logcat -b system -b crash -b main -v threadtime \
+        -T 1 AndroidRuntime:E ActivityManager:W ActivityTaskManager:W lmkd:I lowmemorykiller:I Watchdog:W art:E adbd:W SystemServer:W libc:F '*:S'
+    ) > "$health/guest-system.txt" 2>&1 &
+    health_pids+=("$!")
+  fi
   # Preserve the raw AndroidJUnitRunner test statuses and a bounded logcat
   # diagnostic even when the emulator disappears mid-run.
   collect() {
     status=$?
+    # Monitoring cannot change the test verdict, even on transport loss.
+    trap - EXIT
+    for pid in "${health_pids[@]}"; do kill "$pid" 2>/dev/null || true; done
+    for pid in "${health_pids[@]}"; do wait "$pid" 2>/dev/null || true; done
     if (( status != 0 )); then
       { echo "Instrumentation exit $status"; adb devices -l; timeout 10s "${device[@]}" logcat -d -t 500; } > "$RUNNER_TEMP/lite-android-runtime-diagnostics.txt" 2>&1 || true
     fi
