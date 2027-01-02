@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <meta name="robots" content="noindex">
+  <title>Chrome visual feedback · Preview</title>
+  <link rel="stylesheet" href="preview.css">
+</head>
+<body>
+  <main>
+    <header class="intro">
+      <div class="eyebrow"><span class="preview-tag">Preview only</span><span>D-Alma · Chrome Relay</span></div>
+      <h1>See where the agent is working.</h1>
+      <p>A local illustration of pointer feedback. No real browser actions, tabs or website data are involved.</p>
+    </header>
+    <section class="toolbar" aria-label="Demo controls">
+      <div>
+        <h2 id="mode-title">Visual feedback</h2>
+        <p id="mode-description">Ghost pointer, click ring and a short action label.</p>
+      </div>
+      <div class="controls">
+        <fieldset class="modes" aria-labelledby="mode-title">
+          <label><input type="radio" name="feedback" value="off"><span>Off</span></label>
+          <label><input type="radio" name="feedback" value="minimal"><span>Minimal</span></label>
+          <label><input type="radio" name="feedback" value="full" checked><span>Full</span></label>
+        </fieldset>
+        <button type="button" id="replay" class="replay"><span aria-hidden="true">↻</span> Replay preview</button>
+      </div>
+    </section>
+    <section class="browser" aria-label="Illustrative mock page">
+      <div class="browser-bar">
+        <div class="chrome-dots" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div class="tab"><span class="tab-icon" aria-hidden="true">F</span> Fixture page</div>
+        <span class="mock-badge">Synthetic data</span>
+      </div>
+      <div class="address"><span aria-hidden="true">◇</span> example.invalid / projects</div>
+      <div class="mock-page">
+        <nav class="mock-nav" aria-label="Illustrative navigation">
+          <div class="mock-logo"><span>F</span> Fieldwork</div>
+          <span>Overview</span><span class="selected">Projects</span><span>Activity</span>
+        </nav>
+        <article class="mock-content">
+          <div class="breadcrumb">Workspace / Projects</div>
+          <h2>All projects</h2>
+          <div class="mock-search" aria-hidden="true"><span>⌕</span> Find a project <kbd>⌘ K</kbd></div>
+          <div class="mock-list">
+            <div class="mock-row"><span class="icon icon-a">A</span><div><strong>Atlas</strong><small>Design system</small></div><span class="badge">Active</span></div>
+            <div class="mock-row" id="mock-target"><span class="icon icon-b">S</span><div><strong>Studio</strong><small>Website refresh</small></div><span class="badge">Active</span></div>
+            <div class="mock-row"><span class="icon icon-c">N</span><div><strong>Northstar</strong><small>Research notes</small></div><span class="badge muted">Draft</span></div>
+          </div>
+        </article>
+        <div class="presentation" id="presentation" aria-hidden="true" hidden>
+          <div class="ring" id="ring" hidden></div>
+          <svg class="ghost" id="ghost" viewBox="0 0 32 32" fill="none"><path d="M5 3.5 25 18l-9.2.8L12.8 28 5 3.5Z" fill="currentColor" stroke="white" stroke-width="1.7" stroke-linejoin="round"/></svg>
+          <span class="action" id="action" hidden></span>
+        </div>
+      </div>
+    </section>
+    <footer><span class="footer-dot"></span> Visual-only prototype · Preference affects this preview only · Not connected to Chrome Relay.</footer>
+  </main>
+  <script src="preview.js" type="module"></script>
+</body>
+</html>
