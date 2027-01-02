@@ -15,6 +15,7 @@ Lite excludes the bundled companion/memory stack, Personal Agent/Bot Rooms, Peop
 
 ## What D-Alma adds
 
+- Optional [local Deja history search](docs/lite-deja-history.md): backfill native chat from Desktop settings, or opt into incremental indexing of future turns. Off by default; ACP history stays with its own agent.
 - Workspace/worktree trees and Herdr workspace import without mirroring terminal tabs; native desktop side-by-side file comparisons and a physically smaller Lite Android APK.
 - A project-scoped VS Code client using the existing backend: current-worktree history, model/ACP controls, attachments, streamed Markdown/tool calls, native editor links/diffs and native VS Code Comments sent as chat references. The extension does not duplicate the Agent harness or start another server.
 - Independent D-Alma app identities, narrower routine CI and staged upstream merges. See the [roadmap](LITE_ROADMAP.md) for precise scope and status.

@@ -122,6 +122,8 @@ func (a *App) settingsGeneral(c *ui.Context, p *theme.Palette) {
 			a.generalCodingAgent(c, p)
 		})
 
+		a.settingsDejaHistory(c, p)
+
 		sGroup(c.Key("permissions"), p, T("settings.generalGroups.permissions", "Tool permissions"), func() {
 			a.permissionRows(c, p) // settings_general_permissions.go (X: @LockUrLep)
 		})

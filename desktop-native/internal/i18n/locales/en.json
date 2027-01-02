@@ -1,4 +1,26 @@
 {
+    "dejaHistory": {
+        "changed": "History changed. Automatic sync is paused. Import history or turn sync on again.",
+        "busy": "Another import is running. Check again shortly.",
+        "noPending": "There is no pending import to retry.",
+        "noCLI": "Install Deja locally and make the deja command available to the server.",
+        "noHistory": "Couldn’t read chat history. Your place was saved.",
+        "noCheckpoint": "Couldn’t save progress. Retrying won’t duplicate unchanged records.",
+        "failed": "Import failed. Retry to resume.",
+        "running": "Importing in the background…",
+        "done": "Import complete.",
+        "stats": "Last import {{time}} · {{records}} text records submitted · {{skipped}} candidate turns skipped",
+        "title": "Deja history search",
+        "unavailable": "Integration unavailable",
+        "server": "Use a local D-Alma server that supports Deja history.",
+        "check": "Check again",
+        "future": "Sync new turns",
+        "futureDesc": "After each completed built-in Agent turn. Turning this on does not import older chats.",
+        "history": "Existing conversations",
+        "privacy": "Copies eligible chat text into local Deja search. Private, ACP and unattributed turns are skipped. Later edits or deletions in Alma do not remove indexed text.",
+        "import": "Import history",
+        "retry": "Retry"
+    },
     "liteManage": {
         "title": "Manage main chat",
         "invalid": "Enter positive whole numbers.",

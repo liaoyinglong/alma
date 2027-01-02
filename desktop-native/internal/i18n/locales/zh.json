@@ -1,4 +1,26 @@
 {
+    "dejaHistory": {
+        "changed": "历史记录已变更，自动同步已暂停。可导入历史，或重新开启后续同步。",
+        "busy": "已有导入任务正在运行，请稍后再试。",
+        "noPending": "当前没有待重试的导入。",
+        "title": "Deja 历史检索",
+        "future": "自动同步新对话轮次",
+        "futureDesc": "内置 Agent 每轮完成后同步。开启不会导入之前的聊天。",
+        "history": "已有对话",
+        "privacy": "把符合条件的对话正文复制到本机 Deja 索引。跳过隐私会话、ACP 及来源不明的轮次。在 Alma 中编辑或删除对话不会移除索引副本。",
+        "server": "请连接支持 Deja 历史检索的本机 D-Alma 服务。",
+        "unavailable": "当前服务不支持或无法连接",
+        "running": "正在后台导入…",
+        "failed": "导入失败，可重试以继续。",
+        "check": "重新检查",
+        "retry": "重试",
+        "stats": "最近导入：{{time}} · 已提交 {{records}} 条正文 · 已跳过 {{skipped}} 个候选轮次",
+        "done": "导入完成。",
+        "noCLI": "请在本机安装 Deja，并确保服务可以找到 deja 命令。",
+        "noHistory": "无法读取历史记录。已保留上次进度。",
+        "noCheckpoint": "无法保存进度。重试不会重复导入内容未变的记录。",
+        "import": "导入历史"
+    },
     "liteManage": {
         "title": "管理主会话",
         "invalid": "请输入正整数。",
