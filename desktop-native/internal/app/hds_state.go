@@ -104,6 +104,10 @@ type hdsState struct {
 	// convs is herdr.Conversations as last read, per store, snapshot and
 	// activity (hds_convmemo.go).
 	convs hdsConvMemo
+	// here and cores are, for each computer, its list without the others'
+	// chats and the core it runs (hds_here.go).
+	here  map[string]*hdsHereEnt
+	cores map[string]*hdsCoreEnt
 	// lists is the agents list's steps after it (hds_listmemo.go).
 	lists hdsListMemo
 	// kidsOpen: the leads whose finished children are unfolded (hds_nest.go).
@@ -556,6 +560,9 @@ type hdsSel struct {
 	// Pane is the pane the main area shows (the route's, or the one held
 	// while the link is down), nil when none.
 	Pane *herdr.Pane
+	// here is what State.Snapshot leaves out, nil when it is the whole one
+	// (hdsHere).
+	here *hdsHereView
 }
 
 // hdsSelected is the selected host, its store and state, and the pane

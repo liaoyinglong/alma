@@ -76,12 +76,14 @@ func (a *App) hdcChatView(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcP
 	}
 	items := herdr.WithCommandEchoes(st.Items, st.Queued, ps.echoes)
 
-	var subagents []herdr.ChatItem
+	var own []herdr.ChatItem
 	for i := range items {
 		if hdcIsRunningSubagent(&items[i]) {
-			subagents = append(subagents, items[i])
+			own = append(own, items[i])
 		}
 	}
+	// With those its subagents started, which the chat doesn't hold.
+	subagents := herdr.SubagentRows(own, st.Subagents)
 	if len(subagents) == 0 {
 		ps.subShown = false
 	}

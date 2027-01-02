@@ -228,7 +228,7 @@ func (o *outCollector) add(r outCallRes, t time.Time, msgID string) {
 			x.msgID = msgID
 		}
 		for j, ch := range f.changes {
-			x.changes = append(x.changes, outChange{ch, j == 0 && (f.made || r.content != "")})
+			x.changes = append(x.changes, outChange{hdcChange: ch, made: j == 0 && (f.made || r.content != "")})
 		}
 	}
 }

@@ -276,7 +276,7 @@ func (a *App) sbNewButton(c *ui.Context, p, menuP *theme.Palette) {
 		return
 	}
 	s := &r.hds
-	sel := r.hdsSelected()
+	sel := r.hdsHere(r.hdsSelected())
 	_, _, screen := hdsRouteOf(r.cvRoute())
 	if !screen {
 		sel = r.hdsNewOn(sel) // hds_newtab_host.go

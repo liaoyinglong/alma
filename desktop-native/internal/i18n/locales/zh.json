@@ -3936,9 +3936,9 @@
             "moreProviders": "更多提供商",
             "failed": "连接失败：{{error}}",
             "keyRefused": "{{provider}} 没有接受这个 API Key。请检查是否复制完整、是否仍然有效。",
+            "keyElsewhere": "如果是其他服务的 Key，请选「自定义」。",
             "noModels": "这个提供商没有可用的模型。",
             "noEnabledTitle": "没有启用任何模型",
-            "noEnabledBody": "请先在设置中启用至少一个模型，然后开始聊天。",
             "enableModels": "去设置启用模型"
         },
         "heroTitle": "今天聊点什么？",

@@ -3899,6 +3899,7 @@
       "moreProviders": "Daha fazla sağlayıcı",
       "failed": "Bağlanılamadı: {{error}}",
       "keyRefused": "{{provider}} bu anahtarı kabul etmedi. Eksiksiz kopyalandığını ve hâlâ etkin olduğunu kontrol edin.",
+      "keyElsewhere": "Başka bir servisin anahtarıysa “Özel” seçeneğini seçin.",
       "noModels": "Bu sağlayıcı için hiçbir model bulunamadı."
     },
     "heroTitle": "Nereden başlayalım?",

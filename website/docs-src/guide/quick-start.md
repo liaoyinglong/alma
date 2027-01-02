@@ -24,24 +24,27 @@ Before you can chat, you need to configure at least one AI provider.
 - **Google AI**: Visit [aistudio.google.com/apikey](https://aistudio.google.com/apikey)
 :::
 
-## Step 2: Configure Tool Model
+::: tip Already using Claude Code or Codex?
+You can start without an API key: switch the sidebar to its agents side and use the login they already have. Follow [example one](/guide/examples).
+:::
 
-The Tool Model handles background operations like tool selection, memory, and thread title generation. It should be **fast, efficient, and inexpensive** — never pick a slow or expensive model (reasoning models, large chat models, etc.), or every background operation will drag the whole experience down.
+## Step 2: Tool Model (you can skip this)
 
-1. Go to **Settings** → **General**
-2. Find the **Tool Model** section
-3. Select a fast model (e.g., `gpt-4o-mini` or `claude-haiku-4-5`)
-4. Click **Test** to verify performance
+The tool model does small jobs in the background: titles, memory, choosing tools. When none is set, Alma picks a fast, inexpensive one from the OpenAI, Anthropic or Google provider you have switched on. If you only use other providers, choose one yourself.
+
+To choose it yourself:
+
+1. Go to **Settings** → **General**: **Tool model** is the first row
+2. Select a fast model that does not reason (e.g., `gpt-4o-mini` or `claude-haiku-4-5`). A slow, expensive one holds up every reply
+3. Click **Test model** to see whether it is fast enough
 
 ::: tip
-See [Tool Model Settings](/settings/general#tool-model) for detailed configuration guide and recommended models.
+See [Tool model](/settings/general#tool-model) for how to choose one, and how Alma picks by itself.
 :::
 
 ## Step 3: Select a Chat Model
 
-1. In the main chat area, click the **model selector** at the top
-2. Choose a model from your configured providers
-3. Models are shown as `ProviderName:ModelName` (e.g., "OpenAI:gpt-4o-mini")
+Click the model's name in the message box and choose one from the list. You can switch at any point in a chat.
 
 ## Step 4: Start Chatting
 
@@ -59,21 +62,19 @@ Memory allows Alma to remember information across conversations.
 2. Toggle **Enable Memory** on
 3. Configure retrieval settings as needed
 
-### Enable Tools
+### Tools
 
-Tools allow the AI to perform actions like searching the web or reading files.
+Tools let the AI search the web, read and write files, and run commands. A new chat starts on **Auto**: Alma chooses the tools that fit your message, so there is nothing to switch on.
 
-1. When composing a message, click the **Tools** icon
-2. Select **Auto** to let the AI choose appropriate tools
-3. Or select specific tools manually
+Alma may ask you before it runs a command. To limit which tools it may use, click **+** in the message box, then **Tools & Skills**.
 
-### Set Up a Workspace
+### Select a Project
 
-Workspaces connect chats to project directories for coding assistance.
+A project lets the chat work in one of your folders.
 
-1. Click **+** in the composer, then **Select project**
-2. Pick a project, or select a directory
-3. The AI can now read and write files in that directory
+1. Click the folder icon (**Select project**) in the message box
+2. Pick a project, or select a folder
+3. The AI can now read and write files in that folder
 
 ## Keyboard Shortcuts
 

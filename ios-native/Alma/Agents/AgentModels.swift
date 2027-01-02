@@ -373,6 +373,12 @@ struct HerdrPane: Identifiable, Hashable, Sendable {
         return ("\(machineID)|\(terminalID[terminalID.index(after: slash)...])", false)
     }
 
+    /// What the computer listing it calls the one it runs on; nil for its own.
+    var farMachine: String? {
+        guard let terminalID, let slash = terminalID.firstIndex(of: "/") else { return nil }
+        return String(terminalID[..<slash])
+    }
+
     /// Its agent quit mid-turn and nothing runs there now: someone should look.
     var exited: Bool { agent == nil && exitedAgent != nil }
 
@@ -882,11 +888,10 @@ struct AgentSwarmTeam: Equatable, Sendable {
         return rest.isEmpty || rest.contains("/") ? nil : rest
     }
 
-    /// Each worker's or child terminal's tab, to the tab whose row it is
-    /// listed under: its coordinator's or parent pane's tab, followed up to
-    /// the top ancestor. A member in its parent's own tab is that tab's
-    /// further agent.
-    static func under(_ snapshot: HerdrSnapshot, _ teams: [AgentSwarmTeam]) -> [String: String] {
+    /// Each worker's or child terminal's tab, to its coordinator's or parent
+    /// pane's tab. A member in its parent's own tab is that tab's further
+    /// agent.
+    static func parents(_ snapshot: HerdrSnapshot, _ teams: [AgentSwarmTeam]) -> [String: String] {
         var direct: [String: String] = [:]
         for team in teams {
             guard let lead = snapshot.pane(team.lead), let leadTab = snapshot.tab(lead.tabID) else { continue }
@@ -904,6 +909,13 @@ struct AgentSwarmTeam: Equatable, Sendable {
                   snapshot.tab(parent.tabID) != nil else { continue }
             direct[tab.id] = parent.tabID
         }
+        return direct
+    }
+
+    /// Each of those tabs, to the tab whose row it is listed under: its
+    /// `parents` followed up to the top one.
+    static func under(_ snapshot: HerdrSnapshot, _ teams: [AgentSwarmTeam]) -> [String: String] {
+        let direct = parents(snapshot, teams)
         var out: [String: String] = [:]
         for (tab, first) in direct {
             var home = first

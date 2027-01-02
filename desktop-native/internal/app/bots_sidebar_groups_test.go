@@ -121,8 +121,8 @@ func TestSidebarBotsWithoutCardStayOnTop(t *testing.T) {
 
 // Alma shows once: on her card, or among the bots when the card is off
 // (Settings → Chat) (Discord: Kayphoon). With no other bot the header
-// stays, folded, and a click opens the Bots settings; what her row's menu
-// offered is in the card's menu.
+// stays, folded, and a click unfolds it, as any group's; what her row's
+// menu offered is in the card's menu.
 func TestSidebarAlmaIsListedOnce(t *testing.T) {
 	prev := i18n.Language()
 	i18n.SetLanguage("en")
@@ -170,11 +170,11 @@ func TestSidebarAlmaIsListedOnce(t *testing.T) {
 			}
 			tt.ClickAt(hdr.X+hdr.W/2, hdr.Y+hdr.H/2)
 			tt.Frame()
-			if a.sw.tab != "bots" {
-				t.Fatalf("mode %q: the empty group's header opened %q, want the Bots settings", mode, a.sw.tab)
+			if a.settingsOpen || a.sw.tab != "" {
+				t.Fatalf("mode %q: the empty group's header opened Settings (%q), want it to unfold", mode, a.sw.tab)
 			}
-			if u, _ := a.settingsTree["ui"].(map[string]any); u[sbBotsUIKey] != nil {
-				t.Fatalf("mode %q: a click on an empty group saved a fold", mode)
+			if !a.sbBotsOpen("bots") {
+				t.Fatalf("mode %q: a click on the empty group's header left it folded", mode)
 			}
 			srv.Close()
 		}

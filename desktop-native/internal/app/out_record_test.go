@@ -56,8 +56,8 @@ func outTestPanel(a *App, st *outPanelSt, files *[]outFile, ops outOps) (*ui.Tes
 }
 
 func TestOutWhole(t *testing.T) {
-	made := func(s string) outChange { return outChange{hdcChange{"", s}, true} }
-	edit := func(old, nw string) outChange { return outChange{hdcChange{old, nw}, false} }
+	made := func(s string) outChange { return outChange{hdcChange{new: s}, true} }
+	edit := func(old, nw string) outChange { return outChange{hdcChange{old: old, new: nw}, false} }
 	for _, tc := range []struct {
 		name string
 		in   []outChange
@@ -164,7 +164,7 @@ func TestOutFileRemovedWhileOpen(t *testing.T) {
 	}
 	f := outFile{path: md, key: md, abs: md, rel: "notes.md", at: time.Now()}
 	for i := range outRecordMax + 5 {
-		f.changes = append(f.changes, outChange{hdcChange{"was" + strings.Repeat("i", i), "now" + strings.Repeat("i", i)}, false})
+		f.changes = append(f.changes, outChange{hdcChange{old: "was" + strings.Repeat("i", i), new: "now" + strings.Repeat("i", i)}, false})
 	}
 	files := []outFile{f}
 	a := New()

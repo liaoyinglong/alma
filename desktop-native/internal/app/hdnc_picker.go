@@ -60,7 +60,7 @@ func (a *App) hdncNewChat() bool {
 		s.nc.open = false
 		return true
 	}
-	sel := r.hdsSelected()
+	sel := r.hdsHere(r.hdsSelected())
 	_, _, screen := hdsRouteOf(r.cvRoute())
 	if !screen {
 		sel = r.hdsNewOn(sel) // hds_newtab_host.go
@@ -163,6 +163,10 @@ func (a *App) hdncPicker(c *ui.Context, p *theme.Palette) {
 		return
 	}
 	sel := a.hdsOnHost(a.hdsSelected(), s.nc.host)
+	// The workspaces the sidebar lists, unless it was asked for in another.
+	if here := a.hdsHere(sel); here.State.Snapshot.FindWorkspace(s.nc.ws) != nil || sel.State.Snapshot.FindWorkspace(s.nc.ws) == nil {
+		sel = here
+	}
 	stops := a.hdncStops(sel)
 	snap := sel.State.Snapshot
 	rows := hdncRows(sel.State.Installed)

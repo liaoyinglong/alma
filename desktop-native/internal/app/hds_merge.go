@@ -248,7 +248,7 @@ func (a *App) hdsMergeUnits() (hdsSel, []hdsUnit, bool) {
 	if a.hds.reg == nil || !a.hdsMergeOn() {
 		return hdsSel{}, nil, false
 	}
-	sel := a.hdsSelected()
+	sel := a.hdsHere(a.hdsSelected())
 	st := sel.State
 	if sel.Host == nil || sel.Store == nil || sel.Activity == nil || st.Available != herdr.AvailYes || !st.HerdrOnline {
 		return hdsSel{}, nil, false
@@ -433,6 +433,7 @@ func (a *App) hdsMergeOverlays(c *ui.Context, p *theme.Palette) {
 		return
 	}
 	a = a.rcRoot()
+	sel = sel.whole()
 	a.hdsPollPRs(sel)
 	a.hdsPollLanded(sel)
 	a.hdsPollOngoing(sel)

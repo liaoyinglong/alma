@@ -813,7 +813,7 @@ private struct SideChatHint: View {
                     Button("Try Again") { app.resume(); model.load() }.buttonStyle(.bordered)
                 }
             } else {
-                LoadingHint(status: app.status)
+                LoadingHint(status: app.status, trouble: app.trouble)
             }
         } else if model.sideMessages.isEmpty, model.lastError == nil {
             VStack(spacing: 8) {

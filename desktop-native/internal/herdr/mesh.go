@@ -1,5 +1,7 @@
 package herdr
 
+import "strings"
+
 // One chat, told once. Computers whose cores are connected (`hc machine
 // add`) each list the other's terminals among their own, so with such a
 // computer paired to this app as well, an agent's change came from both:
@@ -108,4 +110,93 @@ func MeshTwins(hosts []MeshHost, host, pane string) []MeshPane {
 		}
 	}
 	return out
+}
+
+// MeshCore is the id of the core the computer that lists s runs, "" while
+// none of its panes says.
+func (s Snapshot) MeshCore() string {
+	for i := range s.Panes {
+		if k, own, ok := s.Panes[i].MeshKey(); ok && own {
+			return k.Core
+		}
+	}
+	return ""
+}
+
+// MeshFar is whether s lists a terminal of another computer.
+func (s Snapshot) MeshFar() bool {
+	for i := range s.Panes {
+		if _, own, ok := s.Panes[i].MeshKey(); ok && !own {
+			return true
+		}
+	}
+	return false
+}
+
+// WithoutCores is s as the chats of the computers that run cores weren't in
+// it. A tab is theirs when every pane of it runs there; keep has the last
+// word, for the ones to leave in. A workspace on one of their machines goes
+// with the last chat in it. s itself is never touched, and changed is false
+// when it is the answer.
+func (s Snapshot) WithoutCores(cores []string, keep func(theirs func(tab string) bool, tab string) bool) (out Snapshot, changed bool) {
+	theirs := map[string]bool{}   // tab → every pane so far is theirs
+	machines := map[string]bool{} // what s calls their computers
+	for i := range s.Panes {
+		p := &s.Panes[i]
+		k, own, ok := p.MeshKey()
+		is := ok && !own && contains(cores, k.Core)
+		if is {
+			name, _, _ := strings.Cut(p.TerminalID, "/")
+			machines[name] = true
+		}
+		was, seen := theirs[p.TabID]
+		theirs[p.TabID] = is && (was || !seen)
+	}
+	if len(machines) == 0 {
+		return s, false
+	}
+	isTheirs := func(tab string) bool { return theirs[tab] }
+	gone := map[string]bool{}
+	for tab, is := range theirs {
+		if is && !keep(isTheirs, tab) {
+			gone[tab] = true
+		}
+	}
+	has, lost := map[string]bool{}, map[string]int{} // by workspace: a chat is left, tabs that went
+	for _, t := range s.Tabs {
+		if gone[t.ID] {
+			lost[t.WorkspaceID]++
+		} else if _, paned := theirs[t.ID]; paned {
+			has[t.WorkspaceID] = true
+		}
+	}
+	out = Snapshot{Version: s.Version}
+	left := map[string]bool{}
+	for _, w := range s.Workspaces {
+		keeps := has[w.ID]
+		w.TabCount -= lost[w.ID]
+		for _, id := range w.Also {
+			keeps = keeps || has[id]
+			w.TabCount -= lost[id]
+		}
+		if !keeps && machines[w.Machine] {
+			left[w.ID] = true
+			for _, id := range w.Also {
+				left[id] = true
+			}
+			continue
+		}
+		out.Workspaces = append(out.Workspaces, w)
+	}
+	for _, t := range s.Tabs {
+		if !gone[t.ID] && !left[t.WorkspaceID] {
+			out.Tabs = append(out.Tabs, t)
+		}
+	}
+	for _, p := range s.Panes {
+		if !gone[p.TabID] {
+			out.Panes = append(out.Panes, p)
+		}
+	}
+	return out, len(gone) > 0 || len(left) > 0
 }

@@ -9,6 +9,7 @@ package app
 import (
 	"hash/maphash"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -32,7 +33,10 @@ type hdcChangedFile struct {
 
 // hdcChange is one change to a file: the text it replaced and its
 // replacement (a write replaced nothing).
-type hdcChange struct{ old, new string }
+type hdcChange struct {
+	old, new string
+	at       diffAt // where in the file, as far as its tool told (df_hunks.go)
+}
 
 // hdcChanges gathers what a turn's tool calls changed, in the order they
 // first touched each file.
@@ -99,12 +103,14 @@ func hdcLineCounts(oldS, newS string) hdcCounts {
 	return n
 }
 
-func (h *hdcChanges) diff(path, oldS, newS string) {
+func (h *hdcChanges) diff(path, oldS, newS string) { h.change(path, hdcChange{old: oldS, new: newS}) }
+
+func (h *hdcChanges) change(path string, ch hdcChange) {
 	f := h.file(path)
-	if oldS != "" || newS != "" {
-		f.changes = append(f.changes, hdcChange{oldS, newS})
+	if ch.old != "" || ch.new != "" || ch.at.patch != "" {
+		f.changes = append(f.changes, ch)
 	}
-	n := hdcLineCounts(oldS, newS)
+	n := hdcLineCounts(ch.old, ch.new)
 	f.add, f.del = f.add+n.add, f.del+n.del
 	if f.line == 0 {
 		f.line = n.line
@@ -116,7 +122,38 @@ func (h *hdcChanges) write(path, s string) {
 	f := h.file(path)
 	if s != "" {
 		f.add += strings.Count(strings.TrimSuffix(s, "\n"), "\n") + 1
-		f.changes = append(f.changes, hdcChange{"", s})
+		f.changes = append(f.changes, hdcChange{new: s, at: diffAt{whole: true}})
+	}
+}
+
+// settle counts the files the turn wrote whole and then changed again as
+// their one diff shows them: what it wrote and took out again is in neither
+// count.
+func (h *hdcChanges) settle() {
+	for i := range h.files {
+		f := &h.files[i]
+		if len(f.changes) < 2 || !slices.ContainsFunc(f.changes, func(ch hdcChange) bool { return ch.at.whole }) {
+			continue
+		}
+		var sum maphash.Hash
+		sum.SetSeed(hdcCountSeed)
+		for _, ch := range f.changes {
+			maphash.WriteComparable(&sum, ch)
+		}
+		key := [2]uint64{sum.Sum64(), uint64(len(f.changes))}
+		hdcCountMu.Lock()
+		n, kept := hdcCountKept[key]
+		hdcCountMu.Unlock()
+		if !kept {
+			var ok bool
+			if n, ok = diffCounts(f.changes); !ok {
+				n = hdcCounts{add: f.add, del: f.del, line: f.line}
+			}
+			hdcCountMu.Lock()
+			hdcCountKept[key] = n
+			hdcCountMu.Unlock()
+		}
+		f.add, f.del, f.line = n.add, n.del, n.line
 	}
 }
 
@@ -173,9 +210,10 @@ func (h *hdcChanges) add(t *herdr.ToolCall) {
 func (h *hdcChanges) patch(s string) {
 	var f *hdcChangedFile
 	var o, n []string
+	added := false // the lines are a file's the patch makes
 	hunk := func() {
 		if f != nil && (len(o) > 0 || len(n) > 0) {
-			f.changes = append(f.changes, hdcChange{strings.Join(o, "\n"), strings.Join(n, "\n")})
+			f.changes = append(f.changes, hdcChange{old: strings.Join(o, "\n"), new: strings.Join(n, "\n"), at: diffAt{whole: added}})
 		}
 		o, n = nil, nil
 	}
@@ -185,7 +223,8 @@ func (h *hdcChanges) patch(s string) {
 		case strings.HasPrefix(l, "*** Add File: "), strings.HasPrefix(l, "*** Update File: "), strings.HasPrefix(l, "*** Delete File: "):
 			hunk()
 			f = h.file(strings.TrimSpace(l[strings.Index(l, ": ")+2:]))
-			f.made = f.made || strings.HasPrefix(l, "*** Add") && len(f.changes) == 0
+			added = strings.HasPrefix(l, "*** Add")
+			f.made = f.made || added && len(f.changes) == 0
 		case strings.HasPrefix(l, "*** Move to: ") && f != nil:
 			// the file's new name keeps its counts
 			to := strings.TrimSpace(strings.TrimPrefix(l, "*** Move to: "))
@@ -323,7 +362,7 @@ func (a *App) hdcChangedCardIn(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, i
 					if t.Clicked() {
 						if sideDiffLite() {
 							if len(f.changes) > 0 {
-								a.sideDiffOpenRecords(sideDiffRecordsForFile(f, "Recorded change · relative line numbers"))
+								a.sideDiffOpenRecords(sideDiffChanges(f.path, f.changes))
 							}
 						} else {
 							if a.hdcChangedFlip == nil {
@@ -358,9 +397,7 @@ func (a *App) hdcChangedCardIn(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, i
 				})
 				foldBody(c, "diffs", open, foldOpts{}, func(in ui.Element, _ bool) {
 					in.Gap(6.5).Padding(1.625, replyRowOut, 6.5, replyRowOut).Children(func() {
-						for j, ch := range f.changes {
-							a.w6DiffView(c, p, fkey+"#"+strconv.Itoa(j), ch.old, ch.new, f.path, 1, true)
-						}
+						a.w6DiffChanges(c, p, fkey, f.changes, w6DiffOpts{path: f.path, bare: true, done: true, rows: diffListRows})
 					})
 				})
 			})

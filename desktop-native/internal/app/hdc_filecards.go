@@ -241,6 +241,10 @@ func (a *App) hdcReplyFile(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, sel *
 	if !far {
 		home = hdcHome()
 	}
+	here := abs
+	if far || webFileUI || a.rcRemote() {
+		here = ""
+	}
 	place := replyFilePlace(abs, title, home)
 	open := func() {
 		if webFileUI {
@@ -262,7 +266,7 @@ func (a *App) hdcReplyFile(c *ui.Context, p *theme.Palette, ps *hdcPaneSt, sel *
 		act = nil // a click on the row downloads it
 	}
 	it := replyItem{
-		mark:    replyFileMark(c, p, abs, false),
+		mark:    a.replyFileMark(c, p, title, here, false),
 		title:   title,
 		tip:     func(t ui.Element) { t.Tooltip(abs) },
 		place:   place,

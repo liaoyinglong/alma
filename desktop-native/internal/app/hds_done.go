@@ -125,7 +125,8 @@ func (a *App) hdsSettleOpen() {
 	}
 	a.hdsSetDone(sel, tab, true)
 	now := time.Now().UnixMilli()
-	_, rest := hdsSplitSnoozed(list, now)
+	// The next one is of the sidebar's list; the open one needn't be.
+	_, rest := hdsSplitSnoozed(a.hdsConversations(a.hdsHere(sel), &act, ""), now)
 	_, rest = hdsSplitLater(a.hdsLaterTabs(sel.Host.ID), rest, now)
 	for _, cv := range hdsQueue(rest) {
 		if cv.Tab.ID != tab && cv.Under != tab {

@@ -332,6 +332,7 @@ func TestHdcFileLinkLabel(t *testing.T) {
 		{"/out/report.pdf", "the report", ""},
 		{"/work/app/main.go", "/work/app/main.go", ""},
 		{"/out/all.zip", "/out/all.zip", "all.zip"},
+		{"/out/all.zip", "all.zip", "all.zip"},
 	} {
 		if got := hdcFileLinkLabel(link(tc.path), tc.text); got != tc.want {
 			t.Errorf("%q written %q shows %q, want %q", tc.path, tc.text, got, tc.want)

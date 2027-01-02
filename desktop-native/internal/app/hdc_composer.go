@@ -1226,7 +1226,14 @@ func (a *App) hdcQuickCommands(ps *hdcPaneSt, pane herdr.ChatPane, builtins []he
 	}
 	send := func(cmd string) func() {
 		return func() {
+			// A second click while the first is on its way typed the
+			// command twice (GitHub: #1791).
+			if ps.quickSending {
+				return
+			}
+			ps.quickSending = true
 			a.hdcPrompt(ps, cmd, false, func(err error) {
+				ps.quickSending = false
 				if err != nil {
 					a.showError(err.Error())
 					return

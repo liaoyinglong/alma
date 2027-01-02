@@ -133,7 +133,7 @@ import net from 'net';
 import { handleResponsesApiRequest, type ProxyOptions } from './responses-api';
 import { handleAnthropicApiRequest } from './anthropic-api';
 import { handleAnthropicApiViaGoogle } from './google-anthropic-proxy';
-import { databaseService, type Provider, type ThreadSearchResult } from './database-sqlite';
+import { DatabaseConstructor, databaseService, type Provider, type ThreadSearchResult } from './database-sqlite';
 import { placeTurnContexts } from './turnContext';
 import { useGoMood } from './mood-context';
 import { useGoPersona } from './persona-context';
@@ -876,6 +876,7 @@ import { probeFocusedWindow, type FrontAppContext, type TraversalResult } from '
 import { generateActivityReport } from './services/activityReport';
 import { pluginHooks } from './plugins/hooks';
 import { transformSystemPrompt, transformTurnParams, wantsTurnParams } from './plugins/turnTransforms';
+import { guardChatDatabase } from './plugins/chatDatabaseGuard';
 import { setIsolatedThreadLookup } from './plugins/isolation';
 import { cloudSyncService } from './cloud-sync/cloudSyncService';
 import { executeStatusBarCommand, setStatusBarCommandExecutor, statusBarManager } from './plugins/statusBarManager';
@@ -37190,6 +37191,10 @@ ${memoryList}`;
         hooksManager.initialize().catch(error => {
             console.error('[Hooks] Background initialization failed:', error);
         });
+
+        // Before any plugin runs: one that opens the chat database must not
+        // take this process's locks on it away (postmortem 910).
+        guardChatDatabase(databaseService.getDatabasePath(), DatabaseConstructor);
 
         // Initialize plugin manager with database callbacks
         pluginManager.setDBCallbacks(

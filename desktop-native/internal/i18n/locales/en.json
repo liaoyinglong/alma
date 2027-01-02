@@ -3938,9 +3938,9 @@
             "moreProviders": "More providers",
             "failed": "Couldn't connect: {{error}}",
             "keyRefused": "{{provider}} didn't accept this key. Check that it's complete and still active.",
+            "keyElsewhere": "For a key from another service, choose Custom.",
             "noModels": "No models were found for this provider.",
             "noEnabledTitle": "No models are enabled",
-            "noEnabledBody": "Enable at least one model in Settings to start chatting.",
             "enableModels": "Enable models in Settings"
         },
         "heroTitle": "Where shall we begin?",
