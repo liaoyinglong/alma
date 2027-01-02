@@ -116,6 +116,8 @@ android {
         if (!liteProfile) assets.srcDir("src/fullProduct/assets")
     }
 
+    if (!liteProfile) sourceSets.getByName("test").java.srcDir("src/fullProductTest/java")
+
     buildTypes {
         release {
             // baseline-prof.txt names the libraries' code itself; their own rules

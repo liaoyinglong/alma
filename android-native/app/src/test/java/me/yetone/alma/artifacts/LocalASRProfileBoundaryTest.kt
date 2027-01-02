@@ -14,6 +14,10 @@ class LocalASRProfileBoundaryTest {
             Class.forName("com.k2fsa.sherpa.onnx.OfflineRecognizer", false, javaClass.classLoader)
         }.isSuccess
         assertEquals(!BuildConfig.LITE_PROFILE, present)
+        val downloader = runCatching {
+            Class.forName("me.yetone.alma.artifacts.ModelFetch", false, javaClass.classLoader)
+        }.isSuccess
+        assertEquals(!BuildConfig.LITE_PROFILE, downloader)
     }
 
     @Test fun liteStaleSpeechSettingsCannotLoadOrFetchModels() {
