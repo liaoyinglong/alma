@@ -445,6 +445,13 @@ func TestDiffMarkWords(t *testing.T) {
 
 // The reply of the screenshot: two files, several edits in one.
 func TestChangedFilesRealDiff(t *testing.T) {
+	if !desktopCompiledLite {
+		t.Run("Full", func(t *testing.T) { t.Setenv("ALMA_LITE", "0"); changedFilesRealDiff(t) })
+	}
+	t.Run("Lite", func(t *testing.T) { t.Setenv("ALMA_LITE", "1"); changedFilesRealDiff(t) })
+}
+
+func changedFilesRealDiff(t *testing.T) {
 	js := func(s string) string { b, _ := json.Marshal(s); return string(b) }
 	edit := func(id, path, file, old, nw string, diff bool) (string, string) {
 		after, at := dfPreview(file, old, nw)
@@ -474,6 +481,35 @@ func TestChangedFilesRealDiff(t *testing.T) {
 					t.Fatal(err)
 				}
 				rfFrames(tt, 20)
+				if sideDiffLite() {
+					if a.sideDiff == nil || a.sideDiff.doc == nil {
+						t.Fatalf("no compare dialog for %s", f)
+					}
+					doc := a.sideDiff.doc
+					if doc.path != "/work/app/"+f || doc.git {
+						t.Fatalf("incorrect source for %s: %s (Git %v)", f, doc.path, doc.git)
+					}
+					if f == "index.html" {
+						change5, add15, gap := false, false, false
+						for _, r := range doc.rows {
+							change5 = change5 || r.right.number == 5 && strings.Contains(r.right.text, "4000")
+							add15 = add15 || r.right.number == 15 && strings.Contains(r.right.text, "meteor.draw")
+							gap = gap || r.header == "⋯"
+						}
+						if doc.added != 2 || doc.deleted != 1 || !change5 || !add15 || !gap {
+							t.Fatalf("split diff lost edits or positions: +%d -%d line5=%v line15=%v gap=%v", doc.added, doc.deleted, change5, add15, gap)
+						}
+						rfSave(t, tt, fmt.Sprintf("real-diff-lite-%s-%v", scheme, diff))
+					}
+					tt.Key(0, ui.KeyEscape)
+					rfFrames(tt, 3)
+					if a.sideDiff != nil {
+						t.Fatal("Escape did not close compare")
+					}
+				}
+			}
+			if sideDiffLite() {
+				continue
 			}
 			for _, want := range []string{"+3", "−2", "11 -", "11 +", "5 -", "5 +", "15 +", "17  ", "⋯", "  function draw(t) {"} {
 				if !tt.HasText(want) {
