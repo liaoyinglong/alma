@@ -29,6 +29,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { packageProfile, stageProfileResources } from './stage-profile-resources.mjs';
+import { pruneServerModules } from './prune-server-modules';
 import { SERVER_WORKERS } from './server-workers';
 import { probePackagedServerUI } from './package-smoke-ui.mjs';
 import { liteVendorTools, pruneLiteRuntime } from './prune-lite-runtime.mjs';
@@ -139,6 +140,7 @@ const dependencies = Object.fromEntries(RUNTIME_PACKAGES.filter(pkg => profile !
 fs.writeFileSync(path.join(lib, 'package.json'), JSON.stringify({ name: 'alma-server-runtime', version, private: true, dependencies }, null, 2) + '\n');
 console.log('Installing pinned runtime packages with pnpm');
 installRuntime(root, lib, 'linux', arch);
+pruneServerModules(path.join(lib, 'node_modules'), arch);
 // transformers' Node build never loads onnxruntime-web (its browser backend),
 // nor its own browser builds, wasm, source maps, sources or type definitions.
 fs.rmSync(path.join(lib, 'node_modules', 'onnxruntime-web'), { recursive: true, force: true });
@@ -169,7 +171,7 @@ execFileSync(
     path.join(stage, 'runtime', 'node'),
     [
         '-e',
-        "const D=require('better-sqlite3');new D(':memory:').prepare('select 1').get();require('node-pty');require('@napi-rs/canvas');require('sqlite-vec').getLoadablePath();",
+        "const D=require('better-sqlite3');new D(':memory:').prepare('select 1').get();require('node-pty');require('@napi-rs/canvas');require('sqlite-vec').getLoadablePath();require('jieba-wasm').cut('你好世界',true);",
     ],
     { cwd: lib, stdio: 'inherit' }
 );

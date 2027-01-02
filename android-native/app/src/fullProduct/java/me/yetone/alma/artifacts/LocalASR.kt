@@ -48,14 +48,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import me.yetone.alma.support.Platform
 import me.yetone.alma.support.sharedStateMapOf
-import okhttp3.OkHttpClient
-import okhttp3.Request
 
 // MARK: - The model files
 
@@ -72,10 +69,7 @@ object ASRDownloads {
     private val tasks = mutableMapOf<String, Job>()
     private val main = MainScope()
 
-    /** Hugging Face first, its mirror when that is out of reach. */
-    private val hosts = listOf("https://huggingface.co", "https://hf-mirror.com")
-
-    private val client by lazy { OkHttpClient.Builder().followRedirects(true).build() }
+    private val fetch by lazy { ModelFetch() }
 
     fun status(model: ASRModel): Status =
         states[model.id] ?: (if (model.isInstalled) Status.Ready else Status.Missing)
@@ -92,28 +86,23 @@ object ASRDownloads {
             try {
                 withContext(Dispatchers.IO) {
                     model.directory.mkdirs()
-                    val total = maxOf(model.downloadSize, 1L).toDouble()
-                    var done = 0L
-                    for (file in model.files) {
-                        val destination = java.io.File(model.directory, file.name)
-                        if (!destination.exists()) {
-                            val before = done
-                            fetch(model.repo, file.name, destination) { fraction ->
-                                val overall = (before + fraction * file.size) / total
-                                main.launch {
-                                    if (states[model.id] is Status.Downloading) states[model.id] = Status.Downloading(overall)
-                                }
-                            }
-                        }
-                        done += file.size
+                }
+                fetch.fetch(model, model.directory) { fraction ->
+                    main.launch {
+                        if (states[model.id] is Status.Downloading) states[model.id] = Status.Downloading(fraction)
                     }
                 }
                 states[model.id] = Status.Ready
             } catch (e: CancellationException) {
+                // What came stays for the next try, unless the reader gave it up.
+                model.files.forEach { java.io.File(model.path(it.name + ".part")).delete() }
                 states[model.id] = if (model.isInstalled) Status.Ready else Status.Missing
             } catch (e: Throwable) {
-                states[model.id] = if (quietly) (if (model.isInstalled) Status.Ready else Status.Missing)
-                else Status.Failed(e.message ?: "The download failed.")
+                states[model.id] = when {
+                    quietly -> if (model.isInstalled) Status.Ready else Status.Missing
+                    e is ModelFetch.Unreachable -> Status.Failed("Couldn't reach the download server")
+                    else -> Status.Failed(e.message ?: "The download failed.")
+                }
             }
             tasks.remove(model.id)
         }
@@ -133,65 +122,6 @@ object ASRDownloads {
         LocalRecognizers.unloadAll()
         model.directory.deleteRecursively()
         states[model.id] = Status.Missing
-    }
-
-    private suspend fun fetch(repo: String, name: String, destination: java.io.File, progress: (Double) -> Unit) {
-        var last: Throwable? = null
-        for (host in hosts) {
-            kotlin.coroutines.coroutineContext.ensureActive()
-            try {
-                fetchURL("$host/$repo/resolve/main/$name", destination, progress)
-                return
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                last = e
-            }
-        }
-        throw last ?: java.io.IOException("Couldn't reach the download.")
-    }
-
-    /** Into a partial file, renamed into place once whole. */
-    private suspend fun fetchURL(url: String, destination: java.io.File, progress: (Double) -> Unit) {
-        val call = client.newCall(Request.Builder().url(url).build())
-        val ctx = kotlin.coroutines.coroutineContext
-        val watch = ctx[Job]?.invokeOnCompletion { if (it != null) call.cancel() }
-        try {
-            call.execute().use { response ->
-                if (response.code != 200) throw java.io.IOException("The server answered ${response.code}.")
-                val body = response.body ?: throw java.io.IOException("The server sent nothing.")
-                val total = body.contentLength()
-                val partial = java.io.File(destination.path + ".part")
-                partial.outputStream().use { out ->
-                    body.byteStream().use { input ->
-                        val buf = ByteArray(64 * 1024)
-                        var done = 0L
-                        var reported = -1.0
-                        while (true) {
-                            ctx.ensureActive()
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            out.write(buf, 0, n)
-                            done += n
-                            if (total > 0) {
-                                val f = done.toDouble() / total
-                                if (f - reported >= 0.002) {
-                                    reported = f
-                                    progress(f)
-                                }
-                            }
-                        }
-                    }
-                }
-                destination.delete()
-                if (!partial.renameTo(destination)) throw java.io.IOException("Couldn't save the model.")
-            }
-        } catch (e: java.io.IOException) {
-            ctx.ensureActive()
-            throw e
-        } finally {
-            watch?.dispose()
-        }
     }
 }
 

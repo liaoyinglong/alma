@@ -77,6 +77,9 @@ type Config struct {
 	Now               func() time.Time // time.Now when nil (tests)
 	// Launch starts a browser (exec, detached); tests replace it.
 	Launch func(path string, args ...string) error
+	// GiveBackFront puts the app behind the browser in front again
+	// (quiet.go); tests replace it.
+	GiveBackFront func() error
 	// Home is os.homedir(); tests replace it.
 	Home func() (string, error)
 	// DataDir is app.getPath('userData'): the extension's folder off macOS
@@ -124,6 +127,9 @@ type hubCore struct {
 	profilesLoaded   bool
 	bindings         map[string]*SessionBinding
 	grants           map[string]*TabGrant
+
+	worked     map[string]bool // the agents that used the browser since their turn began (quiet.go)
+	givingBack bool            // the front is being given back to an app
 
 	refreshMu sync.Mutex
 	seenMu    sync.Mutex
@@ -187,6 +193,9 @@ func New(cfg Config) *Hub {
 	if cfg.Logf == nil {
 		cfg.Logf = log.Printf
 	}
+	if cfg.GiveBackFront == nil {
+		cfg.GiveBackFront = giveBackFront
+	}
 	h := &Hub{hubCore: &hubCore{
 		cfg:     cfg,
 		clients: map[string]*client{},
@@ -194,6 +203,7 @@ func New(cfg Config) *Hub {
 		phones:  map[*client]bool{},
 		goneAt:  cfg.Now(),
 		told:    map[string]bool{},
+		worked:  map[string]bool{},
 		stateCh: make(chan struct{}, 1),
 		done:    make(chan struct{}),
 	}}
@@ -578,6 +588,11 @@ func (h *Hub) message(c *client, data any) {
 			return
 		}
 	}
+	// a page an agent works in came over the app the user is in
+	if typ == "front" {
+		go h.giveBackFront()
+		return
+	}
 	// cdp_event: to the Go listeners (G198), once the lock is let go.
 	if typ == "cdp_event" {
 		if method, ok := o.Val("method").(string); ok && method != "" {
@@ -774,6 +789,7 @@ func (h *Hub) requestOnClient(c *client, timeout time.Duration, method string, p
 		params = jsonx.NewObject()
 	}
 	params = h.withSession(c, method, params)
+	h.workedLocked(method, params)
 	msg := jsonx.NewObject()
 	msg.Set("id", id)
 	msg.Set("method", method)

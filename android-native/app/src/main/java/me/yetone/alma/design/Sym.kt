@@ -69,6 +69,8 @@ fun symbol(name: String): ImageVector = when (name) {
     "arrow.clockwise.circle" -> SymIcons.RotateCwCircle
     "trash" -> SymIcons.Trash
     "square.and.arrow.up" -> SymIcons.Share
+    "square.and.arrow.down" -> SymIcons.Download
+    "arrow.up.forward.square" -> SymIcons.ExternalLink
     "sparkle" -> SymIcons.Sparkle
     "sparkles" -> SymIcons.Sparkles
     "sparkles.rectangle.stack" -> SymIcons.SparklesRectangleStack
@@ -249,7 +251,7 @@ fun symbol(name: String): ImageVector = when (name) {
 /**
  * Layout box of a symbol at point size S (SF's glyph bounds run ~1.1–1.25·S).
  */
-private const val SYM_BOX = 1.25f
+internal const val SYM_BOX = 1.25f
 
 /**
  * Drawn size of the 24-unit Lucide canvas. Lucide's ink fills ~20/24 of it.

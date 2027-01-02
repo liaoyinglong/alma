@@ -706,6 +706,23 @@ func pruneNodeModules(dir, goos, goarch string) {
 			}
 		}
 	}
+	// On Linux its library is there twice (21 MB each): the addon asks for
+	// libonnxruntime.so.1, npm also unpacks it as libonnxruntime.so.1.21.0.
+	if own := filepath.Join(ortBin, "linux", arch); goos == "linux" && exists(filepath.Join(own, "libonnxruntime.so.1")) {
+		second, _ := filepath.Glob(filepath.Join(own, "libonnxruntime.so.*.*"))
+		for _, f := range second {
+			os.Remove(f)
+		}
+	}
+	// jieba-wasm is the same 4 MB four times; Node loads pkg/nodejs.
+	if jieba := filepath.Join(dir, "jieba-wasm", "pkg"); exists(filepath.Join(jieba, "nodejs")) {
+		builds, _ := os.ReadDir(jieba)
+		for _, b := range builds {
+			if b.Name() != "nodejs" {
+				os.RemoveAll(filepath.Join(jieba, b.Name()))
+			}
+		}
+	}
 	// transformers' Node build never loads onnxruntime-web, its browser
 	// backend (~90 MB of wasm), nor its own browser builds, wasm (21 MB),
 	// source maps, sources or type definitions.
