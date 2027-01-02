@@ -1949,7 +1949,9 @@ func New(cfg Config) *Server {
 	s.Briefs.Register(r)
 	// B21: the crystal lifecycle and its extractor run here; Node answers
 	// the extractor's thread, model and embedding questions.
-	s.Crystal = &crystal.Service{DB: s.DB, Settings: s.Settings, Bridge: crReads, Logf: log.Printf}
+	if !liteprofile.Enabled() {
+		s.Crystal = &crystal.Service{DB: s.DB, Settings: s.Settings, Bridge: crReads, Logf: log.Printf}
+	}
 	if s.Threads != nil && s.Threads.UserSave != nil && threadshttp.TimeCluesEnabled() { // S4b: its time clues
 		s.Threads.ReadTimeClues = func(ctx context.Context, id string) (*jsonx.Object, bool) {
 			db := s.DB()
@@ -1987,7 +1989,9 @@ func New(cfg Config) *Server {
 	ths.IdleLoopWritten = s.loopWrittenGo // G50: g50_loops.go
 	ths.LoopsOwned = s.loopsOwned         // G208: g208_loopsown.go
 	ths.LoopDeferred = s.loopDeferred
-	s.Crystal.Register(r)
+	if s.Crystal != nil {
+		s.Crystal.Register(r)
+	}
 	emailSvc := &email.Service{DB: s.DB, SyncRunners: s.Bridge.EmailSyncRunners, ThreadSync: s.Bridge.ThreadSync}
 	if r.Enabled(email.Group) {
 		s.Email = &email.Manager{DB: s.DB, DataDir: s.cfg.DataDir, ThreadSync: s.Bridge.ThreadSync, Parse: s.Bridge.EmailParse, Notify: s.Bridge.EmailNotify}

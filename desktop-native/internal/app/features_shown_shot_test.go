@@ -66,8 +66,8 @@ func TestFeaturesRowHidesAFeature(t *testing.T) {
 		featShot(t, tt, "open-"+lang)
 		for _, g := range featGroups {
 			for _, it := range g.items {
-				if !tt.HasText(T(it.key, "")) {
-					t.Errorf("%s: no check for %s", lang, it.id)
+				if shown := tt.HasText(T(it.key, "")); shown != liteSectionAvailable(it.id) {
+					t.Errorf("%s: %s check visible=%v", lang, it.id, shown)
 				}
 			}
 		}

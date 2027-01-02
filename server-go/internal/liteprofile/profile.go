@@ -149,7 +149,7 @@ func HerdrPath(path string) bool {
 	return true
 }
 
-// MemoryActivityPath fences built-in long-term memory and screen recording.
+// MemoryActivityPath fences crystallization, built-in long-term memory and screen recording.
 // Ordinary conversation history, references to past messages, MCP clients,
 // the display/remote helpers and notification activity remain available.
 func MemoryActivityPath(path string) bool {
@@ -157,13 +157,16 @@ func MemoryActivityPath(path string) bool {
 		return false
 	}
 	path = strings.ToLower(path)
-	for _, base := range []string{"/api/memories", "/api/activity-recorder", "/api/tool-model/memory", "/ws/memory", "/__alma_go/activity", "/__alma_go/activity-node"} {
+	for _, base := range []string{"/api/crystal", "/__alma_go/crystal-node", "/api/memories", "/api/activity-recorder", "/api/tool-model/memory", "/ws/memory", "/__alma_go/activity", "/__alma_go/activity-node"} {
 		if path == base || strings.HasPrefix(path, base+"/") {
 			return true
 		}
 	}
 	return false
 }
+
+// CrystalRefHidden only filters runtime discovery/context; it never alters persisted references.
+func CrystalRefHidden(kind string) bool { return (kind == "crystal" || kind == "bundle") && Enabled() }
 
 // ManagedComputerUse selects Alma's shipped stdio script, not the friendly
 // server name. Old managed records stay on disk when switching profiles.

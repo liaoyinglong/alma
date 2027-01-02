@@ -398,6 +398,7 @@ func (a *App) cmpRefLoadKinds(s *cmpRefState) {
 	cl := a.client
 	go func() {
 		ks, err := cl.CmpRefKinds(a.ctx)
+		ks = visibleCrystalRefs(ks, func(row api.CmpRefKind) string { return row.Kind })
 		a.update(func() {
 			s.kindsLoading = false
 			s.kindsAt = time.Now()
@@ -574,6 +575,7 @@ func (a *App) cmpRefSearch(s *cmpRefState, threadID, wsID string) {
 	q, kind := s.dq, s.kind
 	go func() {
 		res, err := cl.CmpRefSearch(a.ctx, q, kind, threadID, wsID, limit, fav)
+		res = visibleCrystalRefs(res, func(row api.CmpRefCandidate) string { return row.Kind })
 		a.update(func() {
 			delete(s.pending, key)
 			if err != nil {

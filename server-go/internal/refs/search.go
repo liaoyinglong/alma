@@ -11,6 +11,7 @@ package refs
 import (
 	"context"
 	"database/sql"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"math"
 	"net/http"
 	"sort"
@@ -158,6 +159,9 @@ func (s *Service) search(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 		}
 	}
 	for _, k := range requested {
+		if liteprofile.CrystalRefHidden(k) {
+			continue
+		}
 		if searchKinds[k] == nil {
 			return httpx.DeferBecause("search kind " + k)
 		}
@@ -195,6 +199,9 @@ func (s *Service) search(w http.ResponseWriter, r *http.Request, _ []byte, _ boo
 
 	flat := []candidate{}
 	for _, k := range requested {
+		if liteprofile.CrystalRefHidden(k) {
+			continue
+		}
 		hits, err := searchKinds[k](c)
 		if err != nil {
 			if why := httpx.DeferWhy(err); why != "" {

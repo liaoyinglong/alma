@@ -7,16 +7,22 @@ import (
 	"testing"
 
 	"github.com/yetone/alma/server-go/internal/httpx"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 )
 
 func TestKinds(t *testing.T) {
+	t.Setenv("ALMA_LITE", "0")
+	count := len(Kinds)
+	if liteprofile.Compiled {
+		count -= 2
+	}
 	_, g, _ := testService(t)
 	code, got, err := call(t, g, "GET", "/api/refs/kinds", "")
 	if err != nil || code != 200 {
 		t.Fatalf("%d %v", code, err)
 	}
 	if !strings.HasPrefix(got, `{"kinds":[{"kind":"date","label":"Date","prefixes":["date","日期","时间"],"order":5,"scope":"global","available":true},{"kind":"scratch",`) ||
-		strings.Count(got, `"kind":`) != len(Kinds) {
+		strings.Count(got, `"kind":`) != count {
 		t.Fatalf("%s", got)
 	}
 	seen := map[string]bool{}
@@ -136,5 +142,18 @@ func TestReindexThread(t *testing.T) {
 		if _, got, err := call(t, g, "POST", "/api/refs/reindex", body); !errors.Is(err, httpx.ErrDefer) {
 			t.Errorf("%s: %s %v, want a defer", body, got, err)
 		}
+	}
+}
+
+func TestLiteCrystalPicker(t *testing.T) {
+	t.Setenv("ALMA_LITE", "1")
+	_, g, _ := testService(t)
+	code, got, err := call(t, g, "GET", "/api/refs/kinds", "")
+	if err != nil || code != 200 || strings.Contains(got, `"kind":"crystal"`) || strings.Contains(got, `"kind":"bundle"`) || !strings.Contains(got, `"kind":"snippet"`) {
+		t.Fatalf("Lite kinds: %d %s %v", code, got, err)
+	}
+	code, got, err = call(t, g, "GET", "/api/refs/search?kinds=crystal,bundle", "")
+	if err != nil || code != 200 || !strings.Contains(got, `"results":[]`) {
+		t.Fatalf("Lite search: %d %s %v", code, got, err)
 	}
 }

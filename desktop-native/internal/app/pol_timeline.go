@@ -135,9 +135,11 @@ func (a *App) polTlBar(c *ui.Context, p *theme.Palette, ts *threadState, turns [
 			if textBtn(polTlBarKey{1}, T("references.timeline.createSnippet", "Create snippet ({{count}})", "count", n)) {
 				a.pjOpenSnippetDialog(threadID, a.polTlAnchors(ts, turns), reset)
 			}
-			ui.Box(c).Size(1, 9.75).Background(p.Border)
-			if textBtn(polTlBarKey{2}, T("references.timeline.createBundle", "Bundle")) {
-				a.pjOpenBundleDialog(threadID, a.polTlAnchors(ts, turns), reset)
+			if liteSectionAvailable(featCrystal) {
+				ui.Box(c).Size(1, 9.75).Background(p.Border)
+				if textBtn(polTlBarKey{2}, T("references.timeline.createBundle", "Bundle")) {
+					a.pjOpenBundleDialog(threadID, a.polTlAnchors(ts, turns), reset)
+				}
 			}
 			x := ui.ButtonBase(c.Key(polTlBarKey{3})).Size(16.25, 16.25).Radius(999).Justify(ui.Center).AlignItems(ui.Center).
 				Label(T("references.timeline.clear", "Clear selection"))

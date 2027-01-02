@@ -325,12 +325,19 @@ func TestFootButtonsAreOneSize(t *testing.T) {
 					last = r
 				}
 				gem := tt.FindAll("Crystallization")
-				if len(gem) != 1 || gem[0].W != iconBtn || gem[0].H != iconBtn || gem[0].Y != last.Y {
-					t.Errorf("the gem is %+v, its neighbour %+v", gem, last)
+				if desktopLiteEnabled() {
+					if len(gem) != 0 {
+						t.Fatalf("unexpected Lite crystal dock: %+v", gem)
+					}
+				} else {
+					if len(gem) != 1 || gem[0].W != iconBtn || gem[0].H != iconBtn || gem[0].Y != last.Y {
+						t.Fatalf("the gem is %+v, its neighbour %+v", gem, last)
+					}
+					last = gem[0]
 				}
 				host, ok := tt.Find("hq")
-				if !ok || host.X+host.W > w || host.X < gem[0].X+gem[0].W {
-					t.Errorf("the computer is at %+v in a sidebar %v wide, the gem at %+v", host, w, gem[0])
+				if !ok || host.X+host.W > w || host.X < last.X+last.W {
+					t.Errorf("the computer is at %+v in a sidebar %v wide, its neighbour at %+v", host, w, last)
 				}
 				// Its whole name, or its icon and chevron, both whole: with
 				// every button there, the narrowest sidebar takes some air.

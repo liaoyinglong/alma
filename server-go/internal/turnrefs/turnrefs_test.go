@@ -201,3 +201,26 @@ func TestResolve(t *testing.T) {
 		}
 	}
 }
+
+func TestLiteCrystalPinsNotInjectedOrRemoved(t *testing.T) {
+	t.Setenv("ALMA_LITE", "1")
+	db := setup(t)
+	const pins = `[{"uri":"alma://crystal/c1","label":"secret nucleus"},{"uri":"alma://bundle/b1","label":"secret bundle"}]`
+	if _, err := db.Exec("UPDATE workspaces SET pinned_references=? WHERE id='w1'", pins); err != nil {
+		t.Fatal(err)
+	}
+	m := msgs(t, `[{"role":"user","parts":[{"type":"text","text":"look @[old](alma://crystal/c1)"}]}]`)
+	got, err := Build(context.Background(), db, "t9", m)
+	if got != "" || err != nil {
+		t.Fatalf("crystal-only turn got %q, %v", got, err)
+	}
+	m = msgs(t, `[{"role":"user","parts":[{"type":"text","text":"@[keep](alma://snippet/s2)"}]}]`)
+	got, err = Build(context.Background(), db, "t9", m)
+	if err != nil || !strings.Contains(got, "alma://snippet/s2") || strings.Contains(got, "secret nucleus") || strings.Contains(got, "crystal —") || strings.Contains(got, "bundle —") {
+		t.Fatalf("ordinary reference block %q, %v", got, err)
+	}
+	var saved string
+	if err := db.QueryRow("SELECT pinned_references FROM workspaces WHERE id='w1'").Scan(&saved); err != nil || saved != pins {
+		t.Fatal("shared pins changed", err)
+	}
+}

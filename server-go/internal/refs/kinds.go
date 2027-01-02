@@ -1,6 +1,7 @@
 package refs
 
 import (
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"log"
 	"net/http"
 	"runtime"
@@ -55,6 +56,9 @@ var kindMetas = []kindMeta{
 func (s *Service) kinds(w http.ResponseWriter, r *http.Request, _ []byte, _ bool) error {
 	list := make([]any, 0, len(kindMetas))
 	for _, k := range kindMetas {
+		if liteprofile.CrystalRefHidden(k.kind) {
+			continue
+		}
 		pre := make([]any, len(k.prefixes))
 		for i, p := range k.prefixes {
 			pre[i] = p

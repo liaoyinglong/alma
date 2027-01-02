@@ -135,3 +135,7 @@ Compare [actual request fixtures in both profiles](docs/lite-tool-wire.md), incl
 ### Chrome extension restoration
 - Restore the existing Chrome Relay hub, token/extension-origin bootstrap, browser tab groups and desktop/phone guide, 13 ChromeRelay tools and `alma browser` in Lite. Install/connection remains an explicit user action in Settings → Browser extension.
 - The Lite-only `chrome-relay` skill replaces the previously excluded mixed browser skill for the restored surface, without re-enabling In-App Browser automation, PinchTab or OS Computer Use. Full keeps the original browser skill. All existing Full/Lite packaging and origin/authentication checks remain.
+
+### Crystallization (结晶)
+
+Lite omits the Crystal dock, settings, timeline record bundles and Crystal/bundle reference discovery. Its server does not run passive name extraction, seed matching or semantic scans after a turn. Normal snippets, references, chat history and thread briefs remain available. No existing crystal, bundle, settings or project pin is removed from the shared database. Switching back to Full restores access; attaching a Lite client to an independently running Full server does not change that server’s background behavior.

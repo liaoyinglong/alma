@@ -5,6 +5,7 @@
  * user turns (getThreadWithMessages), the tool model's small text and the
  * local embedding model.
  */
+import { liteEnabled } from '../lite-profile';
 import type { Express, Request } from 'express';
 import type { UIMessage } from 'ai';
 import { uiMessageText } from '../references/messageText';
@@ -24,6 +25,7 @@ export interface CrystalGoBridgeDeps {
  * scheduleCrystalExtraction. A failure is logged the way the extractor logs.
  */
 export function crystalTurnEnd(goUrl: string, post: (base: string, path: string, body: unknown) => Promise<unknown>, threadId: string, local: () => void): void {
+    if (liteEnabled()) return;
     if (!goUrl) return local();
     void post(goUrl, '/__alma_go/crystal-node', { op: 'turn-end', threadId }).catch(err => {
         console.warn('[Crystal] extraction failed:', err instanceof Error ? err.message : err);
@@ -34,6 +36,7 @@ export function registerCrystalGoBridge(app: Express, authorized: (req: Request)
     app.post('/__alma_go/crystal', async (req, res) => {
         if (!authorized(req)) return res.status(403).end();
         const op: unknown = req.body?.op;
+        if (liteEnabled() && (op === 'turns' || op === 'embed-local')) return res.sendStatus(404);
         if (op === 'turns') {
             const threadId: unknown = req.body?.threadId;
             if (typeof threadId !== 'string') return res.status(400).end();

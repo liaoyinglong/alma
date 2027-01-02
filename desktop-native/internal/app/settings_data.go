@@ -175,7 +175,9 @@ func (a *App) settingsData(c *ui.Context, p *theme.Palette) {
 		a.dataSCloudGroup(c, p, st)
 		a.dataSShared(c, p)
 		a.dataSBriefs(c, p, st)
-		a.dataSCrystal(c, p, st)
+		if liteSectionAvailable(featCrystal) {
+			a.dataSCrystal(c, p, st)
+		}
 		a.dataSRearview(c, p, st)
 	})
 	a.dataSExportDialog(c, p, st)

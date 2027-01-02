@@ -6,6 +6,7 @@
  * of Express/WS concerns so both the HTTP API and the generation pipeline can
  * call it directly.
  */
+import { liteCrystalRefHidden } from '../lite-profile';
 import {
     REFERENCE_KINDS,
     REFERENCE_KIND_META,
@@ -47,6 +48,7 @@ export interface ReferenceProvider {
 const providers = new Map<ReferenceKind, ReferenceProvider>();
 
 export function registerReferenceProvider(provider: ReferenceProvider): void {
+    if (liteCrystalRefHidden(provider.kind)) return;
     providers.set(provider.kind, provider);
 }
 
@@ -62,7 +64,7 @@ export function listReferenceKinds(): Array<{
     scope: 'thread' | 'project' | 'global';
     available: boolean;
 }> {
-    return REFERENCE_KINDS.map(kind => ({
+    return REFERENCE_KINDS.filter(kind => !liteCrystalRefHidden(kind)).map(kind => ({
         kind,
         label: REFERENCE_KIND_META[kind].label,
         prefixes: REFERENCE_KIND_META[kind].prefixes,
@@ -142,7 +144,7 @@ const RESOLVE_CACHE_TTL_MS = 3000;
 
 export async function resolveReference(uri: string, options: ResolveOptions = {}, ctx: ReferenceContext = {}): Promise<ResolvedReference | null> {
     const ref = parseReferenceUri(uri);
-    if (!ref) return null;
+    if (!ref || liteCrystalRefHidden(ref.kind)) return null;
     const provider = providers.get(ref.kind);
     if (!provider) {
         return { uri: ref.uri, kind: ref.kind, id: ref.id, exists: false, title: ref.id, summary: `No resolver registered for kind "${ref.kind}".` };
