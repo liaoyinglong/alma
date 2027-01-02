@@ -1,6 +1,7 @@
 package herdr
 
 import (
+	"fmt"
 	"net/http"
 	"slices"
 	"sync"
@@ -136,4 +137,57 @@ func TestNotifierTellsAMeshChatOnce(t *testing.T) {
 	n.stores["studio"].update(func(s *State) { s.Connected = false })
 	set(LocalHostID, "blocked")
 	want("the Studio is away", 1, []string{LocalHostID + " hc:box/t9 blocked"}, []string{LocalHostID + " hc:box/t9"})
+}
+
+// One computer alone: whose chats go, what goes with them, and what stays.
+func TestSnapshotWithoutCores(t *testing.T) {
+	snap := Snapshot{Version: "1",
+		Workspaces: []Workspace{{ID: "app", TabCount: 3}, {ID: "site", Machine: "box", TabCount: 2, Also: []string{"site2"}},
+			{ID: "docs", Machine: "box", TabCount: 2}, {ID: "idle", Machine: "box"}, {ID: "lab", Machine: "pc", TabCount: 1}, {ID: "empty"}},
+		Tabs: []Tab{{ID: "own", WorkspaceID: "app"}, {ID: "mixed", WorkspaceID: "app"}, {ID: "moved", WorkspaceID: "app"},
+			{ID: "s1", WorkspaceID: "site"}, {ID: "s2", WorkspaceID: "site2"}, {ID: "bare", WorkspaceID: "site"},
+			{ID: "kid", WorkspaceID: "docs"}, {ID: "d1", WorkspaceID: "docs"}, {ID: "pc", WorkspaceID: "lab"}},
+		Panes: []Pane{{ID: "1", TabID: "own", MachineID: "A", TerminalID: "t1"},
+			{ID: "2", TabID: "mixed", MachineID: "B", TerminalID: "box/t1"}, {ID: "3", TabID: "mixed", MachineID: "A", TerminalID: "t2"},
+			{ID: "4", TabID: "moved", MachineID: "B", TerminalID: "box/t2"},
+			{ID: "5", TabID: "s1", MachineID: "B", TerminalID: "box/t3"}, {ID: "6", TabID: "s1", MachineID: "B", TerminalID: "box/t4"},
+			{ID: "7", TabID: "s2", MachineID: "B", TerminalID: "box/t5"},
+			{ID: "8", TabID: "kid", MachineID: "B", TerminalID: "box/t6"}, {ID: "9", TabID: "d1", MachineID: "B", TerminalID: "box/t7"},
+			{ID: "10", TabID: "pc", MachineID: "C", TerminalID: "pc/t1"}}}
+	before := fmt.Sprintf("%+v", snap)
+	say := func(s Snapshot) (out string) {
+		for _, w := range s.Workspaces {
+			out += fmt.Sprintf("%s:%d ", w.ID, w.TabCount)
+		}
+		out += "|"
+		for _, t := range s.Tabs {
+			out += " " + t.ID
+		}
+		out += " |"
+		for _, p := range s.Panes {
+			out += " " + p.ID
+		}
+		return out
+	}
+	kid := func(theirs func(string) bool, tab string) bool {
+		return tab == "kid" && theirs(tab) && !theirs("own") && !theirs("mixed")
+	}
+	out, changed := snap.WithoutCores([]string{"B"}, kid)
+	if got, want := say(out), "app:2 docs:1 lab:1 empty:0 | own mixed kid pc | 1 2 3 8 10"; got != want || !changed {
+		t.Errorf("without B:\n%s, want\n%s", got, want)
+	}
+	if got := fmt.Sprintf("%+v", snap); got != before {
+		t.Error("the snapshot was changed")
+	}
+	for _, cores := range [][]string{nil, {"Z"}} {
+		if out, changed := snap.WithoutCores(cores, kid); changed || say(out) != say(snap) {
+			t.Errorf("without %v: %s", cores, say(out))
+		}
+	}
+	if got := snap.MeshCore(); got != "A" || !snap.MeshFar() {
+		t.Errorf("the core is %q", got)
+	}
+	if old := (Snapshot{Panes: []Pane{{ID: "1", TerminalID: "box/t1"}}}); old.MeshCore() != "" || old.MeshFar() {
+		t.Error("an Alma that doesn't say has a core")
+	}
 }

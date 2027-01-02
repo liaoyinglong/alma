@@ -14,6 +14,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/yetone/alma/desktop-native/internal/api"
+	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
 func liteSlashFixture() []api.SKSkill {
@@ -260,6 +261,38 @@ func TestLiteSlashPickerNative(t *testing.T) {
 			step()
 			if got := a.draft[tc.key]; got != want {
 				t.Fatalf("native picker selection = %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+func TestLiteSlashLabelSourceAndOptionalHint(t *testing.T) {
+	a := New()
+	defer a.Close()
+	const title = "/fixture"
+	const origin = "Project skill"
+	for _, tc := range []struct {
+		name, hint, want string
+	}{
+		{"source-only", "", ""},
+		{"plain-hint", "task", "<task>"},
+		{"bracket-hint", "[task]", "[task]"},
+		{"angle-hint", "<task>", "<task>"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tt := ui.NewTester(func(c *ui.Context) {
+				a.tkSlashLabel(c, theme.Light(), cmpSlashItem{label: title, source: origin, hint: tc.hint})
+			}, 420, 100)
+			tt.Frame()
+			if !tt.HasText(title) || !tt.HasText(origin) {
+				t.Fatalf("missing slash label or source: %v", tt.Texts())
+			}
+			if tc.want == "" {
+				if tt.HasText("<>") {
+					t.Fatal("empty hint must not be rendered")
+				}
+			} else if !tt.HasText(tc.want) {
+				t.Fatalf("missing hint %q: %v", tc.want, tt.Texts())
 			}
 		})
 	}

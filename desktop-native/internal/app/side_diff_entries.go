@@ -16,21 +16,35 @@ type sideDiffRecord struct {
 	path, scope, old, next string
 	start                  int
 	cached                 *artDiffResult
+	at                     diffAt
+	recorded               bool
 }
 
-func sideDiffRecordsForFile(f *hdcChangedFile, scope string) []sideDiffRecord {
-	rs := make([]sideDiffRecord, len(f.changes))
-	for i, ch := range f.changes {
-		rs[i] = sideDiffRecord{path: f.path, scope: scope, old: ch.old, next: ch.new, start: 1}
+func sideDiffChanges(path string, changes []hdcChange) []sideDiffRecord {
+	rs := make([]sideDiffRecord, len(changes))
+	for i, ch := range changes {
+		rs[i] = sideDiffRecord{path: path, scope: "Recorded excerpt · relative line numbers", old: ch.old, next: ch.new, start: 1, at: ch.at, recorded: true}
 	}
 	return rs
+}
+func (r sideDiffRecord) doc() *sideDiffDoc {
+	if doc := sideDiffComposed([]sideDiffRecord{r}); doc != nil {
+		return doc
+	}
+	return sideDiffSnapshot(r.path, r.scope, r.old, r.next, r.start, r.cached)
 }
 func (a *App) sideDiffOpenRecords(rs []sideDiffRecord) {
 	if len(rs) == 0 {
 		return
 	}
 	r := rs[0]
-	a.sideDiffOpen(sideDiffSnapshot(r.path, r.scope, r.old, r.next, r.start, r.cached))
+	if len(rs) > 1 {
+		if doc := sideDiffComposed(rs); doc != nil {
+			a.sideDiffOpen(doc)
+			return
+		}
+	}
+	a.sideDiffOpen(r.doc())
 	a.sideDiff.records = append([]sideDiffRecord(nil), rs...)
 }
 func (s *sideDiffState) selectRecord(i int) {
@@ -38,7 +52,7 @@ func (s *sideDiffState) selectRecord(i int) {
 		return
 	}
 	r := s.records[i]
-	doc := sideDiffSnapshot(r.path, r.scope, r.old, r.next, r.start, r.cached)
+	doc := r.doc()
 	s.doc, s.record = doc, i
 	s.sc = ui.ScrollState{}
 	s.x, s.nav, s.jump, s.lastY = 0, 0, true, 0
@@ -74,6 +88,10 @@ func sideDiffStatsFor(e ui.Element, old, next string) *sideDiffStats {
 // The entire row is the action, not a collapsed code block. Its path and
 // exact available counts remain useful in the narrow activity rail.
 func (a *App) sideDiffSummary(c *ui.Context, p *theme.Palette, key, path, scope, old, next string, start int) {
+	a.sideDiffSummaryRecord(c, p, key, sideDiffRecord{path: path, scope: scope, old: old, next: next, start: start})
+}
+func (a *App) sideDiffSummaryRecord(c *ui.Context, p *theme.Palette, key string, r sideDiffRecord) {
+	path, old, next := r.path, r.old, r.next
 	name := path
 	if name == "" {
 		name = "Recorded change"
@@ -86,7 +104,7 @@ func (a *App) sideDiffSummary(c *ui.Context, p *theme.Palette, key, path, scope,
 	}
 	st := sideDiffStatsFor(b, old, next)
 	if b.Clicked() {
-		a.sideDiffOpenRecords([]sideDiffRecord{{path: path, scope: scope, old: old, next: next, start: start}})
+		a.sideDiffOpenRecords([]sideDiffRecord{r})
 	}
 	b.Children(func() {
 		ui.Icon(c, artIFileDiff).Size(14, 14).TextColor(p.MutedForeground).Shrink(0)
@@ -106,9 +124,7 @@ func sideDiffStatsText(c *ui.Context, p *theme.Palette, add, del int) {
 	})
 }
 
-// A file's recorded edits are distinct snapshots. The summary totals what
-// the conversation actually recorded; the viewer navigates records instead
-// of fabricating one before/after pair from unrelated excerpts.
+// Compose only on click. Unplaced or inconsistent excerpts stay independently navigable.
 func (a *App) sideDiffSummaryRecords(c *ui.Context, p *theme.Palette, key, path string, add, del int, rs []sideDiffRecord) {
 	b := ui.ButtonBase(c.Key("compare-records-"+key)).FillWidth().MinWidth(0).Height(32).Padding(0, 8).Gap(6).
 		Radius(radiusMd).Border(1, p.Border.Alpha(.6)).AlignItems(ui.Center).Justify(ui.Start).Label("Compare " + path).Tooltip("Open recorded changes: " + path)
@@ -121,7 +137,11 @@ func (a *App) sideDiffSummaryRecords(c *ui.Context, p *theme.Palette, key, path 
 	b.Children(func() {
 		ui.Icon(c, artIFileDiff).Size(14, 14).TextColor(p.MutedForeground).Shrink(0)
 		ui.Text(c, path).Font(theme.FontMono).FontSize(textXs).TextColor(p.Foreground).MaxLines(1).Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
-		sideDiffStatsText(c, p, add, del)
+		if add < 0 || del < 0 {
+			ui.Text(c, fmt.Sprintf("%d edits", len(rs))).FontSize(textXs).TextColor(p.MutedForeground).Shrink(0)
+		} else {
+			sideDiffStatsText(c, p, add, del)
+		}
 		ui.Icon(c, msgIcArrowUpRight).Size(12, 12).TextColor(p.MutedForeground).Shrink(0)
 	})
 }

@@ -142,6 +142,9 @@ type onceRig struct {
 // onceT4 is how Studio's t4 stands, on both computers.
 var onceT4 = "idle"
 
+// onceMore adds to what a computer lists, when a test sets it.
+var onceMore func(studio bool, snap map[string]any)
+
 // A named chat is called so by its own computer only: the other one knows
 // its terminal's title.
 func onceSnapshot(studio bool) map[string]any {
@@ -179,13 +182,26 @@ func onceSnapshot(studio bool) map[string]any {
 	if studio {
 		wss = []any{space("site", ""), space("app", "laptop")}
 	}
-	return map[string]any{"version": "1", "workspaces": wss, "tabs": tabs, "panes": panes}
+	snap := map[string]any{"version": "1", "workspaces": wss, "tabs": tabs, "panes": panes}
+	if onceMore != nil {
+		onceMore(studio, snap)
+	}
+	return snap
 }
 
 func newOnceRig(t *testing.T, dark bool) *onceRig {
 	t.Helper()
 	t.Setenv("ALMA_NATIVE_PREFS", filepath.Join(t.TempDir(), "ui-prefs.json"))
-	r := &onceRig{t: t, ch: make(chan func(), 4096)}
+	r := openOnceRig(t, dark, true, false)
+	r.until("the chats of both computers", func() bool { return r.rows("Port the store to Go") > 0 && r.rows("watch the feedback channels") > 0 })
+	return r
+}
+
+// openOnceRig is the rig's window, which has yet to hear from either; cut is
+// with Studio out of reach.
+func openOnceRig(t *testing.T, dark, all, cut bool) *onceRig {
+	t.Helper()
+	r := &onceRig{t: t, ch: make(chan func(), 4096), cut: cut}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
 		path, studio := strings.CutPrefix(q.URL.Path, "/api/herdr-remote/tok/studio")
 		r.mu.Lock()
@@ -251,11 +267,10 @@ func newOnceRig(t *testing.T, dark bool) *onceRig {
 	a.hds.reg.Refresh()
 	a.hds.reg.TakeStatus("studio", herdr.TunnelStatus{State: herdr.TunnelReady})
 	a.navigate("/agents")
-	a.hdsSetAllHosts(true)
+	a.hdsSetAllHosts(all)
 	r.a, r.tt = a, ui.NewTester(a.View, 1280, 800)
 	r.tt.SetScale(2)
 	r.tt.SetDark(dark)
-	r.until("the chats of both computers", func() bool { return r.rows("Port the store to Go") > 0 && r.rows("watch the feedback channels") > 0 })
 	return r
 }
 
@@ -357,10 +372,9 @@ func TestPalAgentsListAChatOnce(t *testing.T) {
 	}
 }
 
-// Studio goes away for good: what this computer knows of its chats shows.
-func TestHdsAllComputersOwnerGoesAway(t *testing.T) {
-	r := newOnceRig(t, false)
-	r.settle()
+// cutStudio has Studio stop answering, and the links to it drop.
+func (r *onceRig) cutStudio() {
+	r.t.Helper()
 	r.mu.Lock()
 	r.cut = true
 	links := r.links
@@ -370,6 +384,13 @@ func TestHdsAllComputersOwnerGoesAway(t *testing.T) {
 	}
 	r.until("the link to drop", func() bool { return !r.a.hds.reg.Store("studio").State().Connected })
 	r.settle()
+}
+
+// Studio goes away for good: what this computer knows of its chats shows.
+func TestHdsAllComputersOwnerGoesAway(t *testing.T) {
+	r := newOnceRig(t, false)
+	r.settle()
+	r.cutStudio()
 	r.want("just dropped", map[string]int{"Logo for the site": 0})
 	r.tt.Advance(hdsOnceGrace + time.Second) // nothing else happens: the list asks to be drawn then
 	r.settle()

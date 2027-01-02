@@ -198,17 +198,48 @@ describe('ACP prompt optimization fallback', () => {
         expect(res).toEqual({model: 'api/rewrite', modelString: 'api:rewrite'});
         expect(loadModel.mock.calls).toEqual([['disabled','m'],['api','rewrite']]);
     });
-    it('returns no tool model on an ACP-only installation without opening an agent session', async () => {
+    it('explains the missing API model on an ACP-only installation without opening an agent session', async () => {
         const loadModel = vi.fn();
-        const res = await resolvePromptOptimizeModel({
+        await expect(resolvePromptOptimizeModel({
             requestedModel: 'agent:helium',
             getToolModel: async () => null,
             getFallbackModel: async () => 'agent:helium',
             getFallbackModels: async () => ['agent:other'],
             getProviderType: async () => 'acp',
             loadModel, parseModel,
-        });
-        expect(res).toBeNull();
+        })).rejects.toThrow(PROMPT_OPTIMIZE_AGENTS_ONLY);
         expect(loadModel).not.toHaveBeenCalled();
+    });
+
+    it('never widens a boundary-filtered API model list after ACP was skipped', async () => {
+        const loadModel = vi.fn(async (provider: string, model: string) => `${provider}/${model}`);
+        const listModels = vi.fn(async () => ['excluded:chat']);
+        await expect(resolvePromptOptimizeModel({
+            requestedModel: 'agent:helium',
+            getToolModel: async () => null,
+            getFallbackModel: async () => 'agent:helium',
+            getFallbackModels: async () => [],
+            getProviderType: async id => id === 'agent' ? 'acp' : 'custom',
+            loadModel, parseModel, listModels,
+        })).rejects.toThrow(PROMPT_OPTIMIZE_AGENTS_ONLY);
+        expect(listModels).not.toHaveBeenCalled();
+        expect(loadModel).not.toHaveBeenCalled();
+    });
+
+    it('skips non-chat and unavailable candidates in the eligible fallback catalog', async () => {
+        const loadModel = vi.fn(async (provider: string, model: string) => {
+            if (provider === 'broken') throw new Error('no key');
+            return `${provider}/${model}`;
+        });
+        const result = await resolvePromptOptimizeModel({
+            requestedModel: 'agent:helium',
+            getToolModel: async () => null,
+            getFallbackModel: async () => 'agent:helium',
+            getFallbackModels: async () => ['agent:other', 'api:text-embedding-3', 'broken:m', 'api:rewrite'],
+            getProviderType: async id => id === 'agent' ? 'acp' : 'custom',
+            loadModel, parseModel,
+        });
+        expect(result).toEqual({ model: 'api/rewrite', modelString: 'api:rewrite' });
+        expect(loadModel.mock.calls).toEqual([['broken', 'm'], ['api', 'rewrite']]);
     });
 });

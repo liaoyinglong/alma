@@ -18,25 +18,24 @@ import (
 	"github.com/yetone/alma/desktop-native/internal/theme"
 )
 
-// w5Change records what a finished Write or Edit changed. The hashline
-// Edit carries no old text: its file is listed without counts.
+// w5Change records what a finished Write or Edit changed.
 func (d *msgDerived) w5Change(pt *api.Part, path string) {
 	name := msgToolName(pt)
 	if name == "Edit" {
-		if _, o, n, _, ok := w6EditStrings(pt, name); ok {
-			d.changed.diff(path, o, n)
+		if _, ch, ok := w6EditChange(pt, name); ok && !ch.at.missed {
+			d.changed.change(path, ch)
 			return
 		}
 	}
 	if diffs := toolACPDiffs(pt.Output); len(diffs) > 0 {
 		for _, df := range diffs {
-			d.changed.diff(path, df.OldText, df.NewText)
+			d.changed.change(path, w6ACPChange(df.OldText, df.NewText))
 		}
 		return
 	}
 	if name == "Write" {
-		if _, _, n, _, ok := w6EditStrings(pt, name); ok {
-			d.changed.write(path, n)
+		if _, ch, ok := w6EditChange(pt, name); ok {
+			d.changed.write(path, ch.new)
 			return
 		}
 	}
@@ -74,7 +73,8 @@ func w5ResIsDoc(path string) bool {
 }
 
 // w5ChangedFiles is the listed files with what the reply changed in each,
-// the calls that named one file two ways (absolute, relative) together.
+// the calls that named one file two ways (absolute, relative) together. The
+// counts are those of the diff shown, where the calls' places are known.
 func w5ChangedFiles(list []msgResource, changes []hdcChangedFile, ws string) []hdcChangedFile {
 	out := make([]hdcChangedFile, len(list))
 	at := make(map[string]int, len(list))
@@ -97,6 +97,12 @@ func w5ChangedFiles(list []msgResource, changes []hdcChangedFile, ws string) []h
 			f.changes = ch.changes
 		} else {
 			f.changes = append(f.changes[:len(f.changes):len(f.changes)], ch.changes...)
+		}
+	}
+	for i := range out {
+		f := &out[i]
+		if n, ok := diffCounts(f.changes); ok && len(f.changes) > 0 {
+			f.add, f.del, f.line = n.add, n.del, n.line
 		}
 	}
 	return out
@@ -194,7 +200,7 @@ func (a *App) w5ChangedRow(c *ui.Context, p *theme.Palette, key string, f *hdcCh
 				Label(name).Description(dir).Tooltip(f.path)
 			if t.Clicked() {
 				if diffs && sideDiffLite() {
-					a.sideDiffOpenRecords(sideDiffRecordsForFile(f, "Recorded change · relative line numbers"))
+					a.sideDiffOpenRecords(sideDiffChanges(f.path, f.changes))
 				} else if diffs {
 					if a.hdcChangedFlip == nil {
 						a.hdcChangedFlip = map[string]bool{}
@@ -235,9 +241,7 @@ func (a *App) w5ChangedRow(c *ui.Context, p *theme.Palette, key string, f *hdcCh
 		})
 		foldBody(c, "diffs", open, foldOpts{}, func(in ui.Element, _ bool) {
 			in.Gap(6.5).Padding(1.625, replyRowOut, 6.5, replyRowOut).Children(func() {
-				for j, ch := range f.changes {
-					a.w6DiffView(c, p, fkey+"#"+strconv.Itoa(j), ch.old, ch.new, f.path, 1, true)
-				}
+				a.w6DiffChanges(c, p, fkey, f.changes, w6DiffOpts{path: f.path, bare: true, done: true, rows: diffListRows})
 			})
 		})
 	})

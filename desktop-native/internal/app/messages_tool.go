@@ -153,6 +153,11 @@ func msgLineDiff(a, b string) []msgDiffLine {
 	if b != "" {
 		y = strings.Split(b, "\n")
 	}
+	return msgLineDiffOf(x, y)
+}
+
+// msgLineDiffOf is msgLineDiff of lines.
+func msgLineDiffOf(x, y []string) []msgDiffLine {
 	n, m := len(x), len(y)
 	if n*m > 4_000_000 {
 		// Too big to align: all out, all in.

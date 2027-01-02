@@ -127,7 +127,7 @@ func (a *App) hdcPromptKey(ps *hdcPaneSt, key ui.Key) bool {
 // hdcBarArea is the AnimatePresence stack over the composer: it opens room
 // for a bar and rises into it, and one bar crossfades to the next.
 func (a *App) hdcBarArea(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcPaneSt, restart *hdcRestart, bar string,
-	subagents []herdr.ChatItem, showsWorking bool, activity string, turnStart time.Time, showScreen func()) {
+	subagents []herdr.SubagentRow, showsWorking bool, activity string, turnStart time.Time, showScreen func()) {
 	sel := ps.sel
 	// One bar handing over to another: the old one crossfades out where it
 	// stood (popLayout RISE exit) while the new one rises in.
@@ -165,11 +165,11 @@ func (a *App) hdcBarArea(c *ui.Context, p *theme.Palette, s *hdcState, ps *hdcPa
 			case shown == "working":
 				// AnimatePresence: the card pops in, and out in the flow
 				// for 0.2s, with the list it showed last.
-				var lists [][]herdr.ChatItem
+				var lists [][]herdr.SubagentRow
 				if ps.subShown && len(subagents) > 0 {
 					lists = append(lists, subagents)
 				}
-				for _, l := range hdcKeepOn(c, ui.Box(c.Key("hdc-sublist")).Absolute().Size(0, 0), lists, func([]herdr.ChatItem) string { return "card" }, 200*time.Millisecond) {
+				for _, l := range hdcKeepOn(c, ui.Box(c.Key("hdc-sublist")).Absolute().Size(0, 0), lists, func([]herdr.SubagentRow) string { return "card" }, 200*time.Millisecond) {
 					a.hdcSubagentList(c, p, ps, l.V, l.Leaving)
 				}
 				// One status bar: the turn and its subagents share the capsule;
@@ -453,7 +453,7 @@ func hdcPromptRead(ctx context.Context, sel *hdcSel) (string, error) {
 // from its own transcript, which the chat doesn't hold: while one runs and
 // the question on screen is in no call's words, its waiting calls are
 // fetched (GET /api/herdr/subagent) and read with the chat's.
-func (a *App) hdcPendingCalls(ps *hdcPaneSt, calls []herdr.ToolCall, subagents []herdr.ChatItem) {
+func (a *App) hdcPendingCalls(ps *hdcPaneSt, calls []herdr.ToolCall, subagents []herdr.SubagentRow) {
 	if len(subagents) == 0 {
 		ps.subCalls = nil
 	}
@@ -478,8 +478,8 @@ func (a *App) hdcPendingCalls(ps *hdcPaneSt, calls []herdr.ToolCall, subagents [
 		return
 	}
 	var ids []string
-	for _, it := range subagents {
-		if it.Tool != nil {
+	for i := range subagents {
+		if it := &subagents[i]; !it.Waiting() {
 			ids = append(ids, it.Tool.ID)
 		}
 	}

@@ -64,15 +64,16 @@ func (a *App) hdsPage(c *ui.Context, p *theme.Palette) {
 	if !screen && paneID == "" && archiveID == "" && !a.updRestorePendingHerdr() && sel.Host != nil && sel.Store != nil && sel.State.Live && sel.State.HerdrOnline {
 		act := sel.Activity.State()
 		pid := a.hdsProject(sel.Host.ID)
-		list := a.hdsConversations(sel, &act, pid)
+		here := a.hdsHere(sel) // one the sidebar lists
+		list := a.hdsConversations(here, &act, pid)
 		spaceID := pid
-		if sp := sel.State.Snapshot.SpaceOf(pid); sp != nil {
+		if sp := here.State.Snapshot.SpaceOf(pid); sp != nil {
 			spaceID = sp.ID
 		}
 		// A project of its own with nothing in it shows the empty page, not
 		// another project's chat (Discord: Taichi94); a stale one falls back.
-		if len(list) == 0 && (pid == "" || sel.State.Snapshot.SpaceOf(pid) == nil) {
-			list = a.hdsConversations(sel, &act, "")
+		if len(list) == 0 && (pid == "" || here.State.Snapshot.SpaceOf(pid) == nil) {
+			list = a.hdsConversations(here, &act, "")
 			spaceID = ""
 		}
 		last := ""

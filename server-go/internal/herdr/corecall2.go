@@ -626,6 +626,9 @@ func (s *CoreSource) agentPrompt(p *jsonx.Object, timeout time.Duration) (any, e
 	}
 	text := PlainPrompt(paramStr(p, "text"))
 	clearDraft := func(screen string, skipIfHolds bool) error {
+		if agent == "agy" {
+			return s.clearAgyDraft(address, screen, term)
+		}
 		if skipIfHolds && ComposerHolds(screen, text) {
 			return nil
 		}
@@ -695,6 +698,11 @@ func (s *CoreSource) agentPrompt(p *jsonx.Object, timeout time.Duration) (any, e
 			return nil, err
 		}
 		s.typed(address)
+		if agent == "agy" {
+			if err := s.agyTook(address, text, term, timeout); err != nil {
+				return nil, err
+			}
+		}
 		if agent == "codex" {
 			cmd := strings.ToLower(jsonx.TrimJS(text))
 			if cmd == "/new" || cmd == "/clear" {
@@ -773,7 +781,7 @@ func (s *CoreSource) agentPrompt(p *jsonx.Object, timeout time.Duration) (any, e
 	}
 	// Clear any partial user-typed CLI draft sitting in the terminal's composer
 	// so the incoming GUI message is not concatenated onto it (Discord: inaction).
-	if termErr == nil && jsonx.TrimJS(text) != "" && (agent == "claude" || agent == "codex" || herdrtranscript.IsPiAgent(agent)) {
+	if termErr == nil && jsonx.TrimJS(text) != "" && (agent == "claude" || agent == "codex" || agent == "agy" || herdrtranscript.IsPiAgent(agent)) {
 		screen, screenOK := lastScreen, hasScreen
 		if !screenOK && !readAttempted {
 			screen, screenOK = s.readText(address, timeout)

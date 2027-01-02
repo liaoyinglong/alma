@@ -120,6 +120,7 @@ func (a *App) hdsFail(key, fallback string, err error) {
 func (a *App) hdsSidebar(c *ui.Context, p *theme.Palette, op float32) {
 	collapsed := !a.sidebarShown
 	sel := a.hdsSelected()
+	here := a.hdsHere(sel) // what the list shows of it
 	card := ui.Column(c.Key("hdsCard")).Absolute().Left(sidebarMargin).Top(sidebarMargin).Bottom(sidebarMargin).Width(a.sb.width).
 		Background(p.Card).Border(1, p.CardEdge).Radius(n1WindowCardRadius()). // concentric with the window on every macOS (was 26-sidebarMargin)
 		Clip()
@@ -139,12 +140,12 @@ func (a *App) hdsSidebar(c *ui.Context, p *theme.Palette, op float32) {
 			a.hdsToggle(c, p, 0) // the sides, with the filter icon at their end
 		}
 		if sel.Reg != nil && !screenSide && a.hdsTabsOn() {
-			a.hdsHeader(c, p, sel) // the one workspace picked (hds_filter.go)
+			a.hdsHeader(c, p, here) // the one workspace picked (hds_filter.go)
 		}
 		if sel.Reg != nil && screenSide {
 			a.hdsScreenNav(c, p, sel) // Remote Desktop's own side: the computers
 		} else if sel.Reg != nil {
-			a.hdsNav(c, p, sel)
+			a.hdsNav(c, p, here)
 		}
 		if !collapsed {
 			if !screenSide {
@@ -849,7 +850,7 @@ func (a *App) hdsList(c *ui.Context, p *theme.Palette, sel hdsSel) {
 	act := sel.Activity.State()
 	list := a.hdsConversations(sel, &act, pid) // a swarm's workers Under its coordinator
 	// A chat moved into Herdr Core stays open (hds_migrate.go).
-	a.hdsFollowMove(sel)
+	a.hdsFollowMove(sel.whole())
 	activeTab := ""
 	if pane := snap.FindPane(hdsActivePane(sel, a.cvRoute())); pane != nil {
 		activeTab = herdr.ConversationRowID(snap, pane.ID)
@@ -1081,7 +1082,7 @@ func (a *App) hdsSpaces(c *ui.Context, p *theme.Palette, sel hdsSel, project *he
 				a.hdsWsMenu(sel, head, &ws)
 			}
 			var tabIDs []string
-			for _, t := range snap.SpaceTabs(ws) {
+			for _, t := range sel.whole().State.Snapshot.SpaceTabs(ws) { // a drop counts them all
 				tabIDs = append(tabIDs, t.ID)
 			}
 			a.hdsSpaceRows(c, p, sel, ws, items, tabIDs, false, activeTab, now) // its heading names it

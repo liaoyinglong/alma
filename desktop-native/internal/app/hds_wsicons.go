@@ -178,6 +178,7 @@ func (a *App) hdsWsLookOf(sel hdsSel, id string) hdsWsLook {
 	if sel.Host == nil {
 		return hdsWsLook{}
 	}
+	sel = sel.whole() // the same looks, whoever asks
 	h := a.hdsIconHostOf(sel.Host.ID)
 	if h.looks == nil || h.store != sel.Store || h.seq != sel.State.Seq {
 		h.looks, h.store, h.seq = map[string]hdsWsLook{}, sel.Store, sel.State.Seq

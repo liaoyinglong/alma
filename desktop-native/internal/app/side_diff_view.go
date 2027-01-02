@@ -98,12 +98,16 @@ func (s *sideDiffState) spans(cell sideDiffCell, dark bool, p *theme.Palette) []
 		s.hl[k] = rows
 	}
 	sp := rows[cell.index-first]
-	if cell.markEnd > cell.markStart {
+	if len(cell.marks) > 0 || cell.markEnd > cell.markStart {
 		co := artGRose500.Alpha(.23)
 		if cell.kind == artGAdd {
 			co = artGEmerald500.Alpha(.25)
 		}
-		sp = sideDiffMarkSpans(sp, cell.markStart, cell.markEnd, co)
+		if len(cell.marks) > 0 {
+			sp = diffMarkSpans(sp, cell.marks, co)
+		} else {
+			sp = sideDiffMarkSpans(sp, cell.markStart, cell.markEnd, co)
+		}
 	}
 	if cell.noEOL {
 		sp = append(append([]ui.Span(nil), sp...), ui.Span{Text: "  ⏎ no newline", Color: p.MutedForeground, Italic: true})
