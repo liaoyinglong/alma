@@ -484,15 +484,7 @@ jobs:
             exit 1
           fi
           adb shell input keyevent 82
-          adb shell cmd connectivity airplane-mode enable
-          adb shell svc wifi disable
-          # API 35 may report boot complete before the optional telephony
-          # service is available. A Wi-Fi-only emulator has no modem at all.
-          # Do not fail or proceed online: always recheck airplane mode.
-          if adb shell service check phone | tr -d '\r' | grep -Fxq 'Service phone: found'; then
-            adb shell svc data disable
-          fi
-          test "$(adb shell settings get global airplane_mode_on | tr -d '\r')" = 1
+          bash scripts/android-lite-offline-emulator.sh --isolate
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
@@ -511,9 +503,10 @@ jobs:
       - name: Android project worktree tree interaction
         if: always() && steps.android_fixture_install.outcome == 'success'
         run: |
-          [[ "$(adb shell settings get global airplane_mode_on | tr -d '\r')" == 1 ]]
+          bash scripts/android-lite-offline-emulator.sh --check
           adb shell am instrument -w -r -e class me.yetone.alma.threads.ProjectTreeUiTest com.liaoyinglong.dalma.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/project-tree-test.txt"
           grep -Eq 'OK \(1 test\)' "$RUNNER_TEMP/project-tree-test.txt"
+          bash scripts/android-lite-offline-emulator.sh --check
           mkdir -p "$RUNNER_TEMP/lite-android-shots"
           adb exec-out run-as com.liaoyinglong.dalma cat files/lite-shots/project-tree.png > "$RUNNER_TEMP/lite-android-shots/project-tree.png"
           test -s "$RUNNER_TEMP/lite-android-shots/project-tree.png"
@@ -541,6 +534,7 @@ jobs:
             ${{ runner.temp }}/lite-android-runtime-diagnostics.txt
             ${{ runner.temp }}/lite-android-visual-diagnostics/
             ${{ runner.temp }}/alma-emulator.log
+            ${{ runner.temp }}/alma-android-network-*.txt
             android-native/app/build/outputs/androidTest-results/connected/
           if-no-files-found: warn
 

@@ -6,7 +6,7 @@ set -euo pipefail
 serial=$(adb get-serialno)
 [[ "$serial" == emulator-* ]]
 device=(adb -s "$serial")
-[[ "$("${device[@]}" shell settings get global airplane_mode_on | tr -d '\r')" == 1 ]]
+bash scripts/android-lite-offline-emulator.sh --check
 out="$RUNNER_TEMP/lite-android-shots"
 mkdir -p "$out"
 shopt -s nullglob
@@ -56,7 +56,7 @@ if [[ "${1:-}" == --all ]]; then
     echo "Instrumentation skipped or assumption-failed a test" >&2; exit 1
   fi
   [[ "$("${device[@]}" get-state)" == device ]]
-  [[ "$("${device[@]}" shell settings get global airplane_mode_on | tr -d '\r')" == 1 ]]
+  bash scripts/android-lite-offline-emulator.sh --check
   exit 0
 fi
 [[ "${1:-}" == --visual && $# == 1 ]]
@@ -106,3 +106,4 @@ for name in ['composer','settings']:
     print(name, width,height,len(data),digests[-1])
 assert digests[0]!=digests[1], 'same image for both screens'
 PY
+bash scripts/android-lite-offline-emulator.sh --check
