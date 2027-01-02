@@ -133,11 +133,33 @@ func TestLiteChromeRelayOfflineHTTP(t *testing.T) {
 	if err := peer.Write(ctx, websocket.MessageText, []byte(`{"type":"hello","version":"2.1.0","agent":"fixture"}`)); err != nil {
 		t.Fatal(err)
 	}
-	// Wait for the hello to be consumed before checking session-tagged commands.
+	// The hello for an explicit instance now sends the instance's profile.
+	// A freshly paired synthetic instance has no grants or competing profiles.
+	// Require the correct profile frame before the ping/pong barrier; don't
+	// silently consume unexpected frames.
+	kind, profile, err := peer.Read(ctx)
+	if err != nil || kind != websocket.MessageText {
+		t.Fatal("missing profile after extension hello", err)
+	}
+	var welcome struct {
+		Type    string `json:"type"`
+		Profile struct {
+			ID, Name, Version, State      string
+			Allowed, IsDefault, Connected bool
+		} `json:"profile"`
+	}
+	if err := json.Unmarshal(profile, &welcome); err != nil {
+		t.Fatal("invalid profile frame after extension hello", err)
+	}
+	p := welcome.Profile
+	if welcome.Type != "profile" || p.ID != "fixture" || p.Name != "Profile 1" || p.Version != "2.1.0" || p.State != "online" || !p.Allowed || !p.IsDefault || !p.Connected {
+		t.Fatal("unexpected profile for the synthetic extension instance")
+	}
+	// Keep the ping/pong barrier before checking session-tagged commands.
 	if err := peer.Write(ctx, websocket.MessageText, []byte(`{"type":"ping"}`)); err != nil {
 		t.Fatal(err)
 	}
-	if _, b, err := peer.Read(ctx); err != nil || string(b) != `{"type":"pong"}` {
+	if kind, b, err := peer.Read(ctx); err != nil || kind != websocket.MessageText || string(b) != `{"type":"pong"}` {
 		t.Fatal("extension hello did not settle", err)
 	}
 
