@@ -26,17 +26,50 @@ snapshot() {
 }
 offline() {
   local default_network links
-  default_network=$("${device[@]}" shell dumpsys connectivity | tr -d '\r' | sed -n 's/^[[:space:]]*Active default network:[[:space:]]*//p') || return 1
-  links=$(live_links) || return 1
+  default_network=$("${device[@]}" shell dumpsys connectivity | tr -d '\r' | sed -n 's/^[[:space:]]*Active default network:[[:space:]]*//p') || return 2
+  links=$(live_links) || return 2
   [[ "$default_network" == none && -z "$links" ]]
 }
 wait_offline() {
   for ((i=0; i<30; i++)); do
-    if offline; then return 0; fi
+    if offline; then return 0; else
+      local status=$?
+      if (( status == 2 )); then
+        echo "Cannot inspect real guest links" >&2
+        return 2
+      fi
+    fi
     sleep 1
   done
   return 1
 }
+
+# Android API 35 restricts kernel link/route diagnostics to privileged
+# callers. On this fresh debug AVD only, use the documented adb root/unroot
+# lifecycle for real netlink reads and, if required, link disconnection.
+# Do not grant privileges to the app, change SELinux, or alter the fixtures.
+[[ "$("${device[@]}" shell getprop ro.debuggable | tr -d '\r')" == 1 ]]
+wait_uid() {
+  local expected="$1" uid
+  for ((attempt=0; attempt<30; attempt++)); do
+    if uid=$(timeout 3s "${device[@]}" shell id -u 2>/dev/null | tr -d '\r') && [[ "$uid" == "$expected" ]]; then
+      return 0
+    fi
+    sleep 1
+  done
+  echo "ADB daemon did not return with expected uid $expected" >&2
+  return 1
+}
+restore_shell() {
+  "${device[@]}" unroot &&
+    timeout 60s "${device[@]}" wait-for-device &&
+    wait_uid 2000
+}
+# Register cleanup before the restart, including failure/interruption paths.
+trap restore_shell EXIT
+"${device[@]}" root
+timeout 60s "${device[@]}" wait-for-device
+wait_uid 0
 
 if [[ "$1" == --isolate ]]; then
   snapshot | tee "$RUNNER_TEMP/alma-android-network-before.txt"
@@ -45,34 +78,36 @@ if [[ "$1" == --isolate ]]; then
   if "${device[@]}" shell service check phone | tr -d '\r' | grep -Fxq 'Service phone: found'; then
     "${device[@]}" shell svc data disable
   fi
-  # Let Android stop its radios. If a link remains, bring the actual guest
-  # NIC down on the freshly provisioned debug AVD. Never operate on an app
-  # or real device; no persistent system modifications or test privileges.
-  if ! wait_offline; then
-    [[ "$("${device[@]}" shell getprop ro.debuggable | tr -d '\r')" == 1 ]]
+  # Let the radios settle. Only physical guest link state is changed, and
+  # only on this freshly provisioned emulator.
+  if wait_offline; then :; else
+    status=$?
+    # An access/diagnostic error must fail; it is not evidence of an uplink
+    # or evidence that the guest is offline.
+    (( status == 1 ))
     links="$(live_links)"
     [[ -n "$links" ]] || { echo "Network still active but no interface could be safely disconnected" >&2; exit 1; }
-    "${device[@]}" root
-    # Always restore an ordinary shell before the fixture can run.
-    unroot() { "${device[@]}" unroot; timeout 60s "${device[@]}" wait-for-device; }
-    trap unroot EXIT
-    timeout 60s "${device[@]}" wait-for-device
-    [[ "$("${device[@]}" shell id -u | tr -d '\r')" == 0 ]]
     while IFS= read -r nic; do
       [[ "$nic" =~ ^[[:alnum:]_.-]+$ && "$nic" != lo && "$nic" != dummy0 ]]
       echo "Disconnecting virtual interface $nic"
       "${device[@]}" shell ip link set dev "$nic" down
     done <<< "$links"
-    unroot
-    trap - EXIT
-    [[ "$("${device[@]}" shell id -u | tr -d '\r')" == 2000 ]]
   fi
 fi
 [[ "$("${device[@]}" shell settings get global airplane_mode_on | tr -d '\r')" == 1 ]]
 if ! wait_offline; then
   snapshot | tee "$RUNNER_TEMP/alma-android-network-failed.txt"
-  echo "Guest still has a default network or a live non-local interface" >&2
+  echo "Guest still has a default network or a live non-local interface, or diagnostic failed" >&2
   exit 1
 fi
 snapshot | tee "$RUNNER_TEMP/alma-android-network-after.txt"
+
+restore_shell
+trap - EXIT
+# Confirm Android's actual default network is still absent after adbd is
+# back in the ordinary unprivileged shell. Existing in-app checks remain.
+default_network=$("${device[@]}" shell dumpsys connectivity | tr -d '\r' | sed -n 's/^[[:space:]]*Active default network:[[:space:]]*//p')
+[[ "$default_network" == none ]]
+[[ "$("${device[@]}" shell settings get global airplane_mode_on | tr -d '\r')" == 1 ]]
+[[ "$("${device[@]}" shell id -u | tr -d '\r')" == 2000 ]]
 echo "Offline guest preflight passed (no active default network, no live uplink, ordinary adb shell)"
