@@ -103,10 +103,14 @@ export function liteHerdrPath(path: string): boolean {
     return !/^\/api\/herdr\/(?:info|sysinfo|computers|file|image|sent|upload|dirs|put|open-url)(?:\/|$)/i.test(path);
 }
 
-/** Only built-in long-term memory and screen recorder, not ordinary chat history,
+/** Only crystallization, built-in long-term memory and screen recorder, not ordinary chat history,
  * model and general MCP configuration, remote screen helpers or push. */
 export function liteMemoryActivityPath(path: string): boolean {
-    return liteEnabled() && /^\/(?:api\/(?:memories|activity-recorder|tool-model\/memory)|ws\/memory|__alma_go\/(?:activity|activity-node))(?:\/|$)/i.test(path);
+    return liteEnabled() && /^\/(?:api\/(?:crystal|memories|activity-recorder|tool-model\/memory)|ws\/memory|__alma_go\/(?:activity|activity-node|crystal-node))(?:\/|$)/i.test(path);
+}
+
+export function liteCrystalRefHidden(kind?: string): boolean {
+    return (kind === 'crystal' || kind === 'bundle') && liteEnabled();
 }
 
 /** Only the bundled stdio launcher; an independently configured MCP with the

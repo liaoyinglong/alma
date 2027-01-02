@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/yetone/alma/server-go/internal/crystal"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"github.com/yetone/alma/server-go/internal/refs"
 	"github.com/yetone/alma/server-go/internal/router"
 )
@@ -19,7 +20,7 @@ func crystalChildEnv(env []string, r *router.Registry, port int) []string {
 			out = append(out, kv)
 		}
 	}
-	if r.Enabled(crystal.Group) {
+	if !liteprofile.Enabled() && r.Enabled(crystal.Group) {
 		out = append(out, "ALMA_GO_CRYSTAL_URL=http://127.0.0.1:"+strconv.Itoa(port))
 	}
 	return out

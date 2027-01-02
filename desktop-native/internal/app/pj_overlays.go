@@ -24,10 +24,14 @@ func (a *App) pjOverlays(c *ui.Context, p *theme.Palette) {
 	a.pjTimeCluesDialog(c, p)
 	a.pjScratchDialog(c, p)
 	a.pjSnippetDialog(c, p)
-	a.pjBundleDialog(c, p)
+	if liteSectionAvailable(featCrystal) {
+		a.pjBundleDialog(c, p)
+	}
 	a.pjMsgRefsDialog(c, p)
 	a.pjLinkDialog(c, p)
-	a.pjCrystalDialog(c, p)
+	if liteSectionAvailable(featCrystal) {
+		a.pjCrystalDialog(c, p)
+	}
 }
 
 // pjOnEvent is this area's share of the thread socket.

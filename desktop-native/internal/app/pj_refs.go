@@ -194,6 +194,7 @@ func (a *App) pjLinkDialog(c *ui.Context, p *theme.Palette) {
 			cl, th := a.client, st.threadID
 			go func() {
 				res, err := cl.CmpRefSearch(a.ctx, bare, kind, th, ws, per, false)
+				res = visibleCrystalRefs(res, func(row api.CmpRefCandidate) string { return row.Kind })
 				a.update(func() {
 					if st.seq != seq {
 						return

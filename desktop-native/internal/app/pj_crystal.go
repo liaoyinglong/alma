@@ -26,12 +26,12 @@ type pjDockState struct {
 
 // pjCrystalDlgState is CrystalDialog; id == "" is closed.
 type pjCrystalDlgState struct {
-	id         string
-	shownID    string // kept through the close animation
-	pres       presence
-	detail     *api.PjCrystalDetail
-	nameDraft  *string
-	drafts     map[string]string
+	id            string
+	shownID       string // kept through the close animation
+	pres          presence
+	detail        *api.PjCrystalDetail
+	nameDraft     *string
+	drafts        map[string]string
 	wasFocused    map[string]bool
 	prefilling    bool
 	prefillNotice string
@@ -67,7 +67,7 @@ func (a *App) pjDockLoad() {
 // pjCrystalOnEvent: open dock → refetch; closed → the news dot (a contour
 // change is deliberately not news). The open dialog refetches too.
 func (a *App) pjCrystalOnEvent(ev api.Event) {
-	if !strings.HasPrefix(ev.Type, "crystal_") {
+	if !liteSectionAvailable(featCrystal) || !strings.HasPrefix(ev.Type, "crystal_") {
 		return
 	}
 	st := &a.pj().dock

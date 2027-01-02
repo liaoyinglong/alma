@@ -503,6 +503,7 @@ func (a *App) wsPinsSearch(ps *wsPinsState) {
 			}
 			go func() {
 				r, err := client.WSSearchReferences(a.ctx, q, id, "", 12)
+				r = visibleCrystalRefs(r, func(row api.WSRefCandidate) string { return row.Kind })
 				a.update(func() {
 					if seq != ps.seq {
 						return

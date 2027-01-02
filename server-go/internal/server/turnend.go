@@ -40,10 +40,12 @@ func (s *Server) turnEndFanout(threadID string) {
 	} else {
 		s.Refs.RecipesTurnEnd(threadID)
 	}
-	if !s.Registry.Enabled(crystal.Group) || s.Crystal == nil {
-		gap("crystal", "crystal extraction is Node's")
-	} else {
-		s.Crystal.Schedule(threadID)
+	if s.Crystal != nil {
+		if !s.Registry.Enabled(crystal.Group) {
+			gap("crystal", "crystal extraction is Node's")
+		} else {
+			s.Crystal.Schedule(threadID)
+		}
 	}
 	if !s.Registry.Enabled(threadbriefs.Group) || s.Briefs == nil {
 		gap("brief", "thread brief is Node's")

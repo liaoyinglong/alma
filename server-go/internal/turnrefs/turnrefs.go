@@ -15,6 +15,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"github.com/yetone/alma/server-go/internal/liteprofile"
 	"io"
 	"net/http"
 	"os"
@@ -99,6 +100,9 @@ func plan(messages []any) (current, earlier []mention, err error) {
 			return nil, nil, err
 		}
 		for _, t := range toks {
+			if liteprofile.CrystalRefHidden(t.Kind) {
+				continue
+			}
 			if !seen[t.URI] {
 				seen[t.URI] = true
 				current = append(current, mention{t.URI, t.Label})
@@ -117,6 +121,9 @@ func plan(messages []any) (current, earlier []mention, err error) {
 			return nil, nil, err
 		}
 		for _, t := range toks {
+			if liteprofile.CrystalRefHidden(t.Kind) {
+				continue
+			}
 			if seen[t.URI] {
 				continue
 			}
@@ -183,9 +190,11 @@ func render(r card, label string, compact bool) (string, error) {
 }
 
 func usageRules() string {
-	bits := make([]string, len(kindHints))
-	for i, k := range kindHints {
-		bits[i] = k.kind + " — " + k.hint
+	bits := make([]string, 0, len(kindHints))
+	for _, k := range kindHints {
+		if !liteprofile.CrystalRefHidden(k.kind) {
+			bits = append(bits, k.kind+" — "+k.hint)
+		}
 	}
 	return usageRulesHead + strings.Join(bits, " ") + usageRulesTail
 }
@@ -977,6 +986,9 @@ func BuildWith(ctx context.Context, db *sql.DB, threadID string, messages []any,
 	}
 	var pinnedOnly []mention
 	for _, p := range pinned {
+		if _, k, ok := refs.ParseURI(p.uri); ok && liteprofile.CrystalRefHidden(k) {
+			continue
+		}
 		if !planned[p.uri] {
 			pinnedOnly = append(pinnedOnly, p)
 		}
@@ -1204,7 +1216,7 @@ func Resolve(ctx context.Context, db *sql.DB, raw string, full bool) (out *jsonx
 // ResolveWith is Resolve with an optional managed-agents reader.
 func ResolveWith(ctx context.Context, db *sql.DB, raw string, full bool, agents func(ctx context.Context) (*jsonx.Object, error)) (out *jsonx.Object, found bool, err error) {
 	uri, kind, ok := refs.ParseURI(raw)
-	if !ok {
+	if !ok || liteprofile.CrystalRefHidden(kind) {
 		return nil, false, nil
 	}
 	switch kind {

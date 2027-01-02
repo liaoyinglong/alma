@@ -1,6 +1,6 @@
 import type { AddressInfo } from 'node:net';
 import express from 'express';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { crystalTurnEnd, registerCrystalGoBridge, type CrystalGoBridgeDeps } from './goBridge';
 
 const user = (id: string, text: string, timestamp?: string) => ({
@@ -10,7 +10,19 @@ const user = (id: string, text: string, timestamp?: string) => ({
 });
 const assistant = (id: string) => ({ id, message: { id, role: 'assistant' as const, parts: [{ type: 'text' as const, text: 'reply' }] } });
 
+// Exercise upstream behavior explicitly and the fork's default separately.
+beforeEach(() => vi.stubEnv('ALMA_LITE', '0'));
+afterEach(() => vi.unstubAllEnvs());
+
 describe('crystalTurnEnd', () => {
+    it('never posts to Go or starts a local extractor in Lite', () => {
+        vi.stubEnv('ALMA_LITE', '1');
+        const post = vi.fn();
+        const local = vi.fn();
+        for (const url of ['', 'http://go']) crystalTurnEnd(url, post, 't1', local);
+        expect(post).not.toHaveBeenCalled();
+        expect(local).not.toHaveBeenCalled();
+    });
     it('runs Node’s extractor when the gate is off', () => {
         const post = vi.fn();
         const local = vi.fn();
@@ -77,6 +89,21 @@ describe('POST /__alma_go/crystal', () => {
 
     it('refuses a request without the secret', async () => {
         expect((await call({ op: 'turns', threadId: 't' }, 'nope')).status).toBe(403);
+    });
+    it('rejects Crystal-only operations without reading messages or embedding in Lite; briefs still work', async () => {
+        vi.stubEnv('ALMA_LITE', '1');
+        const thread = vi.spyOn(deps, 'getThread');
+        const embed = vi.spyOn(deps.embedder, 'generateEmbedding');
+        try {
+            expect((await call({ op: 'turns', threadId: 't' })).status).toBe(404);
+            expect((await call({ op: 'embed-local', texts: ['private'], goReady: true })).status).toBe(404);
+            expect(thread).not.toHaveBeenCalled();
+            expect(embed).not.toHaveBeenCalled();
+            expect((await call({ op: 'brief-material', threadId: 't' })).status).toBe(200);
+        } finally {
+            thread.mockRestore();
+            embed.mockRestore();
+        }
     });
     it('turns: the unprocessed user rows, text and day for the last three only', async () => {
         const res = await call({ op: 'turns', threadId: 't' });

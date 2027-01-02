@@ -9,8 +9,9 @@
  * objects' combined size. Cards for the current turn come first; objects
  * mentioned earlier in the thread are listed in a shorter "earlier" section.
  */
+import { liteCrystalRefHidden } from '../lite-profile';
 import type { UIMessage } from 'ai';
-import { REFERENCE_KIND_META, extractInlineReferences, type ReferenceKind, type ResolvedReference } from '../../shared/lib/references/core';
+import { REFERENCE_KIND_META, extractInlineReferences, parseReferenceUri, type ReferenceKind, type ResolvedReference } from '../../shared/lib/references/core';
 import { uiMessageText } from './providers';
 import { resolveReferences, type ReferenceContext } from './registry';
 
@@ -34,6 +35,7 @@ export function planReferencedObjects(messages: UIMessage[]): ReferencedObjectsP
     const current = new Map<string, string>();
     if (lastUserIdx >= 0) {
         for (const t of extractInlineReferences(uiMessageText(messages[lastUserIdx]))) {
+            if (liteCrystalRefHidden(t.ref.kind)) continue;
             if (!current.has(t.ref.uri)) current.set(t.ref.uri, t.label);
         }
     }
@@ -43,6 +45,7 @@ export function planReferencedObjects(messages: UIMessage[]): ReferencedObjectsP
         const m = messages[i];
         if (m.role !== 'user' && m.role !== 'assistant') continue;
         for (const t of extractInlineReferences(uiMessageText(m))) {
+            if (liteCrystalRefHidden(t.ref.kind)) continue;
             if (current.has(t.ref.uri) || earlier.has(t.ref.uri)) continue;
             earlier.set(t.ref.uri, t.label);
             if (earlier.size >= MAX_EARLIER_CARDS) break;
@@ -80,7 +83,7 @@ export function renderReferenceCard(r: ResolvedReference, label: string, opts: {
 
 const USAGE_RULES = `How to use references:
 - A token like @[label](alma://kind/id) in a message is a pointer to a real object in Alma; the cards below describe each one. Never guess at their contents — resolve when you need more than the card: \`alma ref resolve <uri>\` (card as JSON) or \`alma ref resolve <uri> --full\` (full text/transcript/file body).
-- Kinds: ${(Object.keys(REFERENCE_KIND_META) as ReferenceKind[]).map(k => `${k} — ${REFERENCE_KIND_META[k].modelHint}`).join(' ')}
+- Kinds: ${(Object.keys(REFERENCE_KIND_META) as ReferenceKind[]).filter(k => !liteCrystalRefHidden(k)).map(k => `${k} — ${REFERENCE_KIND_META[k].modelHint}`).join(' ')}
 - When the user combines references, read them as a task graph: agent refs say WHO should do it (Task tool — use agent_id or subagent_type as shown on the card), skill/prompt refs say HOW (load the skill / follow the rule text), file/thread/message/snippet refs are the INPUTS, host/project refs say WHERE to run and WHERE to write results.
 - Find more objects with \`alma ref search "<query>" [--kind <kind>]\`, see who mentions an object with \`alma ref backlinks <uri>\`. To point the user at an object in your reply, write a markdown link with its URI: [label](alma://kind/id) — it renders as a clickable card.
 - scratch refs (alma://scratch/…) are TEMPORARY: material the user put on the table for this discussion, gone from the table 30 minutes after capture. One the user quoted in a sent message stays readable with the conversation; a card marked (MISSING) with "expired" means the content is gone — say so, never reconstruct it. When one clearly deserves to outlive the conversation, suggest the user keep it (升级为 @ in the reference page); there is no command for you to keep it.
@@ -103,7 +106,7 @@ export async function buildReferencedObjectsContext(
     const plan = planReferencedObjects(messages);
     // Pins already mentioned in the messages keep their message placement.
     const planned = new Set([...plan.current.map(c => c.uri), ...plan.earlier.map(c => c.uri)]);
-    const pinnedOnly = pinned.filter(p => !planned.has(p.uri)).slice(0, MAX_CURRENT_TURN_CARDS);
+    const pinnedOnly = pinned.filter(p => !planned.has(p.uri) && !liteCrystalRefHidden(parseReferenceUri(p.uri)?.kind)).slice(0, MAX_CURRENT_TURN_CARDS);
     if (plan.current.length === 0 && plan.earlier.length === 0 && pinnedOnly.length === 0) return '';
 
     const [current, earlier, pinnedResolved] = await Promise.all([
