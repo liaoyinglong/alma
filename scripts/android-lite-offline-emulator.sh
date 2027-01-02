@@ -5,12 +5,49 @@ set -euo pipefail
 : "${RUNNER_TEMP:?GitHub runner temp required}"
 [[ "${GITHUB_ACTIONS:-}" == true ]]
 [[ $# == 1 && ( "$1" == --isolate || "$1" == --check ) ]]
-serial="$(adb get-serialno)"
+serial="$(adb devices | tr -d '\r' | awk 'NR > 1 && NF >= 2 {print $1}')"
 [[ "$serial" =~ ^emulator-[0-9]+$ ]]
 device=(adb -s "$serial")
-[[ "$("${device[@]}" shell getprop ro.kernel.qemu | tr -d '\r')" == 1 || "$("${device[@]}" shell getprop ro.boot.qemu | tr -d '\r')" == 1 ]]
-[[ "$("${device[@]}" shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]
-[[ "$("${device[@]}" shell id -u | tr -d '\r')" == 2000 ]]
+# sys.boot_completed alone is insufficient: adb can briefly report offline
+# during early boot or when adbd intentionally restarts for root/unroot.
+# Confirm the *same* disposable debug AVD and stable shell before proceeding.
+probe_uid() {
+  local props state uid avd pkg
+  state=$(timeout 5s "${device[@]}" get-state 2>/dev/null | tr -d '\r') || return 1
+  [[ "$state" == device ]] || return 1
+  props=$(timeout 5s "${device[@]}" shell getprop 2>/dev/null | tr -d '\r') || return 1
+  { grep -Fxq '[ro.kernel.qemu]: [1]' <<< "$props" || grep -Fxq '[ro.boot.qemu]: [1]' <<< "$props"; } || return 1
+  grep -Fxq '[sys.boot_completed]: [1]' <<< "$props" || return 1
+  grep -Fxq '[ro.debuggable]: [1]' <<< "$props" || return 1
+  # Match the AVD name, using its provisioned home for the emulator console.
+  if ! grep -Fxq '[ro.boot.qemu.avd_name]: [alma_lite_ci]' <<< "$props"; then
+    avd=$(HOME="$RUNNER_TEMP/alma-android-home" timeout 5s "${device[@]}" emu avd name 2>/dev/null | tr -d '\r') || return 1
+    [[ "${avd%%$'\n'*}" == alma_lite_ci ]] || return 1
+  fi
+  pkg=$(timeout 5s "${device[@]}" shell pm path android 2>/dev/null | tr -d '\r') || return 1
+  [[ "$pkg" == package:* ]] || return 1
+  uid=$(timeout 5s "${device[@]}" shell id -u 2>/dev/null | tr -d '\r') || return 1
+  [[ "$uid" == 0 || "$uid" == 2000 ]] || return 1
+  printf '%s\n' "$uid"
+}
+wait_ready() {
+  local expected="$1" max_seconds="$2" uid previous="" stable=0
+  local deadline=$((SECONDS + max_seconds))
+  while (( SECONDS < deadline )); do
+    if uid=$(probe_uid) && [[ "$expected" == any || "$uid" == "$expected" ]]; then
+      if [[ "$uid" == "$previous" ]]; then ((stable += 1)); else stable=1; previous="$uid"; fi
+      if (( stable >= 3 )); then printf '%s\n' "$uid"; return 0; fi
+    else
+      stable=0
+      previous=""
+    fi
+    sleep 2
+  done
+  echo "ADB did not stabilize on alma_lite_ci with expected uid $expected" >&2
+  adb devices -l >&2
+  return 1
+}
+[[ "$(wait_ready 2000 90)" == 2000 ]]
 
 # In Android 15, airplane mode does not tear down every transport (e.g.
 # Ethernet). ADB's emulator transport is separate from the guest NICs.
@@ -48,28 +85,41 @@ wait_offline() {
 # callers. On this fresh debug AVD only, use the documented adb root/unroot
 # lifecycle for real netlink reads and, if required, link disconnection.
 # Do not grant privileges to the app, change SELinux, or alter the fixtures.
-[[ "$("${device[@]}" shell getprop ro.debuggable | tr -d '\r')" == 1 ]]
-wait_uid() {
-  local expected="$1" uid
-  for ((attempt=0; attempt<30; attempt++)); do
-    if uid=$(timeout 3s "${device[@]}" shell id -u 2>/dev/null | tr -d '\r') && [[ "$uid" == "$expected" ]]; then
+# ADB root and unroot deliberately restart adbd. Their reply may be closed
+# while the transport is being re-established. Treat only a verified UID
+# change on the same ready AVD as success; retry a bounded number of times
+# after transient transport closure, and fail closed on a real denial.
+change_adbd() {
+  local command="$1" expected="$2" uid reply status
+  for ((attempt=1; attempt<=3; attempt++)); do
+    uid=$(wait_ready any 60) || return 1
+    if [[ "$uid" == "$expected" ]]; then return 0; fi
+    status=0
+    reply=$(timeout 15s "${device[@]}" "$command" 2>&1) || status=$?
+    printf 'ADB %s attempt %d (status %d): %s\n' "$command" "$attempt" "$status" "$reply"
+    if [[ "$reply" == *"cannot run as root"* || "$reply" == *"Permission denied"* || "$reply" == *"not debuggable"* ]]; then
+      echo "ADB privilege request refused; stopping the offline fixture" >&2
+      return 1
+    fi
+    if (( status != 0 && status != 124 )) && [[ "$reply" != *closed* && "$reply" != *offline* && "$reply" != *"connection reset"* ]]; then
+      echo "Unexpected ADB error; stopping the offline fixture" >&2
+      return 1
+    fi
+    # This is a real postcondition check, not accepting a failed command.
+    if uid=$(wait_ready "$expected" 60) && [[ "$uid" == "$expected" ]]; then
       return 0
     fi
-    sleep 1
   done
-  echo "ADB daemon did not return with expected uid $expected" >&2
+  echo "ADB $command never reached expected uid $expected" >&2
   return 1
 }
 restore_shell() {
-  "${device[@]}" unroot &&
-    timeout 60s "${device[@]}" wait-for-device &&
-    wait_uid 2000
+  change_adbd unroot 2000
 }
-# Register cleanup before the restart, including failure/interruption paths.
+# Cleanup reconciles a temporarily offline transport before requesting
+# unroot, rather than issuing another blind command while adbd restarts.
 trap restore_shell EXIT
-"${device[@]}" root
-timeout 60s "${device[@]}" wait-for-device
-wait_uid 0
+change_adbd root 0
 
 if [[ "$1" == --isolate ]]; then
   snapshot | tee "$RUNNER_TEMP/alma-android-network-before.txt"
