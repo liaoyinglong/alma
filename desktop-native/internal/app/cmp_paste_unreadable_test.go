@@ -62,18 +62,24 @@ func TestHugePictureGoesAsAFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.cmpAddPath("t1", path)
-	for deadline := time.After(10 * time.Second); len(a.cmp.atts["t1"]) == 0 && len(a.toasts) == 0; {
+	// cmpReservePaths immediately reserves an uploading chip. Wait for
+	// cmpReadPath's replacement, not just the placeholder's existence.
+	settled := func() bool {
+		atts := a.cmp.atts["t1"]
+		return len(atts) == 1 && !atts[0].uploading
+	}
+	for deadline := time.After(10 * time.Second); !settled() && len(a.toasts) == 0; {
 		select {
 		case f := <-q:
 			f()
 		case <-deadline:
-			t.Fatal("nothing was attached")
+			t.Fatal("attachment did not settle")
 		}
 	}
 	if len(a.toasts) != 0 {
 		t.Fatalf("refused: %s", a.toasts[0].title)
 	}
-	if at := a.cmp.atts["t1"][0]; at.filePath != path || cmpBitmap(at.mediaType) {
+	if at := a.cmp.atts["t1"][0]; at.uploading || at.failed || at.filePath != path || at.name != "poster.png" || at.size != cmpMaxBytes+1 || at.mediaType != "application/octet-stream" || cmpBitmap(at.mediaType) {
 		t.Fatalf("chip %+v", at)
 	}
 }
