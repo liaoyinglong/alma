@@ -376,6 +376,9 @@ func (a *App) settingsIndex() []settingsHit {
 	for _, it := range paletteDeep {
 		add(settingsHit{id: it.id, title: i18n.T(it.labelKey, it.label), tab: it.tab, anchor: deepAnchor(it)}, it.keywords...)
 	}
+	if a.dejaSettingsLocal() {
+		add(settingsHit{id: "extra:deja-history", title: i18n.T("dejaHistory.title", "Deja history search"), tab: "general", anchor: dejaAnchor}, "import local search history", "对话历史 检索 导入")
+	}
 	for _, it := range settingsExtra {
 		if sideDiffLite() && it.anchor == "settings-ui-diff-preview" {
 			add(settingsHit{id: "extra:" + it.key, title: "File comparison", tab: it.tab, anchor: it.anchor}, "diff edit preview", "side by side")

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/yetone/alma/server-go/internal/dejahistory"
 	"github.com/yetone/alma/server-go/internal/mobilerelay"
 	"github.com/yetone/alma/server-go/internal/nodechild"
 	"github.com/yetone/alma/server-go/internal/schema"
@@ -77,6 +78,14 @@ func TestDAlmaServerSharedSessions(t *testing.T) {
 			}
 			if recorder.Code != wantStatus || (mode == "1" && !strings.Contains(recorder.Body.String(), "local native client only")) {
 				t.Fatalf("phone request to local-only fallback %d want %d", recorder.Code, wantStatus)
+			}
+			// Importing local history must never be a paired-phone operation,
+			// even if the relay delivers it to a loopback address.
+			probe.URL.Path = dejahistory.Path
+			recorder = httptest.NewRecorder()
+			s.ServeHTTP(recorder, probe)
+			if recorder.Code != wantStatus {
+				t.Fatalf("phone request to Deja: %d, want %d", recorder.Code, wantStatus)
 			}
 			if s.ACP == nil || s.MCP == nil || s.Relay == nil {
 				t.Fatal("core ACP/MCP/Relay missing")

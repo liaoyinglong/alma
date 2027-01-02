@@ -66,6 +66,7 @@ import (
 	"github.com/yetone/alma/server-go/internal/dataexport"
 	"github.com/yetone/alma/server-go/internal/dataimport"
 	"github.com/yetone/alma/server-go/internal/datastorage"
+	"github.com/yetone/alma/server-go/internal/dejahistory"
 	"github.com/yetone/alma/server-go/internal/dictation"
 	"github.com/yetone/alma/server-go/internal/dingtalk"
 	"github.com/yetone/alma/server-go/internal/discord"
@@ -213,12 +214,13 @@ type Config struct {
 
 // Server is the running Go server.
 type Server struct {
-	cfg      Config
-	Registry *router.Registry
-	Child    *nodechild.Supervisor
-	Proxy    *proxy.Proxy
-	Bridge   *nodebridge.Client
-	Secret   string
+	dejaHistory *dejahistory.Service
+	cfg         Config
+	Registry    *router.Registry
+	Child       *nodechild.Supervisor
+	Proxy       *proxy.Proxy
+	Bridge      *nodebridge.Client
+	Secret      string
 
 	nodeWakes *wakeRing // G342: what woke Node, for the app's analytics
 
@@ -428,6 +430,9 @@ func NewSecret() string {
 // adds ALMA_GO_BRIDGE_SECRET.
 func New(cfg Config) *Server {
 	s := &Server{cfg: cfg, Secret: NewSecret()}
+	if cfg.DAlmaShared && liteprofile.Enabled() {
+		s.dejaHistory = dejahistory.New(s.DB, cfg.DataDir)
+	}
 	ownports.Add(cfg.PublicPort)
 	cfg.Child.Env = append(cfg.Child.Env, "ALMA_GO_BRIDGE_SECRET="+s.Secret)
 	s.Registry = router.New(cfg.Routes)
@@ -760,6 +765,9 @@ func New(cfg Config) *Server {
 		tr := turns.New(s.Bridge, s.DB, s.Threads)
 		s.turns = tr
 		tr.DataDir, tr.PublicPort = s.cfg.DataDir, s.cfg.PublicPort
+		if s.dejaHistory != nil {
+			tr.OnNativeNoUsage = s.dejaHistory.NativeFinished
+		}
 		// G7 (d) step 5: a Node-less turn's tool call starts the lazy child.
 		tr.NeedNode = s.needNodeTool
 		tr.NodeIdle = func() bool { return s.idleFor("SHELLS") } // G460
@@ -2999,7 +3007,10 @@ func (s *Server) Run(ctx context.Context) error {
 	s.migrateSchema(ctx)
 	s.lazyBoot(ctx) // G19: start Node now only when this launch needs it
 	s.bootPending.Store(false)
-	s.parkerStart(ctx)  // G245: an unused Node is parked again
+	s.parkerStart(ctx) // G245: an unused Node is parked again
+	if s.dejaHistory != nil {
+		go s.dejaHistory.Run(ctx)
+	}
 	s.inbox.start(ctx)  // before the terminals are heard
 	s.herdrGoStart(ctx) // G136
 	s.resumeRoomLanes(ctx)
@@ -3324,6 +3335,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return // a web page, not a program of this computer
 	}
 	originguard.Seal(w.Header(), r)
+	if r.URL.Path == dejahistory.Path {
+		if s.dejaHistory == nil {
+			http.NotFound(w, r)
+			return
+		}
+		if mobilerelay.FromPhone(r, s.Secret) {
+			httpx.Error(w, r, http.StatusForbidden, "local desktop only")
+			return
+		}
+		s.dejaHistory.ServeHTTP(w, r)
+		return
+	}
 	// The optional D-Alma capture/power lease is strictly local even for a
 	// request forwarded over an authenticated phone Relay connection.
 	if strings.HasPrefix(r.URL.Path, "/api/d-alma/") {

@@ -135,6 +135,9 @@ type Runner struct {
 	// under attachments/ and in their messages (recordTurnAttachments, the
 	// server's G142 recorder); false leaves the history's steps to Node.
 	TurnFiles func() func(ctx context.Context, threadID string) bool
+	// OnNativeNoUsage receives only a successful, persisted native reply with no
+	// durable usage receipt; optional clients must never block the chat lifecycle.
+	OnNativeNoUsage func(threadID, messageID, providerID string)
 	// OnEnd (B24) runs when a turn's runner returns, after TurnFinish.
 	OnEnd func(threadID, turnID string)
 	// FinishFacts (G7 (c), finishanswer.go), when set, reads the Node
@@ -1442,6 +1445,9 @@ func (t *turn) run() {
 		t.writeEndState(resp)
 	}
 	t.finishUsageRecord(outcome, resp, err)
+	if cb := t.r.OnNativeNoUsage; cb != nil && unmeteredNativeCompletion(outcome, resp, p.ACP != nil, err != nil || terr != nil || capturedErr != nil) {
+		cb(p.ThreadID, outcome.MessageStorageID, p.ProviderID)
+	}
 	t.finishArchive(outcome, resp, err)
 	t.finishTitle(outcome, resp, err)
 	t.finishAfterTurn(outcome, resp, err)

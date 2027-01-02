@@ -209,3 +209,16 @@ func writeTurnSpend(ctx context.Context, db *sql.DB, threadID, providerID, model
 		s.in, s.out, s.cacheRead, s.cacheWrite, s.reasoning, s.total, ts, ts)
 	return err
 }
+
+// unmeteredNativeCompletion accepts only successful finalized native turns
+// missing a usage receipt. Never enqueue retry shells, errors or streams.
+func unmeteredNativeCompletion(o *nodebridge.TurnOutcome, r *nodebridge.TurnFinishResponse, acp, failed bool) bool {
+	if acp || failed || o == nil || o.MessageStorageID == "" || r == nil || !r.OK || r.Aborted || r.Stopped || r.Adopted || r.Retry != "" {
+		return false
+	}
+	if o.FinalizeByGo != nil && !o.FinalizeByGo.Written {
+		return false
+	}
+	_, owed := usageRecordOwed(o)
+	return !owed
+}

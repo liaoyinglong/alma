@@ -188,3 +188,23 @@ func TestTurnSpend(t *testing.T) {
 		})
 	}
 }
+
+func TestUnmeteredNativeCompletion(t *testing.T) {
+	o := &nodebridge.TurnOutcome{MessageStorageID: "fake"}
+	ok := &nodebridge.TurnFinishResponse{OK: true}
+	if !unmeteredNativeCompletion(o, ok, false, false) {
+		t.Fatal("valid unmetered completion lost")
+	}
+	for _, r := range []*nodebridge.TurnFinishResponse{nil, {}, {OK: true, Stopped: true}, {OK: true, Aborted: true}, {OK: true, Adopted: true}, {OK: true, Retry: "retry"}} {
+		if unmeteredNativeCompletion(o, r, false, false) {
+			t.Fatalf("not finished: %+v", r)
+		}
+	}
+	if unmeteredNativeCompletion(o, ok, true, false) || unmeteredNativeCompletion(o, ok, false, true) || unmeteredNativeCompletion(nil, ok, false, false) {
+		t.Fatal("captured invalid completion")
+	}
+	o.TotalUsage = json.RawMessage(`{"inputTokens":1}`)
+	if unmeteredNativeCompletion(o, ok, false, false) {
+		t.Fatal("usage already queued")
+	}
+}
