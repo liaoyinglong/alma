@@ -25,7 +25,7 @@ func TestPasteOfAnUnreadablePictureSaysSo(t *testing.T) {
 	took := false
 	tt := ui.NewTester(func(c *ui.Context) {
 		if ui.Button(c, "paste").Clicked() {
-			took = a.cmpPaste(c.Services(), "t1", "")
+			took = a.cmpPaste(c.Services(), "t1", "", func(string) { t.Error("unexpected pasted content") })
 		}
 	}, 400, 200)
 	tt.Click("paste")
