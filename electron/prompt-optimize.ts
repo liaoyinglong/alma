@@ -154,12 +154,14 @@ export async function resolvePromptOptimizeModel<M>(
 
     const fallback = await tryCandidate(await deps.getFallbackModel(deps.threadId ?? '', deps.requestedModel));
     if (fallback) return fallback;
-    for (const candidate of (await deps.getFallbackModels?.()) ?? []) {
-        const model = await tryCandidate(candidate);
-        if (model) return model;
-    }
-    if (!agents) return null;
-    for (const candidate of (await deps.listModels?.()) ?? []) {
+    // When a caller supplies its eligible models (e.g. after checking a
+    // project's model boundary), do not subsequently widen that selection
+    // to the unfiltered provider catalog. Legacy callers may list models
+    // when the only candidates so far were ACP agents.
+    const remaining = deps.getFallbackModels
+        ? await deps.getFallbackModels()
+        : agents ? (await deps.listModels?.()) ?? [] : [];
+    for (const candidate of remaining) {
         if (NOT_CHAT.test(candidate)) continue;
         try {
             const other = await tryCandidate(candidate);
@@ -168,5 +170,6 @@ export async function resolvePromptOptimizeModel<M>(
             // This one cannot be loaded; the next may.
         }
     }
-    throw new Error(PROMPT_OPTIMIZE_AGENTS_ONLY);
+    if (agents) throw new Error(PROMPT_OPTIMIZE_AGENTS_ONLY);
+    return null;
 }
